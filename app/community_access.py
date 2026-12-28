@@ -10,7 +10,7 @@ from app.visibility import can_view, post_title_for
 
 
 def in_readable_community_clause(model, viewer_id: int | None):
-    """A filter that keeps the rows of `model` (Post or PostReply) that are not in a private community the viewer (None:
+    """A filter that keeps the rows of `model` (Post, PostReply, or ModLog for the entries about one) that are not in a private community the viewer (None:
     nobody signed in) is no member of. For any list that gathers rows from several communities; for one row ask
     `can_read`."""
     unjoined = select(Community.id).where(Community.private.is_(True))

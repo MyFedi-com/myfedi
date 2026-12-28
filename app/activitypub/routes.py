@@ -2094,15 +2094,15 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     return
 
                 if core_activity['type'] == 'Like' or core_activity['type'] == 'EmojiReact':  # Upvote
-                    process_upvote(user, store_ap_json, request_json, announced)
+                    process_upvote(user, store_ap_json, request_json, announced, community=community)
                     return
 
                 if core_activity['type'] == 'Dislike':  # Downvote
-                    process_downvote(user, store_ap_json, request_json, announced)
+                    process_downvote(user, store_ap_json, request_json, announced, community=community)
                     return
 
                 if core_activity['type'] == 'PollVote': # Vote in a poll
-                    process_poll_vote(user, store_ap_json, request_json, announced)
+                    process_poll_vote(user, store_ap_json, request_json, announced, community=community)
                     return
 
                 if core_activity['type'] == 'ChooseAnswer': # Set the answer to a question
@@ -2457,6 +2457,10 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     if core_activity['object']['type'] in ('Like', 'Dislike', 'EmojiReact'):  # Undoing an upvote, downvote or reaction
                         post = comment = None
                         target_ap_id = core_activity['object']['object']
+                        target = find_liked_object(target_ap_id)
+                        if target is not None and announced_from_elsewhere(announced, community, target):
+                            log_incoming_ap(id, APLOG_UNDO_VOTE, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
+                            return
                         if core_activity['object']['type'] == 'EmojiReact':
                             # An EmojiReact is stored as the user's vote carrying its emoji (process_upvote); its Undo
                             # takes back only such a vote, and only while it carries the emoji named
@@ -2635,8 +2639,8 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         target_ap_id = core_activity['object']['object']
                         post_reply = PostReply.get_by_ap_id(target_ap_id)
                         if post_reply:
-                            if announced and (community is None or post_reply.community_id != community.id):
-                                log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Answer: Announced by a different community')
+                            if announced_from_elsewhere(announced, community, post_reply):
+                                log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
                                 return
                             if not may_choose_answer_from_afar(post_reply, user):
                                 log_incoming_ap(id, APLOG_QA, APLOG_IGNORED, saved_json, 'Cannot unset answer')
@@ -4460,10 +4464,29 @@ VOTE_ALREADY_CAST = 'Vote already cast'
 ACCEPT_OF_NO_REQUEST = 'Accept of a Follow this server holds no request for'
 
 
-def process_upvote(user, store_ap_json, request_json, announced):
+def announced_from_elsewhere(announced: bool, community: Community | None, target) -> bool:
+    """Whether a community other than the target's own passed this activity on. Ask it before acting on a Post or
+    PostReply in the name of an announced activity's inner actor: that actor is only the announcer's word, and only the
+    target's own community, which all its activity goes through, is taken at it."""
+    return announced and (community is None or target.community_id != community.id)
+
+
+ANNOUNCED_FROM_ELSEWHERE = 'Announced by a different community'
+
+
+def process_upvote(user, store_ap_json, request_json, announced, community=None):
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     ap_id = request_json['object'] if not announced else request_json['object']['object']
+    if isinstance(ap_id, dict) and 'id' in ap_id:
+        ap_id = ap_id['id']
+    liked = find_liked_object(ap_id)
+    if liked is None:
+        log_incoming_ap(id, APLOG_LIKE, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
+        return
+    if announced_from_elsewhere(announced, community, liked):
+        log_incoming_ap(id, APLOG_LIKE, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
+        return
     if not announced:
         emoji = request_json['content'] if 'content' in request_json else None
     else:
@@ -4475,13 +4498,6 @@ def process_upvote(user, store_ap_json, request_json, announced):
             learn_emoji(request_json, user.instance_id)
         else:
             learn_relayed_reaction_emoji(request_json['object'], user, emoji, request_json.get('actor'))
-
-    if isinstance(ap_id, dict) and 'id' in ap_id:
-        ap_id = ap_id['id']
-    liked = find_liked_object(ap_id)
-    if liked is None:
-        log_incoming_ap(id, APLOG_LIKE, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
-        return
     if can_upvote(user, liked.community) and not instance_banned(user.instance.domain):
         if isinstance(liked, (Post, PostReply)) and user.id not in blocked_users(liked.author.id) and \
                 votes_cast_today(user.id) < current_app.config['VOTE_QUOTA']:
@@ -4503,7 +4519,7 @@ def process_upvote(user, store_ap_json, request_json, announced):
         log_incoming_ap(id, APLOG_LIKE, APLOG_IGNORED, saved_json, 'Cannot upvote this')
 
 
-def process_downvote(user, store_ap_json, request_json, announced):
+def process_downvote(user, store_ap_json, request_json, announced, community=None):
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     ap_id = request_json['object'] if not announced else request_json['object']['object']
@@ -4512,6 +4528,9 @@ def process_downvote(user, store_ap_json, request_json, announced):
     liked = find_liked_object(ap_id)
     if liked is None:
         log_incoming_ap(id, APLOG_DISLIKE, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
+        return
+    if announced_from_elsewhere(announced, community, liked):
+        log_incoming_ap(id, APLOG_DISLIKE, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
         return
     if can_downvote(user, liked.community, incoming=True) and not instance_banned(user.instance.domain):
         if isinstance(liked, (Post, PostReply)) and user.id not in blocked_users(liked.author.id) and \
@@ -4533,7 +4552,7 @@ def process_downvote(user, store_ap_json, request_json, announced):
         log_incoming_ap(id, APLOG_DISLIKE, APLOG_IGNORED, saved_json, 'Cannot downvote this')
 
 
-def process_poll_vote(user, store_ap_json, request_json, announced):
+def process_poll_vote(user, store_ap_json, request_json, announced, community=None):
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     ap_id = request_json['object'] if not announced else request_json['object']['object']
@@ -4547,6 +4566,9 @@ def process_poll_vote(user, store_ap_json, request_json, announced):
     post = Post.get_by_ap_id(ap_id)
     if post is None:
         log_incoming_ap(id, APLOG_RATE, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
+        return
+    if announced_from_elsewhere(announced, community, post):
+        log_incoming_ap(id, APLOG_RATE, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
         return
     if not instance_banned(user.instance.domain):
         if not can_create_post_reply(user, post.community):
@@ -4586,8 +4608,8 @@ def process_question_answer(user, store_ap_json, request_json, announced, commun
     if post_reply is None:
         log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
         return
-    if announced and (community is None or post_reply.community_id != community.id):
-        log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Answer: Announced by a different community')
+    if announced_from_elsewhere(announced, community, post_reply):
+        log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
         return
     if (not instance_banned(user.instance.domain)) and may_choose_answer_from_afar(post_reply, user):
         with app_pkg.redis_client.lock(f"lock:post_reply:{post_reply.id}", timeout=10, blocking_timeout=6):

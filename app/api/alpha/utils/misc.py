@@ -28,7 +28,7 @@ from app.storefront import current_storefront, primary_domain, domain_authority,
 from app.user.utils import search_for_user
 from app.feed_domains import feed_shown_here
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
-from app.community_access import can_read, may_read_community
+from app.community_access import can_read, in_readable_community_clause, may_read_community
 from app.visibility import can_view, is_open, modlog_domain_clause, modlog_local_only_clause, modlog_open_clause, \
     visible_to_clause
 from app.feed.util import search_for_feed
@@ -634,7 +634,9 @@ def get_modlog(auth, data):
     # Build base query with common filters shared by all categories
     base_q = ModLog.query
     if not is_admin:
-        base_q = base_q.filter(or_(ModLog.public == True, modlog_domain_clause(view_domains)))
+        base_q = base_q.filter(or_(
+            and_(ModLog.public.is_(True), in_readable_community_clause(ModLog, user.id if user else None)),
+            modlog_domain_clause(view_domains)))
     unhidden = modlog_local_only_clause(user is not None)
     if mod_person_id:
         base_q = base_q.filter(ModLog.user_id == mod_person_id)

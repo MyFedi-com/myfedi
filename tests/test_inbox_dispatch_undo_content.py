@@ -10,9 +10,9 @@ import pytest
 
 from app import db
 from app.activitypub import routes as activitypub_routes
-from app.models import ActivityPubLog, ChatMessage, InstanceRole, PostReply, utcnow
+from app.models import ActivityPubLog, ChatMessage, InstanceRole, PostReply, PostVote, utcnow
 from tests.factories import (inbox_activity, make_chat_message, make_community,
-                             make_community_member, make_instance, make_post, make_post_reply, make_user,
+                             make_community_member, make_instance, make_post, make_post_reply, make_post_vote, make_user,
                              seed_community_owner)
 from tests.test_inbox_dispatch_lock_delete import record_moderation
 from tests.test_inbox_dispatch_preamble import dispatch
@@ -413,7 +413,7 @@ def test_an_announced_answer_is_taken_only_from_the_questions_community(app, db_
     log = ActivityPubLog.query.one()
     assert log.result == ('success' if own else 'failure')
     if not own:
-        assert log.exception_message == 'Answer: Announced by a different community'
+        assert log.exception_message == 'Announced by a different community'
 
 
 def test_undo_choose_answer_for_an_unknown_reply_logs_nothing(app, db_session, monkeypatch):
@@ -460,3 +460,25 @@ def test_an_undo_of_an_untyped_object_is_refused(app, db_session, monkeypatch, i
     assert log.result == 'failure'
     assert log.exception_message == message
 
+
+
+@pytest.mark.parametrize('own', [False, True], ids=['another community', 'its own community'])
+def test_an_announced_undo_of_a_vote_is_taken_only_from_the_posts_community(app, db_session, monkeypatch, own):
+    """Another community could otherwise take back anyone's vote."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    instance = seed_community_owner('peer.example')
+    voter = make_user(instance, 'voter')
+    community = make_community(host='peer.example')
+    post = make_post(community, make_user(instance, 'author'), 'https://peer.example/post/1')
+    make_post_vote(voter, post, 1.0)
+    announcer = community if own else make_community('elsewhere', host='elsewhere.example')
+    announcer.ap_fetched_at = voter.ap_fetched_at = utcnow()
+    db.session.commit()
+
+    dispatch(inbox_activity(announcer, activity_type='Announce', object=undo_activity(voter, 'Like', post.ap_id)))
+
+    assert PostVote.query.count() == (0 if own else 1)
+    log = ActivityPubLog.query.one()
+    assert log.result == ('success' if own else 'failure')
+    if not own:
+        assert log.exception_message == 'Announced by a different community'

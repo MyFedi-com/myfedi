@@ -2179,6 +2179,13 @@ A passive web scan of a test instance found:
 - **Anyone could read a private community's comment by its number** through the alpha API's `/comment` and its Lemmy v3
   and v4 twins, signed out too. The builders of the API's answers now ask `can_read()` themselves. Someone who wrote a
   post in a private community and left can delete it, and no longer opens the pages about it.
+- **A private community's wiki could be read by anyone with its address**, and edited by them when the page's "Who can
+  edit" setting let everyone in. It is its members' now, like the posts.
+- **The public moderation log named a private community's removed posts and their authors** to anyone, on the page and in
+  the API. Its entries are shown to its members, and to staff who may see the whole log or their own domain's.
+- **Another community's server could vote in anyone's name**, or take their vote back, by passing on a made-up vote in
+  an `Announce`. A vote, poll vote or Undo passed on is taken from the post's own community only
+  (`announced_from_elsewhere()`, `app/activitypub/routes.py`), as a chosen answer is.
 - **A banned moderator could still delete a community's wiki pages.** Adding, editing and reverting one already refused
   a banned account; deleting does now. Someone banned from the community alone could do all of these on a page whose
   "Who can edit" setting let them in; `can_edit()` now refuses them.

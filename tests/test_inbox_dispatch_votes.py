@@ -185,7 +185,7 @@ def test_upvote_announced_reads_the_nested_object_and_does_not_re_announce(app, 
         'object': {'object': post.ap_id},
     }
 
-    process_upvote(voter, True, request_json, True)
+    process_upvote(voter, True, request_json, True, community=post.community)
 
     vote = PostVote.query.filter_by(user_id=voter.id, post_id=post.id).one()
     assert vote.effect == 1
@@ -214,7 +214,7 @@ def test_upvote_emoji_read_from_nested_content_when_announced(app, db_session, m
         'object': {'object': post.ap_id, 'content': '\U0001F389'},
     }
 
-    process_upvote(voter, True, request_json, True)
+    process_upvote(voter, True, request_json, True, community=post.community)
 
     vote = PostVote.query.filter_by(user_id=voter.id, post_id=post.id).one()
     assert vote.emoji == '\U0001F389'
@@ -432,7 +432,7 @@ def test_poll_vote_announced_reads_the_nested_object_and_choice_text(app, db_ses
         'object': {'object': post.ap_id, 'choice_text': 'yes'},
     }
 
-    process_poll_vote(voter, True, request_json, True)
+    process_poll_vote(voter, True, request_json, True, community=post.community)
 
     vote = PollChoiceVote.query.filter_by(user_id=voter.id, choice_id=choice.id).one()
     assert vote.post_id == post.id
@@ -678,7 +678,7 @@ def test_question_answer_announced_by_another_community_is_refused(app, db_sessi
     assert db.session.get(PostReply, reply.id).answer is False
     assert Notification.query.count() == 0
     log = ActivityPubLog.query.one()
-    assert (log.result, log.exception_message) == ('failure', 'Answer: Announced by a different community')
+    assert (log.result, log.exception_message) == ('failure', 'Announced by a different community')
 
 
 def test_question_answer_granted_to_a_moderator(app, db_session, monkeypatch, redis_lock_only_double):
@@ -792,3 +792,25 @@ def test_the_same_emoji_again_changes_nothing(app, db_session, monkeypatch, redi
     vote = PostVote.query.filter_by(user_id=voter.id, post_id=post.id).one()
     assert (vote.effect, vote.emoji) == (1, '🎉')
     assert [row.result for row in ActivityPubLog.query.order_by(ActivityPubLog.id)] == ['success', 'ignored']
+
+
+@pytest.mark.parametrize('own', [False, True], ids=['another community', 'its own community'])
+@pytest.mark.parametrize('kind', ['Like', 'EmojiReact', 'Dislike', 'PollVote'])
+def test_an_announced_vote_is_taken_only_from_the_posts_community(app, db_session, monkeypatch, kind, own):
+    """An Announce names the voter, which is only the announcer's word: another community could vote for anyone."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    voter, post, choice = _seed_poll_scenario()
+    announcer = post.community if own else make_community('elsewhere', host='elsewhere.example')
+    announcer.ap_fetched_at = voter.ap_fetched_at = utcnow()
+    db.session.commit()
+    extra = {'choice_text': choice.choice_text} if kind == 'PollVote' else {'content': '\U0001F44D'} if kind == 'EmojiReact' else {}
+
+    dispatch(inbox_activity(announcer, activity_type='Announce',
+                            object=inbox_activity(voter, activity_type=kind, object=post.ap_id, **extra)))
+
+    votes = PollChoiceVote.query.count() if kind == 'PollVote' else PostVote.query.filter_by(post_id=post.id).count()
+    log = ActivityPubLog.query.one()
+    assert votes == (1 if own else 0)
+    assert log.result == ('success' if own else 'failure')
+    if not own:
+        assert log.exception_message == 'Announced by a different community'

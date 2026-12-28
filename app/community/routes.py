@@ -20,7 +20,7 @@ from ics import Calendar, Event, DisplayAlarm
 import app.shared.community_flair as shared_flair
 from app.community.subscribe import do_subscribe
 from app import plugins, ui
-from app.community_access import in_readable_community_clause
+from app.community_access import in_readable_community_clause, may_read_community
 from app.extensions import db, cache, celery, limiter
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
@@ -2446,6 +2446,8 @@ def community_wiki_view(actor, slug):
         abort(404)
     if community is not None and hidden_here(community):
         abort(404)
+    if not may_read_community(community, current_user.get_id()):
+        abort(403)
 
     if community is not None:
         page: CommunityWikiPage = CommunityWikiPage.query.filter_by(slug=slug, community_id=community.id).first()
@@ -2499,6 +2501,8 @@ def community_wiki_view_revision(actor, slug, revision_id):
     community = actor_to_community(actor)
     if community is None:
         abort(404)
+    if not may_read_community(community, current_user.get_id()):
+        abort(403)
 
     if community is not None:
         page: CommunityWikiPage = CommunityWikiPage.query.filter_by(slug=slug, community_id=community.id).first()

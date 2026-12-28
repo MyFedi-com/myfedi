@@ -3878,7 +3878,7 @@ class CommunityWikiPage(db.Model):
 
     def can_edit(self, user: User, community: Community):
         """Whether `user` may change, revert or delete this page of `community`, by its "Who can edit" setting. Nobody
-        banned from the community may, whatever the setting."""
+        banned from the community may, whatever the setting, nor, in a private community, anyone but its members."""
         # Every caller takes the community from the URL and the page from an id, so check here that they belong
         # together, or a moderator of one community could edit another's wiki.
         if community is None or self.community_id != community.id:
@@ -3886,6 +3886,8 @@ class CommunityWikiPage(db.Model):
         if user.is_anonymous:
             return False
         if db.session.query(CommunityBan).filter_by(user_id=user.id, community_id=community.id).first() is not None:
+            return False
+        if community.private and not community.is_member(user):
             return False
         # its own moderators', not an instance role's, Admin included
         moderates = community.is_moderator(user)

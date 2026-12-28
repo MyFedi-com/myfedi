@@ -837,7 +837,9 @@ def modlog():
         is_admin = True
         can_see_names = True
     else:
-        modlog_entries = modlog_entries.filter(or_(ModLog.public == True, modlog_domain_clause(view_domains)))
+        modlog_entries = modlog_entries.filter(or_(
+            and_(ModLog.public.is_(True), in_readable_community_clause(ModLog, current_user.get_id())),
+            modlog_domain_clause(view_domains)))
     if picked_domain:
         modlog_entries = modlog_entries.filter(modlog_domain_clause(frozenset({picked_domain})))
     modlog_entries = modlog_entries.order_by(desc(ModLog.created_at))

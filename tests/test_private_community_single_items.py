@@ -14,14 +14,14 @@ from app.api.alpha.utils import post as api_post, reply as api_reply, user as ap
 from app.api.alpha.views import post_view, reply_view
 from app.community_access import can_read, may_read_community, readable_title
 from app.constants import NOTIF_POST, NOTIF_REPLY, NOTIF_USER, POST_STATUS_PUBLISHED, SRC_API, VISIBILITY_FOLLOWERS
-from app.models import Community, CommunityMember, Notification, Post, PostBookmark, PostReply, Site, User
+from app.models import Community, CommunityMember, CommunityWikiPage, CommunityWikiPageRevision, Notification, Post, PostBookmark, PostReply, Site, User
 from app.nntp import server as nntp
 from app.reads.inbox import hidden_posts_of, read_posts_of
 from app.shared.community import leave_community
 from app.shared.post_notices import notify_about_post_reply, notify_about_post_task
 from app.shared.tasks.notes import send_reply
 from app.shared.tasks.pages import send_post
-from app.utils import community_membership_private
+from app.utils import add_to_modlog, community_membership_private, set_setting
 from tests.factories import (ban_user_from_community, hide_post, make_community, make_community_member, make_instance,
                              make_notification_subscription, make_post, make_post_reply, make_post_reply_bookmark,
                              make_post_vote, make_user, mark_post_read)
@@ -484,3 +484,63 @@ def test_a_view_refuses_a_followers_only_comment_as_unknown(world):
     db.session.commit()
     with _as_api(world, world.member), pytest.raises(Exception, match='^comment not found$'):
         reply_view(reply=world.comment, variant=4, user_id=world.member.id)
+
+
+# -- its wiki ----------------------------------------------------------------
+
+@pytest.fixture
+def wiki(world):
+    """A wiki page anyone may edit, with one earlier version. Returns the addresses that show it."""
+    page = CommunityWikiPage(community_id=world.community.id, slug='rules', title=TITLE, body=BODY,
+                             body_html=f'<p>{BODY}</p>', who_can_edit=3)
+    db.session.add(page)
+    db.session.commit()
+    revision = CommunityWikiPageRevision(wiki_page_id=page.id, user_id=world.author.id, title=TITLE, body=BODY,
+                                         community_id=world.community.id, body_html=f'<p>{BODY}</p>')
+    db.session.add(revision)
+    db.session.commit()
+    return ['/community/secretplace/wiki/rules', f'/community/secretplace/wiki/rules/{revision.id}',
+            f'/community/secretplace/moderate/wiki/{page.id}/edit',
+            f'/community/secretplace/moderate/wiki/{page.id}/revisions']
+
+
+@pytest.mark.parametrize('who', [None, 'outsider', 'leaver'])
+def test_a_private_communitys_wiki_is_not_shown_to_someone_who_is_no_member(world, wiki, who):
+    client = _client(world, who and getattr(world, who))
+
+    for path in wiki:
+        response = client.get(path)
+        assert response.status_code in ((302, 403) if who is None else (401, 403)), path
+        assert PHRASE not in response.get_data(as_text=True)
+
+
+def test_a_member_reads_and_edits_it(world, wiki, monkeypatch):
+    monkeypatch.setitem(world.app.config, 'WTF_CSRF_ENABLED', True)   # the edit form prints its token
+    client = _client(world, world.member)
+
+    for path in wiki:
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert PHRASE in response.get_data(as_text=True)
+
+
+# -- the moderation log ------------------------------------------------------
+
+@pytest.mark.parametrize('who, told', [(None, False), ('outsider', False), ('leaver', False), ('member', True)])
+@pytest.mark.parametrize('named', [False, True], ids=['whole log', 'filtered by its author'])
+def test_the_public_modlog_tells_only_members_of_a_private_communitys_posts(world, monkeypatch, who, told, named):
+    """An entry names the post, and a filter by person would tell who wrote it."""
+    monkeypatch.setitem(world.app.config, 'ENABLE_ALPHA_API', 'true')
+    set_setting('public_modlog', True)
+    person = who and getattr(world, who)
+    add_to_modlog('delete_post', actor=world.member, target_user=world.author, reason='spam', community=world.community,
+                  post=world.post, link_text=TITLE, link=f'post/{world.post.id}')
+
+    page = _client(world, person).get('/modlog', query_string={'suspect_user_name': 'author'} if named else {})
+    headers = {'Authorization': f'Bearer {person.encode_jwt_token()}'} if person else {}
+    answer = world.app.test_client().get('/api/alpha/modlog', headers=headers,
+                                         query_string={'other_person_id': world.author.id} if named else {})
+
+    assert (page.status_code, answer.status_code) == (200, 200)
+    assert (TITLE in page.get_data(as_text=True)) == told
+    assert len(answer.get_json()['removed_posts']) == told

@@ -355,7 +355,7 @@ def test_an_announce_sets_core_activity_to_the_inner_object(app, db_session, mon
 
     calls = []
     monkeypatch.setattr(activitypub_routes, 'process_upvote',
-                         lambda *args: calls.append(args))
+                         lambda *args, community: calls.append((*args, community)))
 
     activity = inbox_activity(
         community, activity_type='Announce',
@@ -366,7 +366,8 @@ def test_an_announce_sets_core_activity_to_the_inner_object(app, db_session, mon
     dispatch(activity)
 
     assert len(calls) == 1
-    user_arg, store_ap_json_arg, request_json_arg, announced_arg = calls[0]
+    user_arg, store_ap_json_arg, request_json_arg, announced_arg, community_arg = calls[0]
     assert user_arg is not None and user_arg.id == inner_actor.id
     assert announced_arg is True
+    assert community_arg.id == community.id
     assert request_json_arg is activity

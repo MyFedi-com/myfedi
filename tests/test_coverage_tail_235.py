@@ -65,7 +65,7 @@ class TestADownvoteFromAPeer:
         request_json = {'id': 'https://peer.example/activities/1',
                         'object': {'object': post.ap_id}}
 
-        process_downvote(voter, True, request_json, True)
+        process_downvote(voter, True, request_json, True, community=post.community)
 
         assert PostVote.query.filter_by(user_id=voter.id).one().effect == -1
         assert calls == []
