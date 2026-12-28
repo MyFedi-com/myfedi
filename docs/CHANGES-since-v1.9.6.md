@@ -1371,6 +1371,21 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   `2026-12-27-c2s-flair-events-design.md`). An event's links, on the website, the C2S outbox and the alpha API alike,
   now pass the checks every stored post link passes (a host a browser reads as written, a domain not refused, at most
   1024 characters), in the shared post code and in the event form, which names the field.
+- **C2S moderation.** A community's moderators and owner, and holders of the site permissions the website asks for,
+  moderate through the outbox with the activities peers already send: a `Delete` of someone else's post or comment
+  with the reason in `summary` removes it (its `Undo` restores it), `Lock` locks a thread or one comment's answers,
+  `Add`/`Remove` with the community's featured collection as `target` pins and unpins, `Block` of a person with the
+  community as `target` bans them (`summary` the reason, `endTime`, `removePosts`, `removeComments`; its `Undo`
+  unbans), `Accept` of a held post approves it, and on one of a community's open reports `Accept` resolves,
+  `Reject` ignores and `Flag` escalates. Read items carry `moderation`, the acts the reader may take; a community
+  item names its `reports` and `bans` to whoever may work them; every actor names a `reviewQueue`, read only by those
+  who may approve. Each act keeps the website's permission check and goes through the code the website uses: its ban
+  and unban, approve and escalate moved into `app/shared/community_bans.py`, `app/shared/post_review.py` and
+  `app/shared/report.py` (spec `2026-12-28-c2s-moderation-design.md`).
+- **A banned author may not restore their content.** An author banned from a community may no longer restore a post
+  or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
+  deleted already instead of overwriting who deleted it. Over federation, an author's Undo no longer restores a
+  moderator's removal, and an admin of the author's instance undoes only a delete from that instance.
 - **Polls are listed, and close for every caller.** The shared keyset listing lists polls, so the C2S reads, a
   Mastodon app's timelines and the website's lists show them; only the alpha API's `get_post_list2` still leaves
   them out, and events stay out (the Owner, 2026-12-26). A poll that has ended takes no vote from the website's

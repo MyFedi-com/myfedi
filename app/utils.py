@@ -2307,10 +2307,13 @@ def communities_banned_from(user_id: int) -> List[int]:
 
 def user_banned_from_community(user_id: int, community_id: int) -> bool:
     """Whether this user is banned from this community, by a community ban or a ban from its whole instance.
-    `communities_banned_from` is cached for a day, so the CommunityBan row is read as well."""
+    `communities_banned_from` is cached for a day, so the CommunityBan and InstanceBan rows are read as well."""
     if community_id in communities_banned_from(user_id):
         return True
-    return db.session.query(CommunityBan).filter_by(user_id=user_id, community_id=community_id).first() is not None
+    if db.session.query(CommunityBan).filter_by(user_id=user_id, community_id=community_id).first() is not None:
+        return True
+    return db.session.query(InstanceBan).join(Community, Community.instance_id == InstanceBan.instance_id).filter(
+        InstanceBan.user_id == user_id, Community.id == community_id).first() is not None
 
 
 @cache.memoize(timeout=86400)

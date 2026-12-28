@@ -7,8 +7,9 @@ API's report resolve, which Lemmy's calls, is `resolve_or_reopen`.
 from sqlalchemy import text
 
 from app.extensions import db
-from app.constants import REPORT_STATE_DISCARDED, REPORT_STATE_NEW, REPORT_STATE_RESOLVED
-from app.models import Community, Post, PostReply, Report, User, utcnow
+from app.constants import NOTIF_REPORT_ESCALATION, REPORT_STATE_DISCARDED, REPORT_STATE_ESCALATED, REPORT_STATE_NEW, \
+    REPORT_STATE_RESOLVED
+from app.models import Community, Notification, Post, PostReply, Report, User, utcnow
 from app.permissions import holds_any_grant, may_act_on_user, user_access
 from app.utils import add_to_modlog
 
@@ -59,6 +60,18 @@ def resolve_report(report: Report, also_resolve_others: bool, actor: User, note:
     if also_resolve_others:
         _mark_others(report, REPORT_STATE_RESOLVED)
         db.session.commit()
+
+
+def escalate_report(report: Report, actor: User, reason: str):
+    """Pass open `report` from its community's queue to the site's admins, with `reason` as its description: the admin
+    told, and the report marked escalated. The caller has found `actor` a moderator of the community or a holder of
+    'administer all communities'."""
+    db.session.add(Notification(title='Escalated report', url='/admin/reports', user_id=1, author_id=actor.id,
+                                notif_type=NOTIF_REPORT_ESCALATION, subtype='report_escalation_from_community_mod',
+                                targets={'gen': '0', 'community_id': report.in_community_id, 'report_id': report.id}))
+    report.description = reason
+    report.status = REPORT_STATE_ESCALATED
+    db.session.commit()
 
 
 def ignore_report(report: Report, actor: User):

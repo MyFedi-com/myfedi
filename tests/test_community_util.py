@@ -363,6 +363,23 @@ class TestHowADeleteIsDispatched:
         task.delay.assert_called_once_with(7, 3)
 
 
+class TestHowAPostDeleteIsDispatched:
+    """A post's delete names the moderator given, else the signed-in person (the website's ban)."""
+
+    def test_in_debug_it_runs_here_and_now_as_the_moderator_named(self, env, monkeypatch):
+        monkeypatch.setitem(current_app.config, 'DEBUG', True)
+        with patch('app.community.util.delete_post_from_community_task') as task:
+            delete_post_from_community(7, 3)
+        task.assert_called_once_with(7, 3)
+
+    def test_otherwise_it_is_queued_as_the_signed_in_person(self, env, monkeypatch):
+        monkeypatch.setitem(current_app.config, 'DEBUG', False)
+        monkeypatch.setattr('app.community.util.current_user', env.author)
+        with patch('app.community.util.delete_post_from_community_task') as task:
+            delete_post_from_community(7)
+        task.delay.assert_called_once_with(7, env.author.id)
+
+
 class TestSendingAnAnnounceToOneInstance:
     @pytest.fixture
     def instance(self, env):

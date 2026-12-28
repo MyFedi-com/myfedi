@@ -150,7 +150,7 @@ def test_an_unban_cannot_be_driven_by_a_bare_get(app, community_world,
 
     target = url(app, 'community.community_unban_user',
                  community_id=community.id, user_id=member.id)
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         response = client.get(target)
 
     assert response.status_code == 405, 'the unban still answers a GET'
@@ -165,7 +165,7 @@ def test_a_post_without_a_csrf_token_is_refused(app, community_world,
 
     target = url(app, 'community.community_unban_user',
                  community_id=community.id, user_id=member.id)
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         response = client.post(target, data={})
 
     assert response.status_code == 400
@@ -182,7 +182,7 @@ def test_a_moderator_can_unban(app, community_world, moderator_client):
 
     target = url(app, 'community.community_unban_user',
                  community_id=community.id, user_id=member.id)
-    with patch('app.community.routes.task_selector') as task:
+    with patch('app.shared.community_bans.task_selector') as task:
         response = client.post(target, data={'csrf_token': token})
 
     assert response.status_code == 302
@@ -204,7 +204,7 @@ def test_an_unban_notifies_a_local_user(app, community_world, moderator_client):
 
     target = url(app, 'community.community_unban_user',
                  community_id=community.id, user_id=member.id)
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         client.post(target, data={'csrf_token': token})
 
     db.session.expire_all()
@@ -226,7 +226,7 @@ def test_an_unban_of_a_remote_user_creates_no_local_notification(
 
     target = url(app, 'community.community_unban_user',
                  community_id=community.id, user_id=remote.id)
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         client.post(target, data={'csrf_token': token})
 
     assert Notification.query.filter_by(user_id=remote.id).count() == 0
@@ -240,7 +240,7 @@ def test_unbanning_someone_who_is_not_banned_is_harmless(
 
     target = url(app, 'community.community_unban_user',
                  community_id=community.id, user_id=member.id)
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         response = client.post(target, data={'csrf_token': token})
 
     assert response.status_code == 302
@@ -715,7 +715,7 @@ def test_a_moderator_can_ban_a_member(app, community_world, moderator_client):
     community, moderator, second, member = community_world
     client, token = moderator_client
 
-    with patch('app.community.routes.task_selector') as task:
+    with patch('app.shared.community_bans.task_selector') as task:
         with patch('app.community.routes.render_template', return_value='rendered'):
             response = client.post(
                 url(app, 'community.community_ban_user',
@@ -745,7 +745,7 @@ def test_a_ban_until_a_future_date_is_stored(app, community_world,
     client, token = moderator_client
     expiry = (utcnow() + timedelta(days=30)).date()
 
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         with patch('app.community.routes.render_template', return_value='rendered'):
             client.post(url(app, 'community.community_ban_user',
                             community_id=community.id, user_id=member.id),
@@ -767,7 +767,7 @@ def test_a_ban_until_a_past_date_is_ignored(app, community_world,
     client, token = moderator_client
     expiry = (utcnow() - timedelta(days=1)).date()
 
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         with patch('app.community.routes.render_template', return_value='rendered'):
             client.post(url(app, 'community.community_ban_user',
                             community_id=community.id, user_id=member.id),
@@ -784,7 +784,7 @@ def test_banning_someone_already_banned_does_not_add_a_second_row(
     client, token = moderator_client
     _ban(community, member, moderator)
 
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         with patch('app.community.routes.render_template', return_value='rendered'):
             client.post(url(app, 'community.community_ban_user',
                             community_id=community.id, user_id=member.id),
@@ -976,8 +976,8 @@ def test_deleting_a_banned_users_replies_stays_in_this_community(
     _post, here_reply = _post_and_reply(member, community, 'here')
     _post, other_reply = _post_and_reply(member, elsewhere, 'elsewhere')
 
-    with patch('app.community.routes.task_selector'):
-        with patch('app.community.routes.delete_post_reply_from_community') as delete:
+    with patch('app.shared.community_bans.task_selector'):
+        with patch('app.shared.community_bans.delete_post_reply_from_community') as delete:
             with patch('app.community.routes.render_template', return_value='rendered'):
                 client, token = moderator_client
                 client.post(url(app, 'community.community_ban_user',
@@ -999,8 +999,8 @@ def test_deleting_a_banned_users_posts_stays_in_this_community(
     here_post, _reply = _post_and_reply(member, community, 'here')
     other_post, _reply = _post_and_reply(member, elsewhere, 'elsewhere')
 
-    with patch('app.community.routes.task_selector'):
-        with patch('app.community.routes.delete_post_from_community') as delete:
+    with patch('app.shared.community_bans.task_selector'):
+        with patch('app.shared.community_bans.delete_post_from_community') as delete:
             with patch('app.community.routes.render_template', return_value='rendered'):
                 client, token = moderator_client
                 client.post(url(app, 'community.community_ban_user',
@@ -1017,9 +1017,9 @@ def test_a_ban_that_deletes_nothing_leaves_the_content_alone(
     community, moderator, second, member = community_world
     post, reply = _post_and_reply(member, community, 'here')
 
-    with patch('app.community.routes.task_selector'):
-        with patch('app.community.routes.delete_post_from_community') as delete_post:
-            with patch('app.community.routes.delete_post_reply_from_community') as delete_reply:
+    with patch('app.shared.community_bans.task_selector'):
+        with patch('app.shared.community_bans.delete_post_from_community') as delete_post:
+            with patch('app.shared.community_bans.delete_post_reply_from_community') as delete_reply:
                 with patch('app.community.routes.render_template', return_value='rendered'):
                     client, token = moderator_client
                     client.post(url(app, 'community.community_ban_user',
@@ -1036,7 +1036,7 @@ def test_deleting_when_there_is_nothing_to_delete_says_nothing(
     """A moderator who ticks the boxes for somebody with no content must not be told that content was deleted."""
     community, moderator, second, member = community_world
 
-    with patch('app.community.routes.task_selector'):
+    with patch('app.shared.community_bans.task_selector'):
         with patch('app.community.routes.flash') as flashed:
             with patch('app.community.routes.render_template', return_value='rendered'):
                 client, token = moderator_client
@@ -1195,7 +1195,7 @@ def test_banning_a_remote_user_creates_no_local_notification(app,
     db.session.commit()
     make_community_member(remote, community)
 
-    with patch('app.community.routes.task_selector') as task:
+    with patch('app.shared.community_bans.task_selector') as task:
         with patch('app.community.routes.render_template', return_value='rendered'):
             client.post(url(app, 'community.community_ban_user',
                             community_id=community.id, user_id=remote.id),

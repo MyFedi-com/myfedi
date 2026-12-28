@@ -72,6 +72,7 @@ import app.activitypub.serializers.podcast as podcast_serializer   # likewise
 import app.activitypub.featured_collections as featured_collections   # likewise
 import urllib.parse
 from app.permissions import shown_as_admin_ids
+from app.utils import user_banned_from_community
 from app.utils import community_membership_private, recipients_for, holds_blocked_phrase, link_refused
 from app.activitypub.custom_emoji import remote_emoji, learn_emoji, relayed_fetch_waiting, _learns_for, \
     _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
@@ -2477,14 +2478,33 @@ def delete_post_or_comment(deletor, to_delete, store_ap_json, request_json, reas
         return False
 
 
+def _may_restore(restorer, to_restore) -> bool:
+    """Whether a federated Undo of a Delete by `restorer` may bring `to_restore` back. A moderator of its community or an
+    admin of the community's instance may. Otherwise nothing comes back while the author or the restorer is banned
+    from the community, or while the author is banned or deleted site-wide. The author may undo only a delete recorded
+    as their own, and an admin of the author's instance only one recorded as the author's or their own: a row with no
+    recorded deleter (a site-wide purge records none) stays deleted, and no current role is taken as evidence of who
+    removed it."""
+    community = to_restore.community
+    if community.is_moderator(restorer) or community.is_instance_admin(restorer):
+        return True
+    author = to_restore.author
+    if author.banned or author.deleted or user_banned_from_community(author.id, community.id) or \
+            user_banned_from_community(restorer.id, community.id):
+        return False
+    deleted_by = to_restore.deleted_by
+    if author.id == restorer.id:
+        return deleted_by == author.id
+    if restorer.instance_id == author.instance_id and restorer.is_instance_admin():
+        return deleted_by in (author.id, restorer.id)
+    return False
+
+
 def restore_post_or_comment(restorer, to_restore, store_ap_json, request_json, reason):
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     community = to_restore.community
-    if (to_restore.user_id == restorer.id or
-            (restorer.instance_id == to_restore.author.instance_id and restorer.is_instance_admin()) or
-            community.is_moderator(restorer) or
-            community.is_instance_admin(restorer)):
+    if _may_restore(restorer, to_restore):
         # The same locks delete_post_or_comment takes around the same counters
         if isinstance(to_restore, Post):
             with app_pkg.redis_client.lock(f"lock:post:{to_restore.id}", timeout=10, blocking_timeout=6):

@@ -123,7 +123,7 @@ def test_a_form_saves_as_classics_does(app, world):
 
 def test_a_post_held_for_review_is_approved_from_the_queue(app, world, monkeypatch):
     """The card of a held post has Approve wherever it is shown, as classic's has; without scripts it comes back."""
-    monkeypatch.setattr('app.post.routes.task_selector', lambda *a, **k: None)
+    monkeypatch.setattr('app.shared.post_review.task_selector', lambda *a, **k: None)
     post = world['post']
     post.status = POST_STATUS_REVIEWING
     db.session.commit()
