@@ -32,10 +32,14 @@ class ParsedTokens:
 
 
 def _number(value) -> float | None:
-    """`value` as a finite number, or None: JSON true and false are not numbers here, and neither are NaN or infinity."""
+    """`value` as a finite number, or None: JSON true and false are not numbers here, and neither are NaN, infinity or an
+    integer too large for a float."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
     return value if math.isfinite(value) else None
 
 

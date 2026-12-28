@@ -601,6 +601,12 @@ def find_licence_or_create(name: str) -> Licence:
         return new_licence
 
 
+def _flair_name(flair: dict, *keys: str) -> str | None:
+    """The name a peer's flair entry gives under the first of `keys` that holds text, stripped; None when none does. The
+    entry is another server's JSON, so a name may be any type."""
+    return next((flair[key].strip() for key in keys if isinstance(flair.get(key), str)), None)
+
+
 def find_flair_or_create(flair: dict, community_id: int, session=None) -> CommunityFlair | None:
     if session is None:
         session = db.session
@@ -610,12 +616,7 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
         existing_flair = None
 
     if existing_flair is None:
-        if 'preferredUsername' in flair:
-            lookup_name = flair['preferredUsername'].strip()
-        elif 'display_name' in flair:
-            lookup_name = flair['display_name'].strip()
-        else:
-            lookup_name = None
+        lookup_name = _flair_name(flair, 'preferredUsername', 'display_name')
         if lookup_name is not None:
             existing_flair = session.query(CommunityFlair).filter(CommunityFlair.flair == lookup_name,
                                                                   CommunityFlair.community_id == community_id).first()
@@ -643,10 +644,9 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
         elif "blurImages" in flair:
             existing_flair.blur_images = flair["blurImages"]
         
-        if "display_name" in flair:
-            existing_flair.flair = flair["display_name"].strip()
-        elif "preferredUsername" in flair:
-            existing_flair.flair = flair['preferredUsername'].strip()
+        new_name = _flair_name(flair, 'display_name', 'preferredUsername')
+        if new_name:
+            existing_flair.flair = new_name
 
         if not existing_flair.ap_id:
             if 'id' in flair and flair['id']:
@@ -661,7 +661,6 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
 
         return existing_flair
     else:
-        flair_text = ''
         blur_images = False
         text_color = remote_flair_color(flair, 'text_color', 'textColor') or ''
         background_color = remote_flair_color(flair, 'background_color', 'backgroundColor') or ''
@@ -671,15 +670,11 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
         elif "blurImages" in flair:
             blur_images = flair["blurImages"]
 
-        if "display_name" in flair:
-            flair_text = flair["display_name"]
-        elif "preferredUsername" in flair:
-            flair_text = flair['preferredUsername']
-        
+        flair_text = _flair_name(flair, 'display_name', 'preferredUsername')
         new_ap_id = flair["id"] if "id" in flair else None
 
         if flair_text:
-            new_flair = CommunityFlair(flair=flair_text.strip(), community_id=community_id,
+            new_flair = CommunityFlair(flair=flair_text, community_id=community_id,
                                        text_color=text_color, background_color=background_color,
                                        blur_images=blur_images,
                                        ap_id=new_ap_id)
@@ -1520,7 +1515,9 @@ def refresh_feed_profile_task(feed_id, activity_json=None):
                                     community_ap_id = fci
                                     community = find_actor_or_create(community_ap_id, community_only=True, retry=True,
                                                                      create_if_not_found=on_owner_host(community_ap_id, feed.ap_profile_id))
-                                    if community and isinstance(community, Community):
+                                    if community and isinstance(community, Community) and \
+                                            session.query(FeedItem.id).filter_by(feed_id=feed.id,
+                                                                                 community_id=community.id).first() is None:
                                         feed_item = FeedItem(feed_id=feed.id, community_id=community.id)
                                         session.add(feed_item)
                                         session.commit()

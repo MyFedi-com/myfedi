@@ -590,6 +590,18 @@ def test_removal_deletes_ordinary_notifications_about_the_post(db_session):
     assert about_the_post() == []   # the author's own notice of the removal is not one of them
 
 
+def test_removing_an_unpublished_post_deletes_its_notifications_too(db_session):
+    """No Delete is federated for one, so the task that clears a published post's notifications never runs."""
+    s = seed_post_context(community_name='moderation')
+    seed_moderator(s)
+    s.post.status = POST_STATUS_REVIEWING
+    make_notification(s.voter, s.post, notif_type=NOTIF_POST)
+
+    mod_remove_post(s.post.id, 'spam', SRC_API, bearer(s.voter))
+
+    assert about_the_post() == []
+
+
 def test_removal_keeps_report_notifications(db_session):
     """Whoever handles the report still needs it after the post is gone."""
     s = seed_post_context(community_name='moderation')

@@ -258,6 +258,34 @@ def test_a_nodeinfo_without_a_supported_schema_link_is_not_a_500(admin_client):
         ' '.join(_flashes(flashed))
 
 
+@pytest.mark.parametrize('nodeinfo', [
+    {}, {'links': None}, {'links': {'rel': 'x'}}, {'links': ['x', {}]},
+    {'links': [{'rel': 'http://nodeinfo.diaspora.software/ns/schema/2.0'}]},
+    {'links': [{'rel': 'http://nodeinfo.diaspora.software/ns/schema/2.0', 'href': 5}]},
+])
+def test_an_incomplete_nodeinfo_is_a_message_not_a_500(admin_client, nodeinfo):
+    client, token = admin_client
+
+    with patch('app.admin.routes.get_request') as get_request:
+        get_request.side_effect = _responses(nodeinfo)
+        response, flashed, _render = _scan(client, token)
+
+    assert response.status_code == 302
+    assert 'did not advertise a nodeinfo 2.0 or 2.1 document' in ' '.join(_flashes(flashed))
+
+
+@pytest.mark.parametrize('document', [{}, {'software': None}, {'software': 'lemmy'}, {'software': {'version': '1'}}])
+def test_a_nodeinfo_that_names_no_software_is_refused_not_a_500(admin_client, document):
+    client, token = admin_client
+
+    with patch('app.admin.routes.get_request') as get_request:
+        get_request.side_effect = _responses(NODEINFO, document)
+        response, flashed, _render = _scan(client, token)
+
+    assert response.status_code == 302
+    assert 'does not appear to be a lemmy, mbin, or piefed instance' in ' '.join(_flashes(flashed))
+
+
 def test_a_nodeinfo_advertising_schema_2_1_is_accepted(admin_client):
     client, token = admin_client
 

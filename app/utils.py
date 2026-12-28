@@ -3361,8 +3361,9 @@ def inbox_domain(inbox: str) -> str:
 
 
 def awaken_dormant_instance(instance):
-    """On an arrival from a dormant instance: start its wait (failures ** 4 seconds) if none is set, or wake it once the
-    wait is over. Marks it gone forever when that wait ends more than five days ahead.
+    """Call before sending to an instance, which may be dormant: starts its wait (failures ** 4 seconds) if none is set,
+    or wakes it once the wait is over, so that this send is tried. Marks it gone forever when that wait ends more than
+    five days ahead.
 
     `start_trying_again` is the time the wait ends and means nothing once awake, so waking clears it: a stale value
     would wake the next dormancy at once and make maintenance mark the instance gone forever."""

@@ -86,6 +86,7 @@ class TestValidation:
         ({'colorSpace': 'srgb', 'components': [0, 0, -0.1]}, 'each component must be between 0 and 1'),
         ({'colorSpace': 'srgb', 'components': [0, 0, True]}, 'each component must be between 0 and 1'),
         ({'colorSpace': 'srgb', 'components': [0, 0, float('nan')]}, 'each component must be between 0 and 1'),
+        ({'colorSpace': 'srgb', 'components': [0, 0, 10 ** 400]}, 'each component must be between 0 and 1'),
         ({'colorSpace': 'srgb', 'components': [0, 0, '0']}, 'each component must be between 0 and 1'),
         ({'colorSpace': 'srgb', 'components': [0, 0, 0], 'alpha': 0.5}, 'alpha must be 1'),
         ({'colorSpace': 'srgb', 'components': [0, 0, 0], 'url': 'x'}, 'not a colour'),

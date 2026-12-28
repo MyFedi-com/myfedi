@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from app import db
 from app.models import Site
 from tests.conftest import forget_login
-from tests.factories import make_community, make_community_member, make_instance, make_post, make_user
+from tests.factories import make_community, make_community_member, make_instance, make_post, make_post_reply, make_user
 from tests.test_admin_site_profile import login
 from tests.test_modern_ui import configure
 
@@ -295,6 +295,21 @@ class TestPost:
         assert soup.find('li', id=f'comment_{reply.id}') and not soup.find('html')
         _response, soup = fetch(app, path)
         assert soup.find('h1').get_text(strip=True) == 'Comments on THE BENCH' and soup.find('li', id=f'comment_{reply.id}')
+
+
+class TestALowScoringComment:
+    """A comment at the reader's threshold starts folded, except their own, as in the classic UI."""
+
+    @pytest.mark.parametrize('mine, deleted, is_open', [(True, False, True), (False, False, False), (True, True, False)])
+    def test_it_is_folded_unless_it_is_your_own(self, app, world, mine, deleted, is_open):
+        other = make_user(world['member'].instance, 'other', local=True)
+        reply = make_post_reply(world['post'], world['member'] if mine else other)
+        reply.path, reply.root_id = [0, reply.id], reply.id
+        reply.score, reply.collapsible, reply.deleted = -12, True, deleted
+        db.session.commit()
+        _response, soup = fetch(app, f"/post/{world['post'].id}", world['member'])
+        fold = soup.find(id=f'comment_{reply.id}').find('details', class_='m-comment-fold')
+        assert fold.has_attr('open') is is_open
 
 
 class TestInlineReply:

@@ -2,20 +2,25 @@
 shown to everyone. The backfill makes replies without going through `create_post_reply`, so it needs that refusal
 itself.
 
-The task is called with the network, actor lookup and post creation replaced.
+The task is called with the network, actor lookup and post creation replaced. A public reply beside the refused one shows
+that the backfill read the collection.
 """
+import pytest
+
 from app import db
 from tests.factories import make_community, make_instance, make_post, make_site, make_user
 
 
-def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
+@pytest.mark.parametrize('to', ['https://remote.example/users/alice/followers', 'https://remote.example/users/bob'])
+def test_a_backfilled_reply_that_is_not_public_is_refused(db_session, monkeypatch, to):
     from app.community.backfill import retrieve_mods_and_backfill
     from app.models import PostReply
 
     make_site()
     instance = make_instance('remote.example')
     author = make_user(instance, 'alice')
-    community = make_community('microblogs')
+    community = make_community('microblogs', host='remote.example')
+    community.ap_id = 'microblogs@remote.example'  # a local community is never backfilled
     community.ap_moderators_url = None
     community.ap_outbox_url = 'https://remote.example/c/microblogs/outbox'
     community.ap_featured_url = None
@@ -54,11 +59,18 @@ def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
                 'id': 'https://remote.example/comments/1',
                 'type': 'Note',
                 'attributedTo': author.ap_profile_id,
-                'content': '<p>a followers-only reply</p>',
+                'content': '<p>a reply for a few</p>',
                 'inReplyTo': post.ap_id,
-                # Mastodon's followers-only addressing: one `to`, the author's /followers collection, and no Public.
-                'to': ['https://remote.example/users/alice/followers'],
-            }
+                'to': [to],
+            },
+            {
+                'id': 'https://remote.example/comments/2',
+                'type': 'Note',
+                'attributedTo': author.ap_profile_id,
+                'content': '<p>a public reply</p>',
+                'inReplyTo': post.ap_id,
+                'to': ['https://www.w3.org/ns/activitystreams#Public'],
+            },
         ],
     }
 
@@ -69,7 +81,7 @@ def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
             return replies_data
         return None
 
-    def fake_create_post(is_backfill, comm, request_json, user, announce_id):
+    def fake_create_post(is_backfill, comm, request_json, user, announce_id, backfill):
         return post
 
     monkeypatch.setattr('app.community.backfill.remote_object_to_json', fake_fetch)
@@ -78,5 +90,4 @@ def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
 
     retrieve_mods_and_backfill(community.id, 'remote.example', 'microblogs', None)
 
-    assert PostReply.query.filter_by(ap_id='https://remote.example/comments/1').count() == 0, \
-        'a followers-only reply from the replies collection must not be stored'
+    assert [reply.ap_id for reply in PostReply.query.all()] == ['https://remote.example/comments/2']

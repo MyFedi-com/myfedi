@@ -244,6 +244,24 @@ def test_the_join_button_is_not_swapped_for_leave_without_an_invitation(app, wor
     assert not _is_member(community, joiner)
 
 
+@pytest.mark.parametrize('reply', ['', 'text'])
+def test_the_join_button_is_not_swapped_for_leave_when_banned(app, world, reply):
+    community, joiner, founder = world
+    _ban(community, joiner, founder)
+    joiner.verified = True
+    joiner.private_key = 'a key'   # an approved account; only its presence is checked
+    db.session.commit()
+    client = app.test_client()
+    login(client, joiner)
+    token = csrf(app, client)
+
+    response = client.post(f'/community/{community.name}/subscribe', data={'csrf_token': token, 'reply': reply},
+                           headers={'HX-Request': 'true'})
+
+    assert response.status_code == 403
+    assert not _is_member(community, joiner)
+
+
 @pytest.mark.parametrize('via_feed', [False, True])
 def test_a_feed_passes_over_a_community_that_takes_an_invitation_without_a_word(app, world, via_feed):
     """The member followed the feed and never asked for that community."""

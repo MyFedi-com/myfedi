@@ -172,10 +172,9 @@ def admin_home():
     result = db.session.execute(select(CronJobLog)).scalars().all()
     overdue_tasks = []
     for cron_task in result:
-        diff_last_run = utcnow() - cron_task.last_run
-        if diff_last_run > cron_task.get_frequency():
+        if cron_task.last_run is None or utcnow() - cron_task.last_run > cron_task.get_frequency():
             overdue_tasks.append(
-                f"{cron_task.name} (expected every {cron_task.frequency}, "
+                f"{cron_task.name} (expected every {cron_task.get_frequency()}, "
                 f"last run at {cron_task.last_run.strftime('%Y-%m-%d %H:%M UTC') if cron_task.last_run else 'never'})")
     if overdue_tasks:
         tasks_str = ", ".join(overdue_tasks)
@@ -711,7 +710,7 @@ def admin_instance_chooser():
         form.main_instance_list.data = get_setting('main_instance_list', 'piefed.social')
         form.crawl_known_instances.data = get_setting('crawl_known_instances', False)
     editable = {setting.field for setting in CHOOSER_SETTINGS} | (set() if sister else set(CHOOSER_INSTANCE_WIDE))
-    return render_template('admin/instance_chooser.html', title=_('Misc settings'), form=form, tenant=tenant,
+    return render_template('admin/instance_chooser.html', title=_('Instance chooser settings'), form=form, tenant=tenant,
                            editable=editable, inherited=tenant.inherited(), instance_wide=set(CHOOSER_INSTANCE_WIDE),
                            roles_with=roles_with('change instance settings'))
 
@@ -972,8 +971,9 @@ def admin_federation_remote_scan():
         schema2p0 = "http://nodeinfo.diaspora.software/ns/schema/2.0"
         schema2p1 = "http://nodeinfo.diaspora.software/ns/schema/2.1"
         remote_instanceinfo_url = None
-        for e in nodeinfo_dict['links']:
-            if e['rel'] == schema2p0 or e['rel'] == schema2p1:
+        links = nodeinfo_dict.get('links')
+        for e in links if isinstance(links, list) else []:
+            if isinstance(e, dict) and e.get('rel') in (schema2p0, schema2p1) and isinstance(e.get('href'), str):
                 remote_instanceinfo_url = e["href"]
 
         # The remote server chooses what its nodeinfo document contains.
@@ -991,7 +991,8 @@ def admin_federation_remote_scan():
             return redirect(url_for('admin.admin_federation_remote_scan'))
 
         # determine the instance software
-        instance_software_name = instanceinfo_dict['software']['name']
+        software = instanceinfo_dict.get('software')
+        instance_software_name = software.get('name') if isinstance(software, dict) else None
         # instance_software_version = instanceinfo_dict['software']['version']
 
         # if the instance is not running lemmy or mbin break for now as
@@ -1789,7 +1790,7 @@ def admin_community_edit(community_id):
         community.topic_id = form.topic.data if form.topic.data > 0 else None
         community.default_layout = form.default_layout.data
         community.posting_warning = sanitise_posting_warning(form.posting_warning.data)
-        community.posting_warning_override = form.posting_warning_override.data
+        community.posting_warning_override = sanitise_posting_warning(form.posting_warning_override.data)
         community.ignore_remote_language = form.ignore_remote_language.data
         community.ignore_remote_gen_ai = form.ignore_remote_gen_ai.data
         community.always_translate = form.always_translate.data
@@ -3511,7 +3512,7 @@ def admin_votes():
         return redirect(url_for('admin.admin_votes'))
     findings = vote_manipulation_findings()
     if findings['targeting_failed'] or findings['namesake_failed']:
-        cache.delete_memoized(vote_manipulation_findings)
+        cache.delete_memoized(_vote_manipulation_findings)
     return render_template('admin/votes.html',
                            findings=findings,
                            roles_with=roles_with('view vote analytics'))

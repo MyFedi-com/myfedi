@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from flask import current_app, g
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models import (NotificationSubscription, Post, PostReply,
@@ -306,3 +307,11 @@ class TestTheEmDashReport:
             a_reply(models_post_reply_new_env, body='the first — em dash')
             a_reply(models_post_reply_new_env, body='the second — em dash')
         assert notify.call_count == 2
+
+
+def test_a_local_reply_the_database_refuses_raises_its_own_error(models_post_reply_new_env):
+    """There is no activity to look an already stored row up by. A language that does not exist is one such refusal."""
+    stored = PostReply.query.count()
+    with pytest.raises(IntegrityError):
+        a_reply(models_post_reply_new_env, language_id=999999)
+    assert PostReply.query.count() == stored

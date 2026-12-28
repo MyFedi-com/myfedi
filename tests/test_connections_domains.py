@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from bs4 import BeautifulSoup
 
 from app import db, storefront
 from app.connections import SERVICES, Permanent, QuotaWait, setting_name
@@ -351,3 +352,19 @@ def test_a_domain_admin_switches_a_service_on_and_saves_a_meta_app(connections_w
     connections_world.client.post(url, data={'csrf_token': connections_world.token, 'action': 'save', 'kind': 'facebook',
                                  'client_id': 'shop-meta', 'client_secret': 'shop-secret'})
     assert domain_app('facebook', shop.id) == App('facebook', 'shop-meta', {'client_secret': 'shop-secret'}, shop.id)
+
+
+def test_replacing_a_domains_bluesky_key_says_what_it_does(connections_world, shop):
+    """The first key replaces nothing, so it is made without asking."""
+    _admin_of(connections_world, shop)
+    url = f'/admin/domains/{shop.id}/connections'
+
+    def button():
+        page = BeautifulSoup(connections_world.client.get(url).data, 'html.parser')
+        return page.find('button', attrs={'value': 'make-key'})
+
+    assert not button().has_attr('data-confirm') and 'confirm_first' not in button()['class']
+    connections_world.client.post(url, data={'csrf_token': connections_world.token, 'action': 'make-key',
+                                             'kind': 'bluesky'})
+    assert 'confirm_first' in button()['class']
+    assert button()['data-confirm'].startswith('Make a new key?')

@@ -637,7 +637,8 @@ def new_reply(user: User, post: Post, in_reply_to, body, body_html, notify_autho
 
     Raises PostReplyValidationError for a comment that is refused: comments closed, its author banned or blocked by the
     person answered, a blocked phrase, a duplicate, or one the domain's filters drop. When another worker stored the
-    same `ap_id` first, that row is returned. A reply under a followers-only post or comment is followers-only too.
+    same `ap_id` first, that row is returned; a comment written here has no `ap_id` yet, so its IntegrityError is raised.
+    A reply under a followers-only post or comment is followers-only too.
     """
     if session is None:
         session = db.session
@@ -721,6 +722,8 @@ def new_reply(user: User, post: Post, in_reply_to, body, body_html, notify_autho
         session.commit()
     except IntegrityError:
         session.rollback()
+        if request_json is None:
+            raise
         return PostReply.query.filter_by(ap_id=request_json['object']['id']).one()
 
     if in_reply_to and in_reply_to.path:

@@ -171,8 +171,13 @@ def test_a_remote_community_is_sent_no_update(db_session, http_mock):
     """
     s = _seed(local_community=False, with_keys=True)
     _make_deliverable(s)
+    inst = make_instance('follower.example', software='lemmy')
+    inst.inbox = OTHER_INBOX
+    make_community_member(make_user(inst, 'member_follower'), s.community)
 
     edit_community(None, s.user.id, s.community.id)
+
+    assert db.session.query(ActivityPubLog).count() == 0
 
 
 def test_a_non_moderator_sends_nothing(db_session, http_mock):

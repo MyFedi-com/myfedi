@@ -8,6 +8,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from bs4 import BeautifulSoup
 
 from app import db
 from app.constants import POST_STATUS_REVIEWING
@@ -348,6 +349,25 @@ def test_a_community_whose_mods_are_all_inactive_is_flagged(app, community_show_
     _response, render = show(app, client, community)
 
     assert context(render, 'un_moderated') is True
+
+
+@pytest.mark.parametrize('permission, offered', [('moderate all communities', True), ('manage topics', False)])
+def test_the_sidebar_offers_settings_to_whoever_the_settings_page_admits(app, community_show_env, monkeypatch,
+                                                                          permission, offered):
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the form renders form.csrf_token, as in production
+    client, community, _author = community_show_env
+    staffer = make_user(instance(), 'staffer', local=True)
+    staffer.verified = True
+    db.session.commit()
+    grant_permission(staffer, permission)
+    login(client, staffer)
+    settings = f'/community/{community.id}/edit'
+
+    page = client.get(url(app, 'activitypub.community_profile', actor=community.name)).get_data(as_text=True)
+
+    actions = BeautifulSoup(page, 'html.parser').find(id='community_actions')
+    assert (actions.find('a', href=settings) is not None) is offered
+    assert (client.get(settings).status_code == 200) is offered
 
 
 def test_a_community_with_an_active_mod_is_not_flagged(app, community_show_env):

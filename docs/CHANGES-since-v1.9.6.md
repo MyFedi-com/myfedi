@@ -2188,6 +2188,22 @@ A passive web scan of a test instance found:
   notification is still a link, but marks it read only when it is opened as a page (`opened_as_a_page()`,
   `app/utils.py`).
 - **An OAuth sign-up whose name was taken** could be given a random name that was taken as well; it is checked now.
+- **An administrator's posting-warning override was stored unsanitised**, though the post page renders it as HTML. It is
+  now sanitised like the warning it replaces, when the community is next saved.
+- **Deleting a post that is federated to nobody** (a private or local-only community's, or an offline server's) left the
+  notifications about it behind. They go with the post now.
+- **A banned member who pressed Join was shown Leave**, as if they had joined. The Join button now stays as it is.
+- **Your own low-scoring comments are no longer folded in the modern UI**, as in the classic one.
+- **The community sidebar's Settings button** is shown to everyone the settings page admits, staff who moderate all
+  communities included.
+- **Restoring a comment failed** on a post whose cross-posted comment count was never set.
+- **A followed feed from another server got each of its communities again** at every refresh. Rows already stored twice
+  are left as they are.
+- **Another server's odd data no longer raises an error**: a flair name that is not text, a hashtag with no name, an
+  incomplete nodeinfo in the remote instance scan.
+- **Admin pages**: the overdue-task warning names the schedule and survives a task that never ran; a failed vote analysis
+  is tried again on the next visit, not after an hour; replacing a domain's Bluesky key says what it does before it asks;
+  the instance chooser page has its own title; a theme token holding a huge number is refused, not an error.
 
 ## 4. Other fixes by area
 

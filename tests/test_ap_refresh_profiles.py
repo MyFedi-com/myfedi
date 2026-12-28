@@ -1310,6 +1310,22 @@ def test_a_following_collection_entry_becomes_a_feed_item(app, db_session, http_
     assert feed_item.community_id == community.id
 
 
+def test_a_second_refresh_adds_no_second_feed_item(app, db_session, http_mock):
+    """Nor does a community the collection lists twice."""
+    feed = _remote_feed()
+    feed.ap_following_url = f'https://{PEER}/f/news/following'
+    db.session.commit()
+    community = _following_community()
+    _serve(http_mock, feed.ap_public_url, _feed_document())
+    _serve(http_mock, feed.ap_following_url,
+           {'type': 'Collection', 'items': [community.ap_profile_id, community.ap_profile_id]})
+
+    refresh_feed_profile_task(feed.id)
+    refresh_feed_profile_task(feed.id)
+
+    assert db.session.query(FeedItem).filter_by(feed_id=feed.id, community_id=community.id).count() == 1
+
+
 def test_a_following_entry_that_resolves_to_nothing_is_skipped(app, db_session, http_mock):
     """The bad entry comes first, so the test also shows that the loop goes on after it. It is the ActivityStreams
     Public URI because find_actor_or_create refuses that without a fetch; an unknown community's url would be fetched.

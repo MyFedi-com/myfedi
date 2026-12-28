@@ -391,3 +391,13 @@ def test_while_a_deletion_waits_the_banned_box_is_what_a_restore_puts_back(env, 
     db.session.expire_all()
     assert db.session.get(Community, env.community.id).banned is True
     assert db.session.get(CommunityDeletion, env.community.id).was_banned is ticked
+
+
+def test_a_posting_warning_override_is_stored_sanitised(env):
+    """The post page renders it with `|safe`, as it does the warning it replaces."""
+    response = _edit(env, posting_warning_override='<strong>Be nice</strong><img src=x onerror=alert(1)>')
+
+    assert response.status_code == 302
+    db.session.refresh(env.community)
+    assert '<strong>Be nice</strong>' in env.community.posting_warning_override
+    assert 'onerror' not in env.community.posting_warning_override

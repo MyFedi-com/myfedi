@@ -2,7 +2,7 @@
     disable_voting, no_collapse, show_deleted, no_content_filter, recently_upvoted_replies, recently_downvoted_replies,
     can_upvote_here, can_downvote_here, communities_banned_from_list, banned_from_community, user_notes, user_flair,
     user_pronouns, THREAD_CUTOFF_DEPTH, locale. A <details> beside the byline folds the text, the actions and the
-    replies without scripts. It starts closed for a low score, the viewer's comment filter and, for members, a deleted
+    replies without scripts. It starts closed for a low score (never the viewer's own), the viewer's comment filter and, for members, a deleted
     comment. Below THREAD_CUTOFF_DEPTH the replies are a "Continue this thread" link, which htmx swaps for them in
     place. -#}
 {% from 'ui/modern/_components/people.html' import username, community_link with context -%}
@@ -11,7 +11,7 @@
 {% from 'ui/modern/_components/quote.html' import quote with context -%}
 {% from 'ui/modern/_components/react.html' import reactions with context -%}
 {% if current_user.is_authenticated -%}
-    {% set collapsed = ((post_reply.score <= current_user.reply_collapse_threshold and post_reply.collapsible) or post_reply.deleted) and not no_collapse -%}
+    {% set collapsed = ((post_reply.score <= current_user.reply_collapse_threshold and post_reply.collapsible and post_reply.user_id != current_user.id) or post_reply.deleted) and not no_collapse -%}
 {% else -%}
     {% set collapsed = (post_reply.score <= -10 and post_reply.collapsible) and not no_collapse -%}
 {% endif -%}

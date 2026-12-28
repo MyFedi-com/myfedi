@@ -1168,7 +1168,7 @@ def test_subscribing_by_htmx_returns_the_leave_button(app, env):
     viewer = as_user(app, able_to_subscribe(member))
     token = csrf(app, viewer)
 
-    with patch('app.community.routes.do_subscribe') as subscribe:
+    with patch('app.community.routes.do_subscribe', return_value={'status': 'joined'}) as subscribe:
         with patch('app.community.routes.render_template',
                    return_value='rendered') as render:
             response = viewer.post(f'/community/{community.name}/subscribe',

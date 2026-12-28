@@ -11,6 +11,7 @@ import pytest
 from flask import current_app, g
 
 from app import db
+from app.activitypub.objects import find_hashtag_or_create
 from app.community.util import actor_to_community, community_in_list, community_theme_list, \
     delete_post_from_community, delete_post_from_community_task, delete_post_reply_from_community, \
     delete_post_reply_from_community_task, find_local_users, find_potential_moderators, \
@@ -773,3 +774,15 @@ class TestTheCommunityAWebfingerNames:
         backfill.assert_called_once_with(community.id, 'remote.example', 'books',
                                          {'type': 'Group', 'preferredUsername': 'books'})
         assert backfill.delay.call_count == 0
+
+
+class TestAHashtagWithNoName:
+    """Another server may send a hashtag of any text."""
+
+    @pytest.mark.parametrize('hashtag', [None, '', ' ', '\t\n', '#', ' # '])
+    def test_it_makes_no_tag(self, env, hashtag):
+        assert find_hashtag_or_create(hashtag) is None
+        assert Tag.query.count() == 0
+
+    def test_a_named_one_is_still_made(self, env):
+        assert find_hashtag_or_create(' #News ').name == 'news'

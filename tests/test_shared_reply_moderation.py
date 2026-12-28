@@ -19,7 +19,7 @@ from app.api.alpha.utils.reply import post_reply_mark_as_answer
 from app.constants import NOTIF_ANSWER, SRC_API, SRC_WEB
 from app.models import ModLog, Notification, PostReply
 from app.shared.reply import (
-    choose_answer, lock_post_reply, mod_remove_reply, mod_restore_reply,
+    choose_answer, delete_reply, lock_post_reply, mod_remove_reply, mod_restore_reply, restore_reply,
     set_collapse_post_reply, unchoose_answer,
 )
 from tests.factories import (
@@ -365,6 +365,29 @@ class TestModRestoreReply:
         assert s.post.reply_count_cross_posted == 12
         assert s.community.post_reply_count == 6
         assert s.author.post_reply_count == 4
+
+    @pytest.mark.parametrize('by', ['moderator', 'author'])
+    @pytest.mark.parametrize('before, after', [(None, None), (0, 1)])
+    def test_the_cross_posted_count_may_be_null(self, db_session, by, before, after):
+        """The column is nullable: a NULL stays one and must not raise."""
+        s = _seed_moderated_reply()
+        seed_moderator(s)
+        if by == 'moderator':
+            mod_remove_reply(s.reply.id, 'spam', SRC_API, auth=bearer(s.actor))
+        else:
+            delete_reply(s.reply.id, SRC_API, auth=bearer(s.author))
+        s.post.reply_count_cross_posted = before
+        db.session.commit()
+
+        if by == 'moderator':
+            mod_restore_reply(s.reply.id, 'ok', SRC_API, auth=bearer(s.actor))
+        else:
+            restore_reply(s.reply.id, SRC_API, auth=bearer(s.author))
+
+        db.session.refresh(s.reply)
+        db.session.refresh(s.post)
+        assert s.reply.deleted is False
+        assert s.post.reply_count_cross_posted == after
 
     def test_a_multi_element_path_increments_the_ancestors_child_count(self, db_session):
         """Only the ancestors' counts rise: not the reply's own, though its id ends its `path`, and not one outside the

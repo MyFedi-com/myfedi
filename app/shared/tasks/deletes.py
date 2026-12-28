@@ -145,9 +145,22 @@ def _in_name_of(author: User, activity: dict) -> dict:
     return renamed
 
 
+def remove_post_notifications(post, session):
+    """Delete the notifications about a deleted `post`, except the kinds in NOTIFS_KEPT_WHEN_POST_GOES. delete_object
+    calls it before deciding whether anyone is sent the Delete, as a post that federates to nobody has them too."""
+    notifs = session.query(Notification).filter(Notification.targets.op("->>")("post_id").cast(Integer) == post.id)
+    for notif in notifs:
+        if notif.notif_type in NOTIFS_KEPT_WHEN_POST_GOES:
+            continue
+        session.delete(notif)
+    session.commit()
+
+
 def delete_object(user_id, object, is_post=False, is_restore=False, reason=None, session=None):
     if object is None:
         return
+    if is_post and not is_restore:
+        remove_post_notifications(object, session)
     user = session.get(User, user_id)
     if isinstance(object, Community):
         community = object
@@ -334,15 +347,6 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
             if instance.inbox and instance.domain not in domains_sent_to:
                 send_post_request(instance.inbox, payload, follower_sender.private_key,
                                   follower_sender.public_url() + '#main-key')
-
-    # remove any notifications about deleted posts
-    if is_post:
-        notifs = session.query(Notification).filter(Notification.targets.op("->>")("post_id").cast(Integer) == object.id)
-        for notif in notifs:
-            if notif.notif_type in NOTIFS_KEPT_WHEN_POST_GOES:
-                continue
-            session.delete(notif)
-        session.commit()
 
 
 @celery.task

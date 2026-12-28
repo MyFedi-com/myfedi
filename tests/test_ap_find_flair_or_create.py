@@ -7,6 +7,8 @@ first.
 Colours and blur come in snake_case or camelCase. The update and the create read them in separate code, so each spelling
 is tested alone in both: with both present the second would never be read.
 """
+import pytest
+
 from app import db
 from app.activitypub.util import find_flair_or_create, remote_flair_color
 from app.models import CommunityFlair
@@ -379,3 +381,30 @@ class TestRemoteFlairColoursAreHexOnly:
     def test_an_entry_that_is_not_an_object_has_no_colour(self):
         # update_community_flair_from_tags hands each 'tag' entry over unchecked.
         assert remote_flair_color(['text_color', '#fff'], 'text_color', 'textColor') is None
+
+
+class TestANameThatIsNotText:
+    """The peer's JSON may hold any type under a name key. Such a name is passed over for the other key, or counts as
+    none."""
+
+    @pytest.mark.parametrize('name', [5, None, ['spoiler'], {'en': 'spoiler'}])
+    @pytest.mark.parametrize('key', ['preferredUsername', 'display_name'])
+    def test_alone_it_creates_nothing(self, app, db_session, key, name):
+        seed_community_owner()
+        community = make_community('oddname')
+        assert find_flair_or_create({key: name}, community.id) is None
+        assert CommunityFlair.query.count() == 0
+
+    def test_the_other_key_names_the_flair(self, app, db_session):
+        seed_community_owner()
+        community = make_community('oddnamefallback')
+        result = find_flair_or_create({'display_name': 5, 'preferredUsername': ' spoiler '}, community.id)
+        assert result.flair == 'spoiler'
+
+    @pytest.mark.parametrize('name', [None, '   '])
+    def test_a_flair_found_by_its_id_keeps_its_name(self, app, db_session, name):
+        seed_community_owner()
+        community = make_community('oddnameupdate')
+        existing = make_community_flair(community, name='spoiler', ap_id='https://peer.example/tag/odd')
+        result = find_flair_or_create({'id': existing.ap_id, 'display_name': name}, community.id)
+        assert result.id == existing.id and result.flair == 'spoiler'

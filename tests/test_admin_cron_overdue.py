@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from flask import g
+from sqlalchemy import null, update
 
 from app import db
 from app.models import CronJobLog, Site, utcnow
@@ -196,6 +197,21 @@ class TestTheDashboardsWarning:
                                   last_run=utcnow() - timedelta(days=1)))
         db.session.commit()
         assert 'send_queue' not in ' '.join(flashes(env))
+
+    def test_the_warning_names_the_schedule_it_was_held_to(self, env):
+        """No row the application writes has a frequency of its own."""
+        db.session.add(CronJobLog(name='send_queue', last_run=utcnow() - timedelta(days=1)))
+        db.session.commit()
+        warning = ' '.join(flashes(env))
+        assert 'expected every 0:05:00' in warning and 'None' not in warning
+
+    def test_a_task_with_no_last_run_is_reported_as_never_run(self, env):
+        """The column is nullable. Set in SQL, as the ORM fills it in."""
+        db.session.add(CronJobLog(name='send_queue'))
+        db.session.commit()
+        db.session.execute(update(CronJobLog).values(last_run=null()))
+        db.session.commit()
+        assert 'last run at never' in ' '.join(flashes(env))
 
 
 class TestWhatTheWriterLeavesOut:

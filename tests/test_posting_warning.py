@@ -184,7 +184,7 @@ class TestTheLocalWriters:
         for path in ['app/community/routes.py', 'app/admin/routes.py',
                      'app/activitypub/util.py']:
             for n, line in enumerate(Path(path).read_text().splitlines(), 1):
-                if re.search(r'posting_warning\s*=(?!=)', line) and \
+                if re.search(r'posting_warning(_override)?\s*=(?!=)', line) and \
                         'db.Column' not in line:
                     if not ('sanitise_posting_warning' in line or
                             'posting_warning_from_ap' in line):

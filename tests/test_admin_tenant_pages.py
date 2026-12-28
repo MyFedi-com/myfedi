@@ -75,6 +75,8 @@ def test_a_sisters_chooser_entry_is_its_own_or_the_default_domains(admin_domain_
     db.session.commit()
     body = get(admin_domain_branding_admin[0], f'/admin/instance_chooser?domain={shop.id}')
     assert 'Instance chooser settings: shop.example.org' in body
+    title = re.search(r'<title>(.*?)</title>', body, re.S).group(1)
+    assert 'Instance chooser settings' in title and 'Misc settings' not in title
     assert re.search(r'<input[^>]*id="elevator_pitch"[^>]*placeholder="The first pitch"', body) or \
         re.search(r'placeholder="The first pitch"[^>]*id="elevator_pitch"', body)
     for field in ('main_instance_list', 'crawl_known_instances'):

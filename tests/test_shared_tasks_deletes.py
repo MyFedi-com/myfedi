@@ -272,6 +272,40 @@ def test_an_author_delete_clears_notifications_too(db_session, http_mock):
     assert len(route.calls) == 1
 
 
+@pytest.mark.parametrize('column', ['private', 'local_only'])
+def test_a_delete_that_goes_nowhere_clears_notifications_too(db_session, http_mock, column):
+    s = _seed(with_keys=True)
+    setattr(s.community, column, True)
+    make_notification(s.user, s.post)
+    make_notification(s.user, s.post, notif_type=NOTIF_REPORT)
+
+    delete_post(None, s.user.id, s.post.id)
+
+    assert db.session.query(ActivityPubLog).count() == 0
+    assert db.session.query(Notification).one().notif_type == NOTIF_REPORT
+
+
+def test_a_remote_users_delete_clears_notifications_too(db_session, http_mock):
+    """Nothing is sent in a remote account's name."""
+    s = _seed(with_keys=True)
+    make_notification(s.user, s.post)
+    remote = make_user(make_instance('peer.example'), 'faraway')
+
+    delete_post(None, remote.id, s.post.id)
+
+    assert db.session.query(Notification).count() == 0
+
+
+def test_a_restore_leaves_notifications_alone(db_session, http_mock):
+    s = _seed(with_keys=True)
+    s.community.private = True
+    make_notification(s.user, s.post)
+
+    restore_post(None, s.user.id, s.post.id)
+
+    assert db.session.query(Notification).count() == 1
+
+
 def test_a_report_notification_survives_the_delete(db_session, http_mock):
     """Moderators still need the report after the post is gone."""
     s = _seed(with_keys=True)

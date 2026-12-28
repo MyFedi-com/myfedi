@@ -80,7 +80,7 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="kind" value="{{ app.kind }}">
                         {% if app.kind == 'bluesky' -%}
-                            <button type="submit" name="action" value="make-key" class="btn btn-sm btn-outline-primary {{ 'confirm_first' if app.own }}">
+                            <button type="submit" name="action" value="make-key" class="btn btn-sm btn-outline-primary {{ 'confirm_first' if app.own }}"{% if app.own %} data-confirm="{{ _('Make a new key? Members who connected with the old one may have to connect again.') }}"{% endif %}>
                                 {{ _('Make a new key') if app.own else _('Make a key for this domain') }}</button>
                             <p class="small text-muted mt-1">{{ _('Bluesky needs no registration: this domain is its own client at %(address)s.', address=bluesky_metadata) }}</p>
                         {% else -%}

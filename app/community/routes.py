@@ -277,7 +277,6 @@ def add_remote():
                     current_app.logger.warning(f'Remote lookup of {address} failed: {e}')
                     flash(_("Couldn't reach that server, try again later."), 'warning')
         else:
-            # an address starting with '!': SearchRemoteCommunity.validate refuses every other shape
             server, community = extract_domain_and_actor(address)
             new_community = search_for_community('!' + community + '@' + server)
         if new_community is None and not lookup_failed:
@@ -356,9 +355,9 @@ def community_post_query(community: Community, content_type: str, flair: str = '
     it, so they cannot disagree.
 
     `from_instance` limits it to posts by authors on that instance (a server view). `member_ids`, for a merged view
-    of same-named communities, are the ids of every community it shows,
-    `community` among them; a post cross-posted to several of them is listed once, as its oldest copy that is still
-    up.
+    of same-named communities, are the ids of every community it shows, `community` among them; without it, a local
+    microblogs community shows its pool (microblogs_pool). A post cross-posted to several of them is listed once, as its
+    oldest copy that is still up.
     """
     if not member_ids and is_local_microblogs(community):
         member_ids = microblogs_pool(community)
@@ -1112,7 +1111,7 @@ def subscribe(actor):
         return server_view_button_response(actor, joined=True, htmx=htmx)
     outcome = do_subscribe(actor, current_user.id, admin_preload=htmx)
     if htmx:
-        if outcome.get('status') == 'invitation needed':
+        if outcome.get('status') == 'invitation needed' or outcome.get('user_banned'):
             abort(403)   # htmx then leaves the Join button as it is
         if request.form.get('reply') == 'text':   # a post teaser's Join link is swapped for a word, not a button
             return _('Joined')

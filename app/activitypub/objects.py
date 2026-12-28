@@ -36,12 +36,9 @@ def post_count_collections(post: Post) -> dict:
 def find_hashtag_or_create(hashtag: str) -> Tag:
     """The tag named `hashtag`, with or without its '#', made when new; None for an empty name. A new tag is added to
     the session, not committed."""
-    if hashtag is None or hashtag == '':
+    hashtag = (hashtag or '').strip().removeprefix('#')
+    if not hashtag.strip():
         return None
-
-    hashtag = hashtag.strip()
-    if hashtag[0] == '#':
-        hashtag = hashtag[1:]
 
     existing_tag = db.session.query(Tag).filter(Tag.name == hashtag.lower()).first()
     if existing_tag:

@@ -3,6 +3,7 @@ vote-manipulation and posting-pattern pages."""
 from types import SimpleNamespace
 
 import pytest
+from cachelib import SimpleCache
 from flask import g
 from sqlalchemy.exc import OperationalError
 
@@ -184,6 +185,18 @@ def test_the_votes_page_renders_and_its_refresh_starts_over(app, admin, monkeypa
     assert admin.client.get('/admin/votes').status_code == 200
     response = admin.client.get('/admin/votes?refresh=1')
     assert response.status_code == 302 and response.headers['Location'].endswith('/admin/votes')
+
+
+def test_a_failed_detector_is_tried_again_on_the_next_visit(app, admin, monkeypatch):
+    """The findings are cached for an hour; a failure must not be."""
+    monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())   # a real cache, as production has
+    runs = []
+    monkeypatch.setattr(admin_routes, '_run_vote_query', lambda sql, params: runs.append(sql))
+
+    assert admin.client.get('/admin/votes').status_code == 200
+    assert admin.client.get('/admin/votes').status_code == 200
+
+    assert len(runs) == 4   # two detectors, twice
 
 
 def test_the_real_detectors_run_on_an_empty_site(app, admin):
