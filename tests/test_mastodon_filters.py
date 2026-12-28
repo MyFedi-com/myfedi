@@ -6,9 +6,11 @@ from datetime import date, timedelta
 import pytest
 
 from app import db
+from app.keyword_filters import AnywhereKeyword
 from app.mastodon import ids
 from app.models import Filter
 from app.oauth_server import tokens
+from app.utils import user_filters_home
 from tests.factories import make_community, make_post, make_user
 
 
@@ -130,7 +132,7 @@ def test_v1_filters_are_one_keyword_each(world, today):
     assert made.status_code == 200, made.get_data(as_text=True)
     body = made.get_json()
     assert body['phrase'] == 'politics' and sorted(body['context']) == ['home', 'thread']
-    assert body['irreversible'] is True and body['whole_word'] is False
+    assert body['irreversible'] is True and body['whole_word'] is True
     [row] = _mine(world)
     assert row.title == 'politics' and row.hide_type == 1 and row.keywords == 'politics'
     assert row.expire_after == today + timedelta(1)
@@ -286,3 +288,83 @@ def test_a_status_says_which_of_the_viewers_filters_it_matches(world, today):
     assert _call(world, 'get', f'/api/v1/statuses/{ids.status_id(plain)}').get_json()['filtered'] == []
     anonymous = world['client'].get(f'/api/v1/statuses/{ids.status_id(post)}').get_json()
     assert 'filtered' not in anonymous
+
+
+def test_a_keyword_matches_inside_words_only_when_the_app_says_so(world):
+    """whole_word false reaches the website's own filters and the status an app reads; true, or nothing, keeps whole
+    words, and a keyword the website wrote is one."""
+    post = make_post(make_community('words'), world['other'], ap_id='https://piefed.example/words/1',
+                     title='A classic goalkeeper')
+    db.session.add(Filter(title='Website', filter_home=True, keywords='keeper', user_id=world['me'].id))
+    db.session.commit()
+    made = _call(world, 'post', '/api/v2/filters', json={'title': 'App', 'context': ['home'], 'keywords_attributes': [
+        {'keyword': 'Class', 'whole_word': False}, {'keyword': 'goal', 'whole_word': True},
+        {'keyword': 'sic'}]}).get_json()
+    assert [keyword['whole_word'] for keyword in made['keywords']] == [False, True, True]
+    status = _call(world, 'get', f'/api/v1/statuses/{ids.status_id(post)}').get_json()
+    assert [(found['filter']['title'], found['keyword_matches']) for found in status['filtered']] == [('App', ['Class'])]
+    assert post.blocked_by_content_filter(user_filters_home(world['me'].id), world['me'].id) == 'App'
+
+
+def test_whole_word_is_changed_alone_and_kept_when_not_named(world):
+    made = _call(world, 'post', '/api/v2/filters', json={
+        'title': 'Words', 'context': ['home'],
+        'keywords_attributes': [{'keyword': 'one', 'whole_word': False}, {'keyword': 'two'}]}).get_json()
+    first, second = (keyword['id'] for keyword in made['keywords'])
+    filter_path = f"/api/v2/filters/{made['id']}"
+
+    renamed = _call(world, 'put', f'/api/v2/filters/keywords/{first}', json={'keyword': 'uno'}).get_json()
+    assert (renamed['keyword'], renamed['whole_word']) == ('uno', False)
+    both = _call(world, 'put', filter_path, json={'keywords_attributes': [
+        {'id': first, 'whole_word': True}, {'id': second, 'whole_word': 'false'}]}).get_json()
+    assert [(k['keyword'], k['whole_word']) for k in both['keywords']] == [('uno', True), ('two', False)]
+    flagged = _call(world, 'put', f'/api/v2/filters/keywords/{first}', json={'whole_word': False}).get_json()
+    assert (flagged['keyword'], flagged['whole_word']) == ('uno', False)
+    added = _call(world, 'post', f'{filter_path}/keywords', json={'keyword': 'three', 'whole_word': False}).get_json()
+    assert added['whole_word'] is False
+    _call(world, 'delete', f'/api/v2/filters/keywords/{first}')
+    left = _call(world, 'get', filter_path).get_json()['keywords']
+    assert [(k['keyword'], k['whole_word']) for k in left] == [('two', False), ('three', False)]
+
+
+def test_a_v1_filter_carries_whole_word(world):
+    made = _call(world, 'post', '/api/v1/filters', json={'phrase': 'ball', 'context': ['home'],
+                                                          'whole_word': False}).get_json()
+    assert made['whole_word'] is False
+    path = f"/api/v1/filters/{made['id']}"
+    assert _call(world, 'put', path, json={'phrase': 'foot'}).get_json()['whole_word'] is False
+    changed = _call(world, 'put', path, json={'whole_word': True}).get_json()
+    assert (changed['phrase'], changed['whole_word']) == ('foot', True)
+
+
+def test_the_website_editing_a_filter_keeps_whole_word_for_the_keywords_left(world):
+    """Any writer of Filter.keywords: a removed keyword that comes back starts from whole words."""
+    _call(world, 'post', '/api/v2/filters', json={'title': 'Words', 'context': ['home'], 'keywords_attributes': [
+        {'keyword': 'one', 'whole_word': False}, {'keyword': 'two', 'whole_word': False}]})
+    [row] = _mine(world)
+    row.keywords = 'ONE\nthree'
+    db.session.commit()
+    row.keywords = 'ONE\ntwo'
+    db.session.commit()
+    assert [(keyword, isinstance(keyword, AnywhereKeyword)) for keyword in row.keyword_list()] == [
+        ('ONE', True), ('two', False)]
+
+
+def test_a_blank_line_among_the_keywords_catches_nothing(world):
+    post = make_post(make_community('blank'), world['other'], ap_id='https://piefed.example/blank/1',
+                     title='Nothing to see here!')
+    db.session.add(Filter(title='Gap', filter_home=True, keywords='cats\n\ndogs', user_id=world['me'].id))
+    db.session.commit()
+    found = user_filters_home(world['me'].id)
+    assert found == {'Gap': {'cats', 'dogs'}}
+    assert post.blocked_by_content_filter(found, world['me'].id) is False
+
+
+def test_a_keyword_held_both_ways_in_one_group_matches_anywhere(world):
+    """Two filters that hide completely share one group, where the same word may be a whole word in one of them."""
+    for anywhere in ([], ['ball'], []):
+        db.session.add(Filter(title='Ball', filter_home=True, hide_type=1, keywords='ball', anywhere_keywords=anywhere,
+                              user_id=world['me'].id))
+    db.session.commit()
+    [keyword] = user_filters_home(world['me'].id)['-1']
+    assert isinstance(keyword, AnywhereKeyword)

@@ -318,9 +318,8 @@ def feed_copy(feed_id: int):
         old_feed_items = [item for item in FeedItem.query.filter_by(feed_id=feed_to_copy.id)
                           if community_shown_here(db.session.get(Community, item.community_id), True)]
         for item in old_feed_items:
-            fi = FeedItem(feed_id=feed.id, community_id=item.community_id)
-            db.session.add(fi)
-            db.session.commit()
+            feed.list_community(item.community_id)
+        db.session.commit()
 
         # also subscribe the user to any community they are not already subscribed to
         member_of_ids = []
@@ -336,10 +335,6 @@ def feed_copy(feed_id: int):
                     community_subscribe.do_subscribe(actor, current_user.id, joined_via_feed=True)
                 else:
                     community_subscribe.do_subscribe.delay(actor, current_user.id, joined_via_feed=True)
-
-        feed.num_communities = len(old_feed_items)
-        db.session.add(feed)
-        db.session.commit()
 
         membership = FeedMember(user_id=current_user.id, feed_id=feed.id, is_owner=True)
         db.session.add(membership)

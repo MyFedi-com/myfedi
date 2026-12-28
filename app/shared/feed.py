@@ -108,8 +108,7 @@ def join_feed(actor, user_id, src=SRC_WEB):
                                     else:
                                         community_subscribe.do_subscribe.delay(actor, user.id, joined_via_feed=True)
                                 # also make a feeditem in the local db
-                                feed_item = FeedItem(feed_id=feed.id, community_id=community.id)
-                                db.session.add(feed_item)
+                                feed.list_community(community.id)
                                 db.session.commit()
 
                 if success is True and src == SRC_WEB:
@@ -539,8 +538,7 @@ def delete_feed(feed_id: int, src, auth=None):
     db.session.query(FeedJoinRequest).filter(FeedJoinRequest.feed_id == feed.id).delete()
 
     # delete the feed
-    if feed.num_communities > 0:
-        db.session.query(FeedItem).filter(FeedItem.feed_id == feed.id).delete()
+    db.session.query(FeedItem).filter(FeedItem.feed_id == feed.id).delete()
     db.session.delete(feed)
     db.session.commit()
 
@@ -572,19 +570,9 @@ def _feed_add_community(community_id: int, current_feed_id: int, feed_id: int, u
             else:
                 announce_feed_add_remove_to_subscribers.delay("Remove", current_feed.id, community.id)
 
-    # Nothing in the schema stops a second FeedItem for the pair, which would be counted again, and the route is a GET.
-    if FeedItem.query.filter_by(feed_id=feed_id, community_id=community_id).first():
-        return
-
-    # make the new feeditem and commit it
-    feed_item = FeedItem(feed_id=feed_id, community_id=community_id)
-    db.session.add(feed_item)
-    db.session.commit()
-
-    # also update the num_communities for the new feed
     feed = db.session.get(Feed, feed_id)
-    feed.num_communities = feed.num_communities + 1
-    db.session.add(feed)
+    if not feed.list_community(community_id):
+        return
     db.session.commit()
 
     # announce the change to any potential subscribers

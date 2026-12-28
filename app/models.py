@@ -30,7 +30,7 @@ from sqlalchemy import or_, text, desc, Index, func, and_, event, inspect, selec
 from sqlalchemy.orm import Session, validates, with_loader_criteria
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
-from sqlalchemy.dialects.postgresql import BIT
+from sqlalchemy.dialects.postgresql import BIT, insert as postgresql_insert
 from sqlalchemy.ext.mutable import MutableList
 from sqlalchemy_searchable import search as fulltext_search
 from sqlalchemy_utils.types import \
@@ -54,6 +54,7 @@ import app.storefront as storefront
 import app.local_only as local_only
 import app.email_address as email_address
 from app.clock import utcnow  # noqa: F401  (re-exported: callers import it from here)
+from app.keyword_filters import AnywhereKeyword, matching_filter
 from app.onion import is_onion_request, stamp_activity
 from app.onion_store import onion_store_needed, onion_store_optional, read_other_store, request_redis
 from app.rsa_keys import RsaKeys
@@ -1404,9 +1405,9 @@ class Community(db.Model):
         """Add `change` to the subscriber counts for `user`: 1 when the caller has just made their membership row, and
         minus the number of rows its delete removed, so 0 changes nothing. Call it before the commit. Someone with an
         account here counts in subscriptions_count. A local community's total counts everyone, starting from the local
-        count while it is 0, as humanize_subscribers reads it; a remote one's comes from its own server. The nightly
-        update_community_stats counts afresh, but only for communities active lately."""
-        if change == 0:
+        count while it is 0, as humanize_subscribers reads it; a remote one's comes from its own server. A bot is
+        never counted, as in recount_subscribers."""
+        if change == 0 or user.bot:
             return
         if self.is_local():
             total = self.total_subscriptions_count or self.subscriptions_count or 0
@@ -1554,6 +1555,9 @@ class Community(db.Model):
                 pass
         if cache_urls:
             flush_cdn_cache(cache_urls)
+        for feed in db.session.query(Feed).join(FeedItem, FeedItem.feed_id == Feed.id).filter(
+                FeedItem.community_id == self.id).order_by(Feed.id):
+            feed.num_communities = max((feed.num_communities or 0) - 1, 0)
         db.session.query(FeedItem).filter(FeedItem.community_id == self.id).delete()
         db.session.query(CommunityBan).filter(CommunityBan.community_id == self.id).delete()
         db.session.query(CommunityBlock).filter(CommunityBlock.community_id == self.id).delete()
@@ -2387,7 +2391,10 @@ class User(UserMixin, db.Model):
         db.session.query(UserFollowRequest).filter(UserFollowRequest.user_id == self.id).delete()
         db.session.query(UserFollowRequest).filter(UserFollowRequest.follow_id == self.id).delete()
         db.session.query(CommunityFavorite).filter(CommunityFavorite.user_id == self.id).delete()
+        joined = db.session.query(Community).join(CommunityMember, CommunityMember.community_id == Community.id).filter(
+            CommunityMember.user_id == self.id).order_by(Community.id).all()
         db.session.query(CommunityMember).filter(CommunityMember.user_id == self.id).delete()
+        recount_subscribers(joined, db.session)
         db.session.query(CommunityBlock).filter(CommunityBlock.user_id == self.id).delete()
         db.session.query(CommunityFlairBlock).filter(CommunityFlairBlock.user_id == self.id).delete()
         db.session.query(CommunityBan).filter(CommunityBan.user_id == self.id).delete()
@@ -3087,14 +3094,7 @@ class Post(db.Model):
         # A viewer may be shown a language variant, so its title is filtered too. Newline-joined, so a multi-word
         # keyword cannot match across the end of one title and the start of the next.
         texts = [self.title] + [v['title'] for v in (self.language_variants or {}).values() if v['title']]
-        title_lower = '\n'.join(texts).lower()
-
-        # A whole word, or a whole phrase of them, never part of a word: "class" does not hide a title about a classic.
-        for name, keywords in (content_filters or {}).items():
-            for keyword in keywords:
-                if re.search(rf'(?<!\w){re.escape(keyword.lower())}(?!\w)', title_lower):
-                    return name
-        return False
+        return matching_filter(content_filters, '\n'.join(texts))
 
     def blurred(self, user):
         if user is None:
@@ -3621,21 +3621,13 @@ class PostReply(db.Model):
 
     def blocked_by_content_filter(self, content_filters, user_id):
         """The title of the first of the user's keyword filters that the reply's text matches, else False. Your own
-        reply is never filtered.
-
-        A keyword matches as a whole word or phrase, in any case, as in `Post.blocked_by_content_filter`."""
+        reply is never filtered."""
         if self.user_id == user_id:
             return False
 
         # a viewer may be shown a language variant, so its text is filtered too
         texts = [self.body or ''] + [html_to_text(v['body_html']) for v in (self.language_variants or {}).values()]
-        body_lower = '\n'.join(texts).lower()
-
-        for name, keywords in (content_filters or {}).items():
-            for keyword in keywords:
-                if re.search(rf'(?<!\w){re.escape(keyword.lower())}(?!\w)', body_lower):
-                    return name
-        return False
+        return matching_filter(content_filters, '\n'.join(texts))
 
     def notify_new_replies(self, user_id: int) -> bool:
         existing_notification = NotificationSubscription.query.filter(NotificationSubscription.entity_id == self.id,
@@ -3843,6 +3835,25 @@ class CommunityDeletion(db.Model):
     due_at = db.Column(db.DateTime, nullable=False, index=True)
 
     community = db.relationship('Community', lazy='joined')
+
+
+def recount_subscribers(communities: list[Community], session) -> None:
+    """Count the communities' members afresh: subscriptions_count is those with an account here, and a local community's
+    total_subscriptions_count is everyone; a remote one's total comes from its own server. Bots and banned people are
+    left out. For the nightly count and for changes too large, or too uncertain, for Community.count_subscriber. Give
+    several in id order, so two callers cannot deadlock. The caller commits."""
+    if not communities:
+        return
+    session.flush()
+    counts = {community_id: (total, local) for community_id, total, local in session.query(
+        CommunityMember.community_id, func.count(), func.count().filter(User.ap_id.is_(None))).join(
+        User, User.id == CommunityMember.user_id).filter(
+        CommunityMember.community_id.in_([community.id for community in communities]), CommunityMember.is_banned == False, User.bot == False,
+        User.banned == False).group_by(CommunityMember.community_id)}
+    for community in communities:
+        total, community.subscriptions_count = counts.get(community.id, (0, 0))
+        if community.is_local():
+            community.total_subscriptions_count = total
 
 
 class CommunityMember(db.Model):
@@ -4178,6 +4189,9 @@ class ActivityPubLog(db.Model):
 
 
 class Filter(db.Model):
+    """A person's keyword filter: its keywords, one to a line, the places it applies and whether it hides what it catches
+    or puts a warning over it. `anywhere_keywords` holds, in lower case, those of the keywords that match inside a longer
+    word; only a Mastodon app sets it. Read the keywords with keyword_list, which carries that with each."""
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(50))
     filter_home = db.Column(db.Boolean, default=True)
@@ -4187,6 +4201,32 @@ class Filter(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
     expire_after = db.Column(db.Date)
     keywords = db.Column(db.String(500))
+    anywhere_keywords = db.Column(ARRAY(db.String), nullable=False, default=list, server_default='{}')
+
+    @staticmethod
+    def _lines(keywords: str | None) -> list[str]:
+        """The keywords in a filter's text: its lines without the blank ones, which would match nearly any text."""
+        return [line.strip() for line in (keywords or '').splitlines() if line.strip()]
+
+    @validates('keywords')
+    def _forget_removed_keywords(self, _key, keywords):
+        """Whenever the text changes, wherever that is done, a keyword no longer in it stops being marked as matching
+        anywhere, so writing it again later starts from whole words."""
+        kept = {line.lower() for line in self._lines(keywords)}
+        self.anywhere_keywords = [keyword for keyword in self.anywhere_keywords or [] if keyword in kept]
+        return keywords
+
+    def keyword_list(self) -> list[str]:
+        """The keywords in order, as written; an AnywhereKeyword for each that matches inside words."""
+        anywhere = set(self.anywhere_keywords or [])
+        return [AnywhereKeyword(line) if line.lower() in anywhere else line for line in self._lines(self.keywords)]
+
+    def set_keywords(self, keywords: list[str]) -> None:
+        """Keep these keywords, in this order, each matching as its type says. For callers that hold them as
+        keyword_list gives them; one that has only text assigns `keywords`."""
+        self.keywords = '\n'.join(keywords)
+        self.anywhere_keywords = sorted({str(keyword.lower()) for keyword in keywords
+                                         if isinstance(keyword, AnywhereKeyword)})
 
     def keywords_string(self):
         if self.keywords is None or self.keywords == '':
@@ -5241,6 +5281,9 @@ class BlocklistJoinRequest(db.Model):
 
 # --- Feeds Models ---
 class FeedItem(db.Model):
+    """A community listed in a feed, at most once. Made by Feed.list_community, which keeps the feed's count right."""
+    __table_args__ = (db.UniqueConstraint('feed_id', 'community_id', name='uq_feed_item_feed_community'),)
+
     id = db.Column(db.Integer, primary_key=True)
     feed_id = db.Column(db.Integer, db.ForeignKey('feed.id'), index=True)
     community_id = db.Column(db.Integer, db.ForeignKey('community.id'), index=True)
@@ -5321,6 +5364,17 @@ class Feed(db.Model):
             postgresql_where=db.text('ap_id IS NULL')
         ),
     )
+
+    def list_community(self, community_id: int, session=None) -> bool:
+        """List a community in this feed and count it. False, with nothing changed, when it is already listed, also by
+        another process at this moment. The feed must be flushed; the caller commits."""
+        session = session or db.session
+        added = session.execute(postgresql_insert(FeedItem).values(feed_id=self.id, community_id=community_id)
+                                .on_conflict_do_nothing(constraint='uq_feed_item_feed_community')
+                                .returning(FeedItem.id)).scalar() is not None
+        if added:
+            self.num_communities = (self.num_communities or 0) + 1
+        return added
 
     def home_domain(self):
         """The hosted domain this feed belongs to (the primary domain when it has none)."""

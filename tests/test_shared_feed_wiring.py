@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 from flask_login import login_user
 
 from app import db
-from app.models import Community, CommunityJoinRequest, CommunityMember, Feed, FeedItem, Instance, User
+from app.models import Community, CommunityJoinRequest, CommunityMember, Feed, FeedItem, User
 from app.shared.feed import (_feed_add_community, _feed_remove_community,
                              announce_feed_add_remove_to_subscribers,
                              announce_feed_delete_to_subscribers,
@@ -487,8 +487,8 @@ def test_announce_delete_delivery_guard_isolates_each_operand(
 
 
 def test_announce_delete_rolls_back_and_re_raises_on_failure(app, db_session):
-    """The session is replaced by a fake, so its lookups must return real rows: a MagicMock in their place would not
-    carry the task as far as the send.
+    """The session is a fake that counts its calls, but its `get` finds real rows: a MagicMock in the owner's place
+    would not carry the task as far as the send.
     """
     s = _seed()
     remote = make_user(s.instance, 'remotemember', local=False)
@@ -501,24 +501,7 @@ def test_announce_delete_rolls_back_and_re_raises_on_failure(app, db_session):
     _task_session_patcher = patch('app.shared.feed.get_task_session')
     fake_session = _task_session_patcher.start()
 
-    def fake_query(model):
-        query = MagicMock()
-        if model is User:
-            query.get.return_value = remote
-        elif model is Instance:
-            query.get.return_value = s.instance
-        return query
-
-    def fake_get(model, ident, *args, **kwargs):
-        """What `session.get` returns for each model the task loads."""
-        if model is User:
-            return s.owner if ident == s.owner.id else remote
-        if model is Instance:
-            return s.instance
-        return MagicMock()
-
-    fake_session.return_value.query.side_effect = fake_query
-    fake_session.return_value.get.side_effect = fake_get
+    fake_session.return_value.get.side_effect = db.session.get
 
     try:
         with patch('app.shared.feed.instance_banned', return_value=False):
@@ -1033,10 +1016,6 @@ def test_feed_add_community_announces_with_both_ids_on_each_arm(app, db_session)
         ('Remove', s.bystander_feed.id, s.community.id),
         ('Add', s.feed.id, s.community.id),
     ]
-
-    make_feed_item(s.feed, s.community)
-    s.feed.num_communities = 1
-    db.session.commit()
 
     with app.test_request_context('/'):
         with patch('app.shared.feed.announce_feed_add_remove_to_subscribers') as announce, \

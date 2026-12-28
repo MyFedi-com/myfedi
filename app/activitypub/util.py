@@ -48,7 +48,7 @@ from app.shared.media import queue_video_thumbnail
 from app.models import User, Post, Community, File, PostReply, Instance, ThreadMute, utcnow, vote_lock, PostVote, \
     PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, Language, \
     Poll, PollChoice, PollChoiceVote, CommunityBan, CommunityJoinRequest, NotificationSubscription, Licence, \
-    UserExtraField, Feed, FeedMember, FeedItem, CommunityFlair, UserFlair, Event, InstanceBan, Emoji, UserFollower, \
+    UserExtraField, Feed, FeedMember, CommunityFlair, UserFlair, Event, InstanceBan, Emoji, UserFollower, \
     QuoteAuthorization, Relay, storable_alt_text, markdown_source, mark_audio_attachment, adjust_domain_post_count, \
     PostReplyValidationError, Blocklist
 from app.ap_values import parse_ap_timestamp, parse_ap_published, image_url_from, video_preview, _as_text, _as_int, \
@@ -82,7 +82,7 @@ from app.mentions import stored_mentioned_users
 from app.discovery.podcast import ensure_podcast_community, podcast_twin_named_by_other
 from app.interop.workarounds import is_castopod_podcast
 import app.extensions as app_pkg
-from app.models import ProfilePin
+from app.models import ProfilePin, recount_subscribers
 from app.profiles import PINS_MAX
 from app.activitypub.ids import _attributed_ids, _https_origin, _id_of, _is_tombstone
 from app.activitypub.dedupe import remember_undoable
@@ -1290,6 +1290,7 @@ def refresh_community_profile_task(community_id, activity_json=None):
                                             new_membership = CommunityMember(community_id=community.id, user_id=user.id,
                                                                              is_moderator=True)
                                             session.add(new_membership)
+                                            community.count_subscriber(user, 1)
                                             session.commit()
 
                                 # Remove people who are no longer mods
@@ -1303,9 +1304,10 @@ def refresh_community_profile_task(community_id, activity_json=None):
                                             is_mod = True
                                             break
                                     if not is_mod:
-                                        session.query(CommunityMember).filter_by(community_id=community.id,
-                                                                                 user_id=member_user.id,
-                                                                                 is_moderator=True).delete()
+                                        removed = session.query(CommunityMember).filter_by(
+                                            community_id=community.id, user_id=member_user.id,
+                                            is_moderator=True).delete()
+                                        community.count_subscriber(member_user, -removed)
                                         session.commit()
 
                     if remote and community.ap_followers_url:
@@ -1517,10 +1519,7 @@ def refresh_feed_profile_task(feed_id, activity_json=None):
                                     community = find_actor_or_create(community_ap_id, community_only=True, retry=True,
                                                                      create_if_not_found=on_owner_host(community_ap_id, feed.ap_profile_id))
                                     if community and isinstance(community, Community) and \
-                                            session.query(FeedItem.id).filter_by(feed_id=feed.id,
-                                                                                 community_id=community.id).first() is None:
-                                        feed_item = FeedItem(feed_id=feed.id, community_id=community.id)
-                                        session.add(feed_item)
+                                            feed.list_community(community.id, session):
                                         session.commit()
 
     except Exception:
@@ -2000,10 +1999,7 @@ def actor_json_to_model(activity_json, address, server):
 
         # add the communities from the remote /following list as feeditems
         for c in feed_following:
-            fi = FeedItem(feed_id=feed.id,
-                        community_id=c.id)
-            feed.num_communities += 1
-            db.session.add(fi)
+            feed.list_community(c.id)
             db.session.commit()
 
         if feed.icon_id:
@@ -5101,11 +5097,7 @@ def mark_community_gone(community: Community) -> None:
     db.session.query(CommunityJoinRequest).filter(CommunityJoinRequest.community_id == community.id,
                                                   CommunityJoinRequest.user_id.in_(local_ids)).delete(
         synchronize_session=False)
-    # Recounted as app/shared/tasks/maintenance.py counts it: no bots, no banned members
-    community.subscriptions_count = db.session.query(func.count(CommunityMember.user_id)).join(
-        User, User.id == CommunityMember.user_id).filter(CommunityMember.community_id == community.id,
-                                                         CommunityMember.is_banned == False,
-                                                         User.bot == False).scalar()
+    recount_subscribers([community], db.session)
     db.session.commit()
     for member in local_members:
         cache.delete_memoized(community_membership, member, community)

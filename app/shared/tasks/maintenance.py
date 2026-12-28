@@ -30,7 +30,7 @@ from app.utils import get_task_session, download_defeds, instance_banned, get_re
     blocked_or_banned_instances, forget_emoji, store_files_in_s3, ensure_directory_exists
 from app.capped_fetch import _capped_request
 from app.utils import communities_banned_from, joined_communities, moderating_communities
-from app.models import flush_cdn_cache
+from app.models import flush_cdn_cache, recount_subscribers
 from app.onion import ONION_ACCOUNT_IP
 from app.activitypub.objects import extract_domain_and_actor
 from app.community.util import search_for_community
@@ -454,36 +454,7 @@ def update_community_stats():
         ).order_by(Community.id).all()
 
         for community in communities:
-            # Count local users only (ap_id == None) for subscriptions_count
-            stmt_local = (
-                select(func.count())
-                .select_from(CommunityMember)
-                .join(User, User.id == CommunityMember.user_id)
-                .where(
-                    CommunityMember.community_id == community.id,
-                    CommunityMember.is_banned == False,
-                    User.bot == False,
-                    User.ap_id == None,
-                    User.banned == False
-                )
-            )
-            community.subscriptions_count = session.execute(stmt_local).scalar()
-            
-            # For local communities, count all users (local + remote) for total_subscriptions_count
-            if community.is_local():
-                stmt_total = (
-                    select(func.count())
-                    .select_from(CommunityMember)
-                    .join(User, User.id == CommunityMember.user_id)
-                    .where(
-                        CommunityMember.community_id == community.id,
-                        CommunityMember.is_banned == False,
-                        User.bot == False,
-                        User.banned == False
-                    )
-                )
-                print(f'local community updated id {community.id}')
-                community.total_subscriptions_count = session.execute(stmt_total).scalar()
+            recount_subscribers([community], session)
 
             community.post_count = session.execute(text(
                 'SELECT COUNT(*) as c FROM post WHERE deleted is false and community_id = :community_id'

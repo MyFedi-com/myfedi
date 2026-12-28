@@ -2478,6 +2478,18 @@ Residues of earlier fixes, found after the register was closed:
   pictures of posts and replies, one request each. It purges nothing now, and with the purge asked for it makes one
   for all of it. A ban through the API or the mass ban page, where there is no choice to make, always purges.
 - **Removing a community's icon or banner deleted its file twice**, and purged the CDN twice.
+- **Counts, filters and feeds** (2026-12-28, migration `b5d1f7a3c9e2`):
+  - A keyword filter made in a Mastodon app with `whole_word` false now matches inside longer words, on the website and
+    in both APIs too (`Filter.anywhere_keywords`, `app/keyword_filters.py`). Every other keyword still matches whole
+    words, and the Mastodon API says so: it answered `whole_word: false` for all of them, and marked statuses by
+    substrings the website did not filter. A blank line among a filter's keywords no longer catches nearly any text.
+  - A feed lists a community once: `feed_item` has a unique constraint, the migration removes the copies that
+    subscribing to a remote feed stored, and `feed.num_communities` is counted afresh and then kept by
+    `Feed.list_community`.
+  - Subscriber counts are right after an account is deleted, a remote community is deleted or its moderators are read
+    again, a peer refuses a community's posts, and a Lemmy import (`recount_subscribers`, which the nightly job uses
+    too). Bots are left out when they join, as the nightly count already left them out.
+  - `flask lemmy-import` no longer stops at a moderator who also follows the community.
 - **A round of small fixes** (2026-12-28):
   - Subscriber counts drifted. Joining by an app, a topic, "join then post", an ownership transfer or being made a
     moderator, and leaving by an app or being removed, did not change them; a follower on another server was added to

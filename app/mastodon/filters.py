@@ -4,8 +4,9 @@ show and change the same ones.
 A v2 filter's contexts home, public and thread are PieFed's home feed, posts in communities and comments; it must name
 one of them, and notifications and account are left out. Its action hide is "hide completely", warn and blur
 "semi-transparent"; its expiry is a date. A keyword's id is the filter's id times 1000 plus its line (from 1). v1's
-filters are one keyword each, named by that id; one made here is a PieFed filter titled by its keyword. whole_word is
-always answered false, though PieFed matches a keyword as a whole word or phrase.
+filters are one keyword each, named by that id; one made here is a PieFed filter titled by its keyword. A keyword
+matches as a whole word or phrase unless the app says whole_word false, which app.keyword_filters.AnywhereKeyword
+carries.
 """
 import math
 from datetime import date, timedelta
@@ -14,6 +15,7 @@ from flask import g, jsonify, request
 from sqlalchemy import or_
 
 from app.extensions import cache, db
+from app.keyword_filters import AnywhereKeyword, keyword_in_text
 from app.mastodon import bp
 from app.models import Filter
 from app.oauth_server.protect import require_oauth
@@ -88,20 +90,25 @@ def _expiry(value):
     return date.today() + timedelta(days=math.ceil(seconds / 86400))
 
 
-def _keyword(value) -> str:
-    """One keyword, refused when blank or of more than one line, as a filter keeps one on each line."""
+def _keyword(value, whole_word=None, before: str | None = None) -> str:
+    """One keyword, refused when blank or of more than one line, as a filter keeps one on each line. It matches as
+    `whole_word` says; when that is not given, as the keyword it replaces (`before`) did, else as a whole word, as
+    Mastodon's do."""
     keyword = str(value or '').strip()
     if not keyword or '\n' in keyword:
         raise Refused('Validation failed: a keyword is one line of text')
-    return keyword
+    if whole_word in (None, ''):
+        anywhere = isinstance(before, AnywhereKeyword)
+    else:
+        anywhere = str(whole_word).lower() in ('false', 'f', '0', 'off')
+    return AnywhereKeyword(keyword) if anywhere else keyword
 
 
 def _keep(row: Filter, keywords: list[str]):
     """Sets the filter's keywords, refused beyond MAX_KEYWORDS characters in all."""
-    text = '\n'.join(keywords)
-    if len(text) > MAX_KEYWORDS:
+    if len('\n'.join(keywords)) > MAX_KEYWORDS:
         raise Refused(f'Validation failed: a filter holds {MAX_KEYWORDS} characters of keywords')
-    row.keywords = text
+    row.set_keywords(keywords)
 
 
 def _saved():
@@ -111,11 +118,6 @@ def _saved():
     for memo in (user_filters_home, user_filters_posts, user_filters_replies):
         cache.delete_memoized(memo, user.id)
     cache.delete_memoized(filtered_out_communities, user)
-
-
-def _keywords(row: Filter) -> list[str]:
-    """The filter's keywords, in order. A keyword's place here, from 1, is its line."""
-    return [line for line in (row.keywords or '').splitlines() if line.strip()]
 
 
 def _keyword_id(row: Filter, line: int) -> str:
@@ -135,21 +137,23 @@ def _expires_at(row: Filter):
 
 def _keyword_entity(row: Filter, line: int, keyword: str) -> dict:
     """Mastodon's FilterKeyword."""
-    return {'id': _keyword_id(row, line), 'keyword': keyword, 'whole_word': False}
+    return {'id': _keyword_id(row, line), 'keyword': keyword,
+            'whole_word': not isinstance(keyword, AnywhereKeyword)}
 
 
 def _v2(row: Filter) -> dict:
     """Mastodon's Filter (v2)."""
     return {'id': str(row.id), 'title': row.title or '', 'context': _context(row), 'expires_at': _expires_at(row),
             'filter_action': 'hide' if row.hide_type == 1 else 'warn',
-            'keywords': [_keyword_entity(row, line, keyword) for line, keyword in enumerate(_keywords(row), 1)],
+            'keywords': [_keyword_entity(row, line, keyword) for line, keyword in enumerate(row.keyword_list(), 1)],
             'statuses': []}
 
 
 def _v1(row: Filter, line: int, keyword: str) -> dict:
     """Mastodon's V1::Filter of one keyword."""
     return {'id': _keyword_id(row, line), 'phrase': keyword, 'context': _context(row),
-            'expires_at': _expires_at(row), 'irreversible': row.hide_type == 1, 'whole_word': False}
+            'expires_at': _expires_at(row), 'irreversible': row.hide_type == 1,
+            'whole_word': not isinstance(keyword, AnywhereKeyword)}
 
 
 def active_filters(user_id: int) -> list[Filter]:
@@ -161,12 +165,11 @@ def active_filters(user_id: int) -> list[Filter]:
 
 def filter_results(filters: list[Filter], text: str) -> list[dict]:
     """Mastodon's `filtered` of a status whose text is `text`: a FilterResult for each filter with a keyword in it
-    (anywhere, any case, as PieFed matches), naming the keywords matched. Every context's filters: the app keeps those
+    (as the website matches them), naming the keywords matched. Every context's filters: the app keeps those
     of the timeline it shows, as Mastodon's apps do."""
-    lowered = text.lower()
     results = []
     for row in filters:
-        matched = [keyword for keyword in _keywords(row) if keyword.strip().lower() in lowered]
+        matched = [keyword for keyword in row.keyword_list() if keyword_in_text(keyword, text)]
         if matched:
             results.append({'filter': _v2(row), 'keyword_matches': matched, 'status_matches': []})
     return results
@@ -192,7 +195,7 @@ def _keyword_of(raw) -> tuple[Filter, int] | None:
         return None
     row = _filter(int(raw) // KEYWORD_SLOTS)
     line = int(raw) % KEYWORD_SLOTS
-    if row is None or not 1 <= line <= len(_keywords(row)):
+    if row is None or not 1 <= line <= len(row.keyword_list()):
         return None
     return row, line
 
@@ -229,7 +232,7 @@ def _apply(row: Filter, fields: dict, creating: bool):
     attributes = fields.get('keywords_attributes', [])
     if not isinstance(attributes, list) or not all(isinstance(item, dict) for item in attributes):
         raise Refused('Validation failed: keywords_attributes is a list')
-    keywords = [] if creating else _keywords(row)
+    keywords = [] if creating else row.keyword_list()
     destroyed, changed = set(), {}
     for item in attributes:
         if item.get('id') not in (None, ''):
@@ -238,10 +241,11 @@ def _apply(row: Filter, fields: dict, creating: bool):
                 raise Refused('Validation failed: a keyword is not this filter\'s')
             if str(item.get('_destroy')).lower() in ('true', '1'):
                 destroyed.add(found[1])
-            elif 'keyword' in item:
-                changed[found[1]] = _keyword(item['keyword'])
+            else:
+                before = changed.get(found[1], keywords[found[1] - 1])
+                changed[found[1]] = _keyword(item.get('keyword', before), item.get('whole_word'), before)
         else:
-            keywords.append(_keyword(item.get('keyword')))
+            keywords.append(_keyword(item.get('keyword'), item.get('whole_word')))
     kept = [changed.get(line, keyword) for line, keyword in enumerate(keywords, 1) if line not in destroyed]
     _keep(row, kept)
 
@@ -308,7 +312,7 @@ def filter_keywords(filter_id):
     row = _filter(filter_id)
     if row is None:
         return _not_found()
-    return jsonify([_keyword_entity(row, line, keyword) for line, keyword in enumerate(_keywords(row), 1)])
+    return jsonify([_keyword_entity(row, line, keyword) for line, keyword in enumerate(row.keyword_list(), 1)])
 
 
 @bp.route('/api/v2/filters/<filter_id>/keywords', methods=['POST'])
@@ -320,7 +324,8 @@ def add_filter_keyword(filter_id):
         return _not_found()
 
     def build():
-        keywords = _keywords(row) + [_keyword(_fields().get('keyword'))]
+        fields = _fields()
+        keywords = [*row.keyword_list(), _keyword(fields.get('keyword'), fields.get('whole_word'))]
         _keep(row, keywords)
         _saved()
         return jsonify(_keyword_entity(row, len(keywords), keywords[-1]))
@@ -335,7 +340,7 @@ def filter_keyword(keyword_id):
     if found is None:
         return _not_found()
     row, line = found
-    return jsonify(_keyword_entity(row, line, _keywords(row)[line - 1]))
+    return jsonify(_keyword_entity(row, line, row.keyword_list()[line - 1]))
 
 
 @bp.route('/api/v2/filters/keywords/<keyword_id>', methods=['PUT'])
@@ -348,8 +353,9 @@ def update_filter_keyword(keyword_id):
     row, line = found
 
     def build():
-        keywords = _keywords(row)
-        keywords[line - 1] = _keyword(_fields().get('keyword'))
+        fields, keywords = _fields(), row.keyword_list()
+        before = keywords[line - 1]
+        keywords[line - 1] = _keyword(fields.get('keyword', before), fields.get('whole_word'), before)
         _keep(row, keywords)
         _saved()
         return jsonify(_keyword_entity(row, line, keywords[line - 1]))
@@ -364,7 +370,7 @@ def delete_filter_keyword(keyword_id):
     if found is None:
         return _not_found()
     row, line = found
-    keywords = _keywords(row)
+    keywords = row.keyword_list()
     del keywords[line - 1]
     _keep(row, keywords)
     _saved()
@@ -381,13 +387,14 @@ def _v1_apply(row: Filter, fields: dict, creating: bool, line: int | None = None
         row.hide_type = 1 if str(fields.get('irreversible')).lower() in ('true', '1') else 0
     if 'expires_in' in fields:
         row.expire_after = _expiry(fields.get('expires_in'))
-    if creating or 'phrase' in fields:
-        phrase = _keyword(fields.get('phrase'))
+    if creating or 'phrase' in fields or 'whole_word' in fields:
+        before = None if creating else row.keyword_list()[line - 1]
+        phrase = _keyword(fields.get('phrase', before), fields.get('whole_word'), before)
         if creating:
             row.title = phrase[:TITLE_LENGTH[1]].ljust(TITLE_LENGTH[0], '.')
             _keep(row, [phrase])
         else:
-            keywords = _keywords(row)
+            keywords = row.keyword_list()
             keywords[line - 1] = phrase
             _keep(row, keywords)
 
@@ -396,7 +403,7 @@ def _v1_apply(row: Filter, fields: dict, creating: bool, line: int | None = None
 @require_oauth('read:filters')
 def filters_v1():
     """Every keyword of the person's filters, as a v1 filter each."""
-    return jsonify([_v1(row, line, keyword) for row in _mine() for line, keyword in enumerate(_keywords(row), 1)])
+    return jsonify([_v1(row, line, keyword) for row in _mine() for line, keyword in enumerate(row.keyword_list(), 1)])
 
 
 @bp.route('/api/v1/filters/<keyword_id>')
@@ -407,7 +414,7 @@ def filter_v1(keyword_id):
     if found is None:
         return _not_found()
     row, line = found
-    return jsonify(_v1(row, line, _keywords(row)[line - 1]))
+    return jsonify(_v1(row, line, row.keyword_list()[line - 1]))
 
 
 @bp.route('/api/v1/filters', methods=['POST'])
@@ -419,7 +426,7 @@ def create_filter_v1():
         _v1_apply(row, _fields(), creating=True)
         db.session.add(row)
         _saved()
-        return jsonify(_v1(row, 1, _keywords(row)[0]))
+        return jsonify(_v1(row, 1, row.keyword_list()[0]))
     return _answer(build)
 
 
@@ -435,7 +442,7 @@ def update_filter_v1(keyword_id):
     def build():
         _v1_apply(row, _fields(), creating=False, line=line)
         _saved()
-        return jsonify(_v1(row, line, _keywords(row)[line - 1]))
+        return jsonify(_v1(row, line, row.keyword_list()[line - 1]))
     return _answer(build)
 
 
@@ -447,7 +454,7 @@ def delete_filter_v1(keyword_id):
     if found is None:
         return _not_found()
     row, line = found
-    keywords = _keywords(row)
+    keywords = row.keyword_list()
     del keywords[line - 1]
     if keywords:
         _keep(row, keywords)

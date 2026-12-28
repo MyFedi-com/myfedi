@@ -397,8 +397,7 @@ def _in_force(owner: User, place: str) -> list[tuple[str, bool, list[str]]]:
     rows = Filter.query.filter(Filter.user_id == owner.id, getattr(Filter, PLACES[place]).is_(True),
                                (Filter.expire_after.is_(None)) | (Filter.expire_after > date.today())) \
         .order_by(Filter.id).all()
-    return [(row.title or '', row.hide_type == 1,
-             [line.strip().lower() for line in (row.keywords or '').splitlines() if line.strip()]) for row in rows]
+    return [(row.title or '', row.hide_type == 1, [keyword.lower() for keyword in row.keyword_list()]) for row in rows]
 
 
 def _caught(obj, owner: User, filters: list) -> tuple[str, bool] | None:

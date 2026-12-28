@@ -125,7 +125,7 @@ def test_a_verified_self_delete_marks_the_group_and_unsubscribes_only_local_memb
     db.session.expire_all()
     community = db.session.get(Community, community_id)
     assert community.ap_deleted_at is not None
-    assert community.subscriptions_count == 1  # the remote moderator's row
+    assert community.subscriptions_count == 0  # accounts here only: the remote moderator is not one
     assert db.session.query(CommunityMember).filter_by(community_id=community_id, user_id=member_id).count() == 0
     assert db.session.query(CommunityMember).filter_by(community_id=community_id, user_id=mod_id).count() == 1
     assert db.session.query(CommunityJoinRequest).filter_by(community_id=community_id).count() == 0
@@ -1007,12 +1007,12 @@ def test_marking_a_group_gone_leaves_the_canonical_subscriber_count(app, db_sess
     remote_bot.bot = True
     make_community_member(remote_mod, w.community, is_moderator=True)
     make_community_member(remote_bot, w.community)
-    w.community.subscriptions_count = 2  # the member and the remote moderator; neither bot, nor the banned member
+    w.community.subscriptions_count = 2  # the member and, as older versions counted, the remote moderator
     db.session.commit()
 
     mark_community_gone(w.community)
 
-    assert db.session.get(Community, w.community.id).subscriptions_count == 1  # the remote moderator
+    assert db.session.get(Community, w.community.id).subscriptions_count == 0  # the remote moderator has no account here
 
 
 def test_a_replayed_self_delete_of_a_known_group_reaches_the_dispatcher(app, db_session, monkeypatch):

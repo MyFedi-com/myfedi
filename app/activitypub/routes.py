@@ -1744,8 +1744,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                                              community_id=join_request.community_id,
                                                              joined_via_feed=joined_via_feed)
                                     session.add(member)
-                                    if db.session.get(User, join_request.user_id).bot is False:
-                                        community.subscriptions_count += 1
+                                    community.count_subscriber(requestor_user, 1)
                                     community.last_active = utcnow()
                                     session.commit()
                                     cache.delete_memoized(community_membership, requestor_user, community)
@@ -4818,12 +4817,10 @@ def process_add(core_activity, user, community, feed, announced, id, saved_json,
         community_to_add = find_actor_or_create_cached(core_activity['object']['id'], community_only=True)
         # if community found or created - add the FeedItem and update Feed info
         if community_to_add and isinstance(community_to_add, Community):
-            if undo and session.query(FeedItem).filter_by(feed_id=feed.id, community_id=community_to_add.id).first():
-                log_incoming_ap(id, APLOG_ADD, APLOG_IGNORED, saved_json, 'Undo: community is already in feed')
+            if not feed.list_community(community_to_add.id, session):
+                log_incoming_ap(id, APLOG_ADD, APLOG_IGNORED, saved_json,
+                                ('Undo: c' if undo else 'C') + 'ommunity is already in feed')
                 return
-            feed_item = FeedItem(feed_id=feed.id, community_id=community_to_add.id)
-            session.add(feed_item)
-            feed.num_communities += 1
             session.commit()
             # also autosubscribe any feedmembers to the new community
             feed_members = session.query(FeedMember).filter_by(feed_id=feed.id).all()

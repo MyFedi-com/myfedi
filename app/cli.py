@@ -59,7 +59,7 @@ from app.roles import remove_expired_grants, seed_default_roles
 from app.models import CmsPage, CronJobLog, Settings, BannedInstances, Role, User, Domain, ActivityPubLog, utcnow, \
     Site, Instance, File, Notification, Post, CommunityMember, NotificationSubscription, PostReply, Language, \
     Community, SendQueue, _store_files_in_s3, PostVote, Poll, ActivityBatch, Reminder, RssFeed, RssFeedItem, Feed, \
-    SiteDomain
+    SiteDomain, recount_subscribers
 from app.tables.delivery import ErrorCount
 from app.media_paths import media_of
 from app.shared.tasks import task_selector
@@ -658,6 +658,8 @@ def register(app):
                         db.session.add(member)
                         memberships_imported += 1
 
+                db.session.flush()
+
                 # Import moderators
                 result = lemmy_conn.execute(text("""
                     SELECT person_id, community_id
@@ -689,6 +691,8 @@ def register(app):
                             db.session.add(member)
                         mod_imported += 1
 
+                recount_subscribers(Community.query.filter(Community.id.in_(community_to_community_map.values()))
+                                    .order_by(Community.id).all(), db.session)
                 print(f"  Imported {memberships_imported} memberships and {mod_imported} moderators")
                 db.session.commit()
 

@@ -1548,7 +1548,7 @@ def test_a_string_following_collection_is_skipped(app, db_session, http_mock, mo
     feed.ap_following_url = f'https://{PEER}/f/news/following'
     db.session.commit()
     _serve(http_mock, feed.ap_public_url, _feed_document())
-    _serve(http_mock, feed.ap_following_url, {'items': f'https://{PEER}/c/memes'})
+    _serve(http_mock, feed.ap_following_url, {'type': 'Collection', 'items': f'https://{PEER}/c/memes'})
     seen = _spy_on_find_actor_or_create(monkeypatch)
 
     refresh_feed_profile_task(feed.id)
@@ -1655,3 +1655,19 @@ def test_a_feed_owner_listed_after_the_fiftieth_entry_is_not_removed(app, db_ses
     refresh_feed_profile_task(feed.id)
 
     assert db.session.query(FeedMember).filter_by(feed_id=feed.id, user_id=owner.id, is_owner=True).count() == 1
+
+
+def test_an_account_here_made_or_dropped_as_a_moderator_is_counted(app, db_session, http_mock):
+    """The peer's list can name an account of ours, whose membership this makes and, once it is off the list, drops."""
+    community = _remote_community()
+    ours = make_user(None, 'ourmod', local=True)
+    ours.ap_profile_id = ours.ap_public_url = 'https://test.piefed.local/u/ourmod'
+    db.session.commit()
+    mods_url = f'https://{PEER}/c/memes/moderators'
+    for listed, expected in (([ours.ap_profile_id], 1), ([], 0)):
+        http_mock.clear()
+        _serve(http_mock, mods_url, {'type': 'OrderedCollection', 'orderedItems': listed})
+        refresh_community_profile_task(community.id, _group_document(fields={'attributedTo': mods_url}))
+        db.session.expire_all()
+        assert CommunityMember.query.filter_by(community_id=community.id).count() == expected
+        assert community.subscriptions_count == expected

@@ -36,6 +36,7 @@ from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString
 from babel.numbers import format_compact_decimal
 import meteorjson as orjson
 
+from app.keyword_filters import AnywhereKeyword
 from app.markdown_extras import apply_enhanced_image_attributes
 from app.translation import LibreTranslateAPI
 
@@ -3396,46 +3397,38 @@ def shorten_number(number) -> str:
         return f'{number / 1000000:.1f}M'
 
 
+def _filters_in_force(user_id: int, place) -> dict:
+    """The person's filters for `place` (one of Filter's place columns) that have not ended: each title to its keywords
+    in lower case, with those of every filter that hides completely under '-1', which the templates leave out of the
+    page. A keyword held both ways matches anywhere."""
+    result = defaultdict(set)
+    for row in Filter.query.filter(Filter.user_id == user_id, place == True,
+                                   or_(Filter.expire_after > date.today(), Filter.expire_after == None)):
+        found = result[row.title if row.hide_type == 0 else '-1']
+        keywords = [keyword.lower() for keyword in row.keyword_list()]
+        anywhere = {keyword for keyword in keywords if isinstance(keyword, AnywhereKeyword)}
+        found.update(keywords)
+        found.difference_update(anywhere)
+        found.update(anywhere)
+    return result
+
+
 @cache.memoize(timeout=300)
 def user_filters_home(user_id):
-    filters = Filter.query.filter_by(user_id=user_id, filter_home=True).filter(
-        or_(Filter.expire_after > date.today(), Filter.expire_after == None))
-    result = defaultdict(set)
-    for filter in filters:
-        keywords = [keyword.strip().lower() for keyword in filter.keywords.splitlines()]
-        if filter.hide_type == 0:
-            result[filter.title].update(keywords)
-        else:  # type == 1 means hide completely. These posts are excluded from output by the jinja template
-            result['-1'].update(keywords)
-    return result
+    """The person's filters for their home feed, as _filters_in_force gives them. Forget it when a filter changes."""
+    return _filters_in_force(user_id, Filter.filter_home)
 
 
 @cache.memoize(timeout=300)
 def user_filters_posts(user_id):
-    filters = Filter.query.filter_by(user_id=user_id, filter_posts=True).filter(
-        or_(Filter.expire_after > date.today(), Filter.expire_after == None))
-    result = defaultdict(set)
-    for filter in filters:
-        keywords = [keyword.strip().lower() for keyword in filter.keywords.splitlines()]
-        if filter.hide_type == 0:
-            result[filter.title].update(keywords)
-        else:
-            result['-1'].update(keywords)
-    return result
+    """The person's filters for posts in communities, as _filters_in_force gives them. Forget it when one changes."""
+    return _filters_in_force(user_id, Filter.filter_posts)
 
 
 @cache.memoize(timeout=300)
 def user_filters_replies(user_id):
-    filters = Filter.query.filter_by(user_id=user_id, filter_replies=True).filter(
-        or_(Filter.expire_after > date.today(), Filter.expire_after == None))
-    result = defaultdict(set)
-    for filter in filters:
-        keywords = [keyword.strip().lower() for keyword in filter.keywords.splitlines()]
-        if filter.hide_type == 0:
-            result[filter.title].update(keywords)
-        else:
-            result['-1'].update(keywords)
-    return result
+    """The person's filters for comments, as _filters_in_force gives them. Forget it when one changes."""
+    return _filters_in_force(user_id, Filter.filter_replies)
 
 
 def reply_filter_keyword(post_reply) -> str | None:

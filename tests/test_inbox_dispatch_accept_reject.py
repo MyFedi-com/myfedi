@@ -196,8 +196,8 @@ def test_the_community_branch_increments_subscriptions_for_a_non_bot_joiner(
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     community, instance = _seed_agupe_community()
-    follower_instance = make_instance('follower.example')
-    joiner = _stamp_remote_user(follower_instance, 'joiner')
+    joiner = make_user(None, 'joiner', local=True)
+    joiner.ap_profile_id = joiner.ap_public_url = 'https://test.piefed.local/u/joiner'
     make_community_join_request(joiner, community, joined_via_feed=True)
     stale_last_active = utcnow() - timedelta(days=1)
     community.last_active = stale_last_active

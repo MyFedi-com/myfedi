@@ -66,7 +66,7 @@ from app.relays.refusals import record_relay_refusal
 from app.rsa_keys import RsaKeys  # noqa: F401  (re-exported: RsaKeys has always been imported from here)
 from app.delivery_health import record_delivery
 from app.storefront import acting_domain, primary_domain, domain_base_url, domain_for_host, domain_rows, is_hosted_uri
-from app.models import utcnow, ActivityPubLog, Community, Instance, CommunityMember, User, SendQueue
+from app.models import utcnow, ActivityPubLog, Community, Instance, CommunityMember, User, SendQueue, recount_subscribers
 from app.ap_values import _as_text, public_key_pem
 from app.utils import get_request_capped, get_task_session, is_invalid_get_request_uri
 from app.capped_fetch import HOSTED_FETCH_STATUS, RequestNotSendable, ResponseTooLarge, _capped_get, _capped_request, \
@@ -1258,3 +1258,4 @@ def fix_local_community_membership(uri: str, private_key: str, session):
             session.execute(
                 text('DELETE FROM "community_member" WHERE user_id = :user_id AND community_id = :community_id'),
                 {'user_id': f.user_id, 'community_id': community.id})
+        recount_subscribers([community], session)
