@@ -91,7 +91,7 @@ import app.shared.post as shared_post
 from app.shared.media import MediaRefused, can_upload_media, episode_form_wanted, media_kind_for, upload_byte_limit, \
     uploaded_size
 from app.connections.dispatch import offered_connections
-from app.shared.report import escalate_report, ignore_report, moderator_refusal, resolve_report
+from app.shared.report import escalate_report, escalation_refusal, ignore_report, moderator_refusal, resolve_report
 from app.shared.tasks import task_selector
 # The module, not the names: app.shared.feed reaches this file through a blueprint package before they are defined.
 import app.shared.feed as shared_feed
@@ -2634,6 +2634,8 @@ def community_moderate_report_escalate(community_id, report_id):
     if community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community):
         report = Report.query.filter_by(in_community_id=community.id, id=report_id, status=REPORT_STATE_NEW).first()
         if report:
+            if escalation_refusal(current_user, report) is not None:
+                abort(403)
             form = EscalateReportForm()
             if form.validate_on_submit():
                 escalate_report(report, current_user, form.reason.data)

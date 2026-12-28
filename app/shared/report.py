@@ -65,13 +65,29 @@ def resolve_report(report: Report, also_resolve_others: bool, actor: User, note:
 def escalate_report(report: Report, actor: User, reason: str):
     """Pass open `report` from its community's queue to the site's admins, with `reason` as its description: the admin
     told, and the report marked escalated. The caller has found `actor` a moderator of the community or a holder of
-    'administer all communities'."""
+    'administer all communities', and `escalation_refusal` None. The website's form starts from the reporter's
+    description, so `reason` normally keeps it; `escalation_reason` makes such a reason from a moderator's words
+    alone."""
     db.session.add(Notification(title='Escalated report', url='/admin/reports', user_id=1, author_id=actor.id,
                                 notif_type=NOTIF_REPORT_ESCALATION, subtype='report_escalation_from_community_mod',
                                 targets={'gen': '0', 'community_id': report.in_community_id, 'report_id': report.id}))
     report.description = reason
     report.status = REPORT_STATE_ESCALATED
     db.session.commit()
+
+
+def escalation_refusal(actor: User, report: Report) -> str | None:
+    """Why `actor` may not escalate `report`, or None: never a report about themselves. Unlike resolving, a report about
+    someone above them in the community, such as its owner, may go to the admins: that is what escalating is for."""
+    return SELF_REFUSAL if report.suspect_user_id == actor.id else None
+
+
+def escalation_reason(report: Report, words: str) -> str:
+    """The description an escalation with only a moderator's `words` gives `report`: the reporter's description, then
+    the words, cut to the column's 256 characters at the words' end, so the reporter's account is never lost."""
+    if not report.description:
+        return words[:256]
+    return f'{report.description}\n\n{words}'[:256]
 
 
 def ignore_report(report: Report, actor: User):

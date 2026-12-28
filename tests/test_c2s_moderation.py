@@ -24,6 +24,7 @@ from app.constants import NOTIF_BAN, NOTIF_REPORT_ESCALATION, NOTIF_UNBAN, POST_
 from app.models import CommunityBan, CommunityMember, ModLog, Notification, Post, PostReply, Report, Role, \
     RolePermission, role_grant, utcnow
 from app.oauth_server import tokens
+from app.shared.report import escalation_reason, escalation_refusal
 from tests.factories import admin_role, grant_role, make_community, make_community_ban, make_community_member, \
     make_post, make_post_reply, make_user
 
@@ -511,7 +512,7 @@ def test_reject_ignores_and_flag_escalates(world):
              'Give the reason for the admins in content')
     _ok(_send(world, {'type': 'Flag', 'object': _report_url(world, escalated), 'content': 'Needs an admin'}))
     db.session.refresh(escalated)
-    assert (escalated.status, escalated.description) == (REPORT_STATE_ESCALATED, 'Needs an admin')
+    assert (escalated.status, escalated.description) == (REPORT_STATE_ESCALATED, 'Selling things\n\nNeeds an admin')
     assert Notification.query.filter_by(notif_type=NOTIF_REPORT_ESCALATION, author_id=world['me'].id).count() == 1
 
 
@@ -528,8 +529,8 @@ def test_a_report_act_is_refused_on_a_closed_another_communitys_or_unknown_repor
 
 def test_a_report_about_the_moderator_is_not_theirs_to_close(world):
     about_me = _report(world, REPORT_TYPE_USER, suspect_user_id=world['me'].id)
-    for kind in ('Accept', 'Reject'):
-        _refused(_send(world, {'type': kind, 'object': _report_url(world, about_me)}), 403,
+    for kind in ('Accept', 'Reject', 'Flag'):
+        _refused(_send(world, {'type': kind, 'object': _report_url(world, about_me), 'content': 'Not me'}), 403,
                  'A report about yourself is for someone else to handle')
     assert db.session.get(Report, about_me.id).status == REPORT_STATE_NEW
 
@@ -623,3 +624,15 @@ def test_a_ban_that_removes_content_leaves_what_is_deleted_already(world):
     _ok(_ban(world, removePosts=True, removeComments=True))
     assert world['deleted'] == []
     assert [(own.deleted_by, hidden.deleted_by, reply.deleted_by)] == [(world['other'].id, -2, world['other'].id)]
+
+
+def test_an_escalation_keeps_the_reporters_words_within_the_column():
+    plain = Report(description='')
+    assert escalation_reason(plain, 'x' * 300) == 'x' * 256
+    described = Report(description='Selling things')
+    assert escalation_reason(described, 'y' * 300) == ('Selling things\n\n' + 'y' * 300)[:256]
+
+
+def test_a_report_about_the_communitys_owner_may_go_to_the_admins(world):
+    owner_report = _report(world, REPORT_TYPE_USER, suspect_user_id=world['other'].id)
+    assert escalation_refusal(world['me'], owner_report) is None

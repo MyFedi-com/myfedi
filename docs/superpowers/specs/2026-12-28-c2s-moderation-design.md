@@ -121,7 +121,10 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
     their own delete and the author's instance admin only a delete from that instance, never a community moderator's
     removal (both had been allowed). Final rule, after two more reviews: the author undoes only a delete recorded
     as their own, the author's instance admin only one recorded as the author's or their own; a row with no recorded
-    deleter (a site-wide purge records none) stays deleted; no current role is taken as evidence of who removed it. The ban check also reads instance bans directly, not only the day-long cache. The website's restore has no such check: a pre-existing gap, left
+    deleter (a site-wide purge records none) stays deleted; no current role is taken as evidence of who removed it.
+  - From the review of the push: an Escalate (outbox and website) is refused for a report about the moderator
+    themselves; a report about someone above them, such as the owner, may still go to the admins. The outbox's reason
+    follows the reporter's description (the website's form starts from it), cut to the column's 256 characters. The ban check also reads instance bans directly, not only the day-long cache. The website's restore has no such check: a pre-existing gap, left
     to the Owner.
 
 ## 6. Tests

@@ -1472,3 +1472,19 @@ def test_ignoring_writes_a_modlog_entry(app, two_communities, mod_client):
 
     entry = ModLog.query.filter_by(action='ignore_report').one()
     assert (entry.user_id, entry.reply_id, entry.reason) == (moderator.id, reply.id, '')
+
+
+def test_a_report_about_the_moderator_cannot_be_escalated_by_them(app, two_communities, mod_client):
+    """Escalating replaces the description, so a moderator could otherwise rewrite a report about themselves."""
+    mine, theirs, moderator, outsider = two_communities
+    client, token = mod_client
+    report = _report(mine, outsider)
+    report.suspect_user_id = moderator.id
+    db.session.commit()
+
+    response = client.post(url(app, 'community.community_moderate_report_escalate', community_id=mine.id,
+                               report_id=report.id), data={'reason': 'not me', 'submit': 'Escalate', 'csrf_token': token})
+
+    assert response.status_code == 403
+    db.session.expire_all()
+    assert db.session.get(Report, report.id).description == 'original description'
