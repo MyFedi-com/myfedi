@@ -260,7 +260,8 @@ def comment_listing(user_id: int | None, restrictions: Restrictions, listing: Co
         replies, one_page, next_page = _conversation(restrictions, listing)
 
     # A local-only reply's own replies are local-only too, so leaving them out makes no gap in a thread
-    replies = without_local_only(replies, PostReply, visible=user_id is not None)
+    own_id = user_id if user_id is not None and listing.person_id == user_id else None
+    replies = without_local_only(replies, PostReply, visible=user_id is not None, author_id=own_id)
     return CommentRows(_listing_order(replies, listing.sort), conversation, one_page, next_page)
 
 

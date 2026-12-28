@@ -240,7 +240,7 @@ def _warned(model, field: str):
     if type(target_id) is not int or not isinstance(reason, str) or not reason.strip():
         raise Exception('invalid_request')
     row = db.session.get(model, target_id)
-    if not readable(row, user.id):
+    if not readable(row, user.id, moderating=True):
         raise Exception('not_found')
     if not shared_admin.may_administer(user, row.author):
         raise Exception('not_an_admin')

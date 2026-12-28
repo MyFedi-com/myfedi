@@ -23,7 +23,7 @@ from app.chat.util import message_attachments
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST
 from app.extensions import db
 from app.federation_urls import owner_domain
-from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
+from app.local_only import hidden_here, without_hidden_here, without_local_only_actors, without_switched_off
 from app.mastodon import timelines
 from app.mastodon.chats import conversation_messages, conversations_after, member_conversation, listed_conversations, \
     unread_messages
@@ -290,7 +290,7 @@ def visible_communities(user: User):
                                                                       CommunityMember.is_banned.isnot(True))
     query = Community.query.filter(Community.banned.isnot(True),
                                    (Community.private.isnot(True)) | Community.id.in_(member_of))
-    query = without_local_only_actors(query, Community, visible=True)
+    query = without_switched_off(without_local_only_actors(query, Community, visible=True), Community)
     for excluded, column in ((communities_banned_from(user.id), Community.id),
                              (blocked_or_banned_instances(user.id), Community.instance_id),
                              (blocked_communities(user.id), Community.id)):

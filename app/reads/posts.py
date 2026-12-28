@@ -19,7 +19,7 @@ import app.profile_privacy as profile_privacy
 # cycles: feed.routes, topic.routes), as in app/api/alpha/utils/post.py
 import app.topic.routes as topic_routes
 from app.feed_domains import shown_feed_communities
-from app.local_only import found_here, hidden_here_sql, without_local_only
+from app.local_only import found_here, unlisted_sql, without_local_only
 from app.models import Community, CommunityMember, Feed, FeedItem, Post, PostBoost, Tag, Topic, User, hidden_posts, \
     read_posts, utcnow
 from app.reads.viewer import Restrictions
@@ -177,7 +177,8 @@ def post_listing(user: User | None, restrictions: Restrictions, listing: Listing
     if listing.profile_privacy and listing.person_id:
         _profile_privacy(b, listing.person_id, user_id)
     profile_listing = by_author or bool(user and (listing.liked_only or listing.saved_only))
-    _visible(b, user_id, signed_in, restrictions, profile_listing)
+    own_id = user_id if signed_in and listing.person_id == user_id else None
+    _visible(b, user_id, own_id, restrictions, profile_listing)
     if listing.query:
         b.instance_stickies = False
         if listing.search_type == 'Url':
@@ -358,9 +359,11 @@ def _topic_community_ids(topic_id: int) -> list[int]:
     return [community.id for tid in topic_ids for community in Community.query.filter(Community.topic_id == tid)]
 
 
-def _visible(b: _Builder, user_id, signed_in: bool, restrictions: Restrictions, profile_listing: bool):
-    """Private communities, post visibility and local-only posts. A listing shows public posts only; a profile listing
-    (by person, saved, liked) shows what the viewer may see instead."""
+def _visible(b: _Builder, user_id, own_id, restrictions: Restrictions, profile_listing: bool):
+    """Private communities, post visibility, local-only posts and the domain's NSFW and NSFL switches. A listing shows
+    public posts only; a profile listing (by person, saved, liked) shows what the viewer may see instead. `own_id` is
+    the viewer when the listing is of their own posts, which no switch hides."""
+    signed_in = user_id is not None
     private_ids = restrictions.private_community_ids
     b.posts = b.posts.filter(or_(Community.private == False, Community.id.in_(private_ids)))
     # Always a private-community criterion: an anonymous caller is a member of none, and leaving it out would hand them
@@ -374,10 +377,10 @@ def _visible(b: _Builder, user_id, signed_in: bool, restrictions: Restrictions, 
         b.where(visible_to_clause(Post, user_id), visible_to_sql('p'), visibility_viewer_id=user_id)
     else:
         b.where(listable_clause(Post), listable_sql('p'))
-    b.posts = without_local_only(b.posts, Post, visible=signed_in)
+    b.posts = without_local_only(b.posts, Post, visible=signed_in, author_id=own_id)
     # asked only of a caller with a fast path: it reads the database
-    if b.spelling.raw_sql and (hidden := hidden_here_sql('p', Post, signed_in)) != 'false':
-        b.sql(f'NOT {hidden}')
+    if b.spelling.raw_sql:
+        b.sql(f"NOT {unlisted_sql('p', Post, signed_in, own_id)}")
     if b.spelling.languages_in_query and restrictions.read_language_ids:
         b.posts = b.posts.filter(or_(Post.language_id.in_(restrictions.read_language_ids), Post.language_id == None))
 

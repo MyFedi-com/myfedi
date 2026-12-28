@@ -178,6 +178,7 @@ def test_the_directory_is_most_members_first_marks_joined_and_pages(world, monke
         [False, False, False, True, False]
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_the_directory_keeps_the_alpha_apis_gates(world):
     """The directory must hide what the alpha API hides: private, banned and blocked communities, and those the owner's
     content settings hide.

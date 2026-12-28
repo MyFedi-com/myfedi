@@ -22,7 +22,7 @@ from app.reads.posts import KEYSET_PAGES, Listing, post_listing
 from app.reads.replies import CommentListing, comment_listing
 from app.reads.viewer import Restrictions
 from app.storefront import local_feed_instance_ids
-from app.local_only import hidden_here
+from app.local_only import hidden_here, switched_off
 from app.mastodon.readable import readable
 from app.visibility import can_view, visible_to_clause
 from app.shared import featured
@@ -434,4 +434,5 @@ def reply_ancestors(reply: PostReply, viewer_id) -> list[PostReply]:
     restrictions = Restrictions(viewer_id)
     blocked_people, blocked_instances = set(restrictions.blocked_person_ids), set(restrictions.blocked_instance_ids)
     return [row for row in chain if can_view(row, viewer_id) and not hidden_here(row, signed_in=bool(viewer_id))
+            and not switched_off(row, viewer_id)
             and row.user_id not in blocked_people and row.instance_id not in blocked_instances]

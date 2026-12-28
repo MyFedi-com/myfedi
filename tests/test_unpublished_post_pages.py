@@ -118,6 +118,7 @@ def test_the_api_names_no_unpublished_cross_post(app, world, crossed, signed_in)
     assert named() == ([], [])
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_more_comments_ask_what_the_post_page_asks(app, ask, world):
     """A login redirect would be no use to a fragment: it is a 404. A restricted country is a 403, as on the page."""
     path = f'/post/{world.post.id}/comment/{world.comment.id}/ajax/x'

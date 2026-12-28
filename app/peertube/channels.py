@@ -14,7 +14,7 @@ from app.trusted_request import is_trusted_request
 from app.api.alpha.utils.community import post_community, put_community
 from app.api.alpha.utils.upload import post_upload_image
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, SRC_API
-from app.local_only import without_hidden_here
+from app.local_only import without_hidden_here, without_switched_off
 from app.models import Community, CommunityMember, User
 from app.peertube import bp, entities
 from app.peertube.actors import find_community
@@ -49,7 +49,7 @@ def _text(fields: dict, name: str, limit: int) -> str | None:
 def list_channels():
     """Every channel this request's reader may open here, the most followed first (`-createdAt` newest first)."""
     query = Community.query.filter(Community.banned == False, Community.private == False)
-    query = without_hidden_here(query, Community, entities.viewer() is not None)
+    query = without_switched_off(without_hidden_here(query, Community, entities.viewer() is not None), Community)
     order = (desc(Community.created_at),) if request.args.get('sort') == '-createdAt' else \
         (desc(Community.total_subscriptions_count),)
     return entities.paged(query.order_by(*order, Community.id), entities.channel)

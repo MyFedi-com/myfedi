@@ -68,6 +68,7 @@ class TestWhatTheCommunityImposesOnAPost:
     filters it out.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_community_marks_the_post_nsfw(self, ingest):
         """Lemmy before 0.19.8 let a post in an nsfw community be flagged as safe."""
         author, community = ingest
@@ -78,6 +79,7 @@ class TestWhatTheCommunityImposesOnAPost:
 
         assert post.nsfw is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfl_community_marks_the_post_nsfl(self, ingest):
         author, community = ingest
         community.nsfl = True
@@ -106,6 +108,7 @@ class TestWhatTheCommunityImposesOnAPost:
 
         assert post.indexable is False
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_ordinary_community_imposes_none_of_them(self, ingest):
         """The control for the four tests above."""
         post = ingested(ingest)

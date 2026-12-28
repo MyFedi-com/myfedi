@@ -7,8 +7,8 @@ from flask_login import current_user
 from sqlalchemy import and_, func, not_, or_, true
 
 from app.extensions import db
-from app.local_only import community_local_only, hidden_here, hidden_here_clause, hides_anything_here, hides_nothing, \
-    without_hidden_here
+from app.local_only import community_local_only, hidden_here, hidden_here_clause, hides_anything_here, \
+    hides_nothing, switched_off, switched_off_clause, without_hidden_here, without_switched_off
 from app.models import Community, Feed, FeedItem, User
 from app.storefront import DomainInfo, current_storefront, primary_domain, on_domain
 
@@ -47,7 +47,8 @@ def feeds_on_domain_clause(domain: DomainInfo):
 def listed_feeds_clause(domain: DomainInfo, signed_in: bool | None = None):
     """`feeds_on_domain_clause` without the feeds this storefront hides from its reader (`hidden_here`; `signed_in`
     as there)."""
-    return and_(feeds_on_domain_clause(domain), not_(hidden_here_clause(Feed, signed_in)))
+    return and_(feeds_on_domain_clause(domain), not_(hidden_here_clause(Feed, signed_in)),
+                not_(switched_off_clause(Feed)))
 
 
 def feed_shown_here(feed: Feed, signed_in: bool | None = None) -> bool:
@@ -84,12 +85,12 @@ def shown_feed_communities(query, signed_in: bool | None = None):
     `hidden_here` as a filter. A clearnet feed that holds an onion community never shows it off the onion. `signed_in`
     as in `hidden_here`.
     """
-    return without_hidden_here(query, Community, signed_in)
+    return without_switched_off(without_hidden_here(query, Community, signed_in), Community)
 
 
 def community_shown_here(community: Community, signed_in: bool | None = None) -> bool:
     """`shown_feed_communities` for one row."""
-    return not hidden_here(community, signed_in)
+    return not hidden_here(community, signed_in) and not switched_off(community)
 
 
 def _hidden_community_counts(signed_in: bool | None) -> dict[int, int]:
@@ -100,7 +101,7 @@ def _hidden_community_counts(signed_in: bool | None) -> dict[int, int]:
     if key not in kept:
         rows = db.session.query(FeedItem.feed_id, func.count(FeedItem.id)).join(
             Community, Community.id == FeedItem.community_id).filter(
-            hidden_here_clause(Community, signed_in)).group_by(FeedItem.feed_id).all()
+            or_(hidden_here_clause(Community, signed_in), switched_off_clause(Community))).group_by(FeedItem.feed_id).all()
         kept[key] = dict(rows)
     return kept[key]
 

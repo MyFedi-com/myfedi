@@ -4,6 +4,8 @@ optional headings. A community that fits several headings appears once, under th
 This file covers 'Moderating', 'Joined communities' and 'Others'. A signed-out viewer has no memberships and so can
 only get 'Others'.
 """
+import pytest
+
 from flask_login import login_user
 
 from app import db
@@ -51,6 +53,7 @@ def names_in(group):
 class TestGrouping:
     """Each community lands under the heading its membership predicts, and an empty heading is left out."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_moderated_community_appears_under_moderating(self, app, db_session):
         make_instance('modgroup.example')
         viewer = make_user(None, 'modgroupviewer', local=True)
@@ -64,6 +67,7 @@ class TestGrouping:
 
         assert community.id in ids_in(result['Moderating'])
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_joined_but_not_moderated_community_appears_under_joined_communities(self, app, db_session):
         make_instance('joingroup.example')
         viewer = make_user(None, 'joingroupviewer', local=True)
@@ -78,6 +82,7 @@ class TestGrouping:
         assert community.id in ids_in(result['Joined communities'])
         assert 'Moderating' not in result
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unrelated_community_appears_under_others(self, app, db_session):
         make_instance('othergroup.example')
         viewer = make_user(None, 'othergroupviewer', local=True)
@@ -92,6 +97,7 @@ class TestGrouping:
         assert 'Moderating' not in result
         assert 'Joined communities' not in result
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_empty_group_is_omitted_entirely(self, app, db_session):
         make_instance('emptygroup.example')
         viewer = make_user(None, 'emptygroupviewer', local=True)
@@ -115,6 +121,7 @@ class TestGrouping:
 class TestFavorites:
     """The communities a reader marked as favorites come first, under a heading of their own."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_favorite_appears_under_favorites_and_nowhere_else(self, app, db_session):
         """It is also joined, which would list it again further down."""
         make_instance('favorites.example')
@@ -145,6 +152,7 @@ class TestDedup:
     which.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_moderated_community_also_qualifies_for_others_but_appears_only_once(self, app, db_session):
         make_instance('deduplicate.example')
         viewer = make_user(None, 'dedupmodviewer', local=True)
@@ -160,6 +168,7 @@ class TestDedup:
         assert ids_in(result['Moderating']) == [community.id]
         assert 'Others' not in result
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_joined_community_also_qualifies_for_others_but_appears_only_once(self, app, db_session):
         make_instance('deduplicatejoin.example')
         viewer = make_user(None, 'dedupjoinviewer', local=True)
@@ -178,6 +187,7 @@ class TestDedup:
 class TestOthersExclusions:
     """What 'Others' leaves out. Each test has a control community, so an empty query cannot pass."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_banned_community_is_excluded_from_others(self, app, db_session):
         make_instance('bannedexcl.example')
         viewer = make_user(None, 'bannedexclviewer', local=True)
@@ -192,6 +202,7 @@ class TestOthersExclusions:
         assert banned.id not in ids_in(result['Others'])
         assert control.id in ids_in(result['Others'])
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_community_on_a_gone_forever_instance_is_excluded_from_others(self, app, db_session):
         make_instance('goneforeverexcl.example')
         viewer = make_user(None, 'goneforeverexclviewer', local=True)
@@ -211,6 +222,7 @@ class TestOthersExclusions:
         assert gone.id not in ids_in(result['Others'])
         assert control.id in ids_in(result['Others'])
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_the_local_microblogs_community_is_excluded_from_others(self, app, db_session):
         make_instance('localmicro.example')
         viewer = make_user(None, 'localmicroviewer', local=True)
@@ -225,6 +237,7 @@ class TestOthersExclusions:
         assert microblogs.id not in ids_in(result['Others'])
         assert control.id in ids_in(result['Others'])
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_remote_microblogs_community_is_also_excluded_from_others(self, app, db_session):
         """The exclusion is by name, wherever the community lives."""
         make_instance('remotemicro.example')
@@ -311,6 +324,7 @@ class TestPrivateCommunitiesInOthers:
 class TestDisplayNameBranch:
     """The 'Others' query selects columns rather than Community objects, so it builds the display name itself."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_local_communitys_display_name_is_its_title(self, app, db_session):
         make_instance('localdisplay.example')
         viewer = make_user(None, 'localdisplayviewer', local=True)
@@ -324,6 +338,7 @@ class TestDisplayNameBranch:
         entry = next(e for e in result['Others'] if e[0] == community.id)
         assert entry[1] == 'localdisplaycomm'
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_remote_communitys_display_name_is_title_at_ap_domain(self, app, db_session):
         make_instance('remotedisplay.example')
         viewer = make_user(None, 'remotedisplayviewer', local=True)
@@ -345,6 +360,7 @@ class TestDisplayNameBranch:
 class TestOrdering:
     """The titles are created in reverse order, so insertion order cannot pass for title order."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_others_group_is_ordered_by_title_not_insertion_order(self, app, db_session):
         make_instance('orderexcl.example')
         viewer = make_user(None, 'orderexclviewer', local=True)

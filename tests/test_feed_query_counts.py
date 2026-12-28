@@ -11,7 +11,7 @@ from sqlalchemy import event
 
 from app import cache, db
 from app.feed_domains import shown_community_count
-from app.local_only import hides_anything_here, shown_here
+from app.local_only import hides_anything_here, shown_here, marks_off
 from app.models import Feed, User
 from tests.factories import make_feed_item
 from tests.three_domains import FIRST, ONION, SHOP, request_on
@@ -77,6 +77,7 @@ def test_the_shown_community_count_of_a_list_is_one_query(app, three_domains):
     feeds = listed(app, three_domains, 5)
     with request_on(app, three_domains.first):
         hides_anything_here()   # warm: the domain rows are cached
+        marks_off()   # and the domain's own settings
         with counted() as statements:
             assert [shown_community_count(feed) for feed in feeds] == [1] * 5   # the onion one is not counted
     assert len(statements) <= 1

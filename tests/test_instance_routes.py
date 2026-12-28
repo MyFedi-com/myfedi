@@ -631,6 +631,7 @@ def test_a_logged_in_readers_own_preferences_decide_what_they_see(app, db_sessio
     assert _post_titles(render) == ['plain']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_logged_in_reader_who_hides_nothing_sees_everything(app, db_session):
     instance, alice, bob = _seed()
     alice.ignore_bots = 0

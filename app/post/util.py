@@ -19,7 +19,7 @@ from app.visibility import mark_restricted, OPEN_VISIBILITIES, RestrictedReply, 
 from app.utils import may_see_removed, is_video_hosting_site, get_request, silenced_instances, html_to_text, \
     is_local_microblogs, community_membership_private, user_in_restricted_country
 from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS
-from app.local_only import content_local_only, hidden_here
+from app.local_only import content_local_only, hidden_here, switched_off
 import app.reads.replies as reads_replies
 from app.reads.viewer import Restrictions
 
@@ -328,6 +328,7 @@ def user_pronouns_on_post(post) -> dict:
     return result
 
 
+SWITCHED_OFF = 'switched off'  # post_refusal's answer for a post this domain's NSFW or NSFL switch keeps off it
 NEEDS_LOGIN = 'login'  # post_refusal's answer to an anonymous reader of NSFW/NSFL content
 
 
@@ -347,11 +348,21 @@ def deleted_post_state(post: Post, viewer: User | None = None) -> str:
     return 'gone'
 
 
+def switch_refusal(obj: Post | PostReply) -> int | str:
+    """The refusal of a post or comment `switched_off` keeps off this domain: `SWITCHED_OFF`, answered with a page that
+    says why, only when everybody could open it where it is shown; else 404, which does not confirm that it exists (an
+    unpublished or deleted one, or one in a private or banned community)."""
+    post = obj.post if isinstance(obj, PostReply) else obj
+    untold = post.status < POST_STATUS_PUBLISHED or post.deleted or obj.deleted or post.community.private or \
+        post.community.banned
+    return 404 if untold else SWITCHED_OFF
+
+
 def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool = True) -> int | str | None:
     """The one place the post page's refusals are decided, in order: 404 for a deleted post or one the reader may not
-    see (followers-only, unpublished, local-only), `NEEDS_LOGIN` for an anonymous reader of NSFW/NSFL content, 403 for
-    a private community or a restricted country, else None. A link to a post asks it too, so a post nobody could open
-    is never hinted at.
+    see (followers-only, unpublished, local-only), `SWITCHED_OFF` for one this domain does not show (`switch_refusal`),
+    `NEEDS_LOGIN` for an anonymous reader of NSFW/NSFL content, 403 for a private community or a restricted country, else
+    None. A link to a post asks it too, so a post nobody could open is never hinted at.
 
     `viewer` is the reader, by default the session's. `check_visibility=False` leaves out the post's own
     visibility, for a reply shown with only the post's title withheld."""
@@ -367,6 +378,8 @@ def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool 
             who.id == post.user_id or community.is_moderator(viewer) or
             user_access('moderate all communities', who.get_id(), on=community))):
         return 404
+    if switched_off(post, who.get_id()):
+        return switch_refusal(post)
     if who.is_anonymous:
         if current_app.config['CONTENT_WARNING']:
             if post.nsfl:

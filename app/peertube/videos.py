@@ -17,7 +17,7 @@ from app.reads.replies import WHOLE_THREAD, reply_tree, thread_replies
 from app.reads.viewer import Restrictions
 from app.branding import own_value
 from app.federation_urls import domain_site_name
-from app.local_only import hidden_here
+from app.local_only import hidden_here, switched_off
 from app.mastodon.entities import timestamp
 from app.storefront import current_storefront, local_feed_instance_ids, storefront_url
 from app.visibility import can_view
@@ -168,7 +168,8 @@ def _thread(post: Post) -> list[dict]:
     """The post's readable replies as a tree: deleted ones, and any whose parent is not shown, left out."""
     reader = entities.viewer_id()
     rows = [reply for reply in thread_replies(post, entities.viewer(), Restrictions(reader), 'old', WHOLE_THREAD)
-            if not reply.deleted and can_view(reply, reader) and not hidden_here(reply, reader is not None)]
+            if not reply.deleted and can_view(reply, reader) and not hidden_here(reply, reader is not None)
+            and not switched_off(reply, reader)]
     return reply_tree(rows)
 
 
@@ -284,7 +285,7 @@ def search_videos():
 def listable_communities(query):
     """The communities this request's reader may open here (a private one is no channel)."""
     return [community for community in query if not community.banned and not community.private
-            and not hidden_here(community, entities.viewer() is not None)]
+            and not hidden_here(community, entities.viewer() is not None) and not switched_off(community)]
 
 
 @bp.route('/api/v1/search/video-channels')

@@ -227,12 +227,14 @@ class TestWhetherAPostIsBlurred:
     means "blur" and 1 means "hide entirely".
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_viewer_has_nsfw_blurred(self, env):
         env.post.nsfw = True
         db.session.commit()
 
         assert env.post.blurred(None) is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_viewer_has_nsfl_blurred(self, env):
         env.post.nsfl = True
         db.session.commit()
@@ -243,6 +245,7 @@ class TestWhetherAPostIsBlurred:
         assert env.post.blurred(None) is False
         assert env.post.blurred(env.author) is False
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('field,flag', [('hide_nsfw', 'nsfw'),
                                             ('hide_nsfl', 'nsfl')])
     def test_a_viewer_who_asked_for_blurring_gets_it(self, env, field, flag):
@@ -253,6 +256,7 @@ class TestWhetherAPostIsBlurred:
 
         assert env.post.blurred(env.author) is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('value', [0, 1, 3])
     def test_any_other_preference_does_not_blur(self, env, value):
         env.author.hide_nsfw = value
@@ -268,6 +272,7 @@ class TestWhetherAPostIsBlurred:
 
         assert env.post.blurred(env.author) is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_spoiler_flair_blurs_for_everybody(self, env):
         """This flair is the community's decision, so no preference switches it off."""
         flair = make_community_flair(env.community, 'Spoilers')

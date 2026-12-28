@@ -168,7 +168,7 @@ def shown_to(post, viewer) -> bool:
     community = post.community if post is not None else None
     return (post is not None and community is not None and not post.deleted and
             post.status >= POST_STATUS_PUBLISHED and not community.banned and can_view(post, viewer_id) and
-            not local_only.hidden_here(post, viewer_id is not None) and
+            not local_only.hidden_here(post, viewer_id is not None) and not local_only.switched_off(post, viewer_id) and
             not (community.private and not (viewer_id and community.is_member(viewer))))
 
 
@@ -214,9 +214,11 @@ def visible_target(kind: str, target, viewer) -> bool:
         return shown_to(target, viewer)
     if kind == 'community':
         return not (target.banned or local_only.hidden_here(target, viewer_id is not None) or
+                    local_only.switched_off(target) or
                     (target.private and not (viewer_id and target.is_member(viewer))))   # as moderates_hidden_from
     if kind == 'feed':
-        return utils_mod.feed_readable_by(target, viewer_id) and not local_only.hidden_here(target, viewer_id is not None)
+        return utils_mod.feed_readable_by(target, viewer_id) and \
+            not local_only.hidden_here(target, viewer_id is not None) and not local_only.switched_off(target)
     return False
 
 

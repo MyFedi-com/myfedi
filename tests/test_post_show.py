@@ -368,6 +368,7 @@ def test_a_member_reads_their_private_communitys_post(app, env):
     assert render.call_args.kwargs['post'].id == post.id
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('column', ['nsfw', 'nsfl'])
 def test_adult_content_asks_an_anonymous_visitor_to_log_in(app, env, column):
     """Anonymous readers are sent to the login page rather than shown the
@@ -383,6 +384,7 @@ def test_adult_content_asks_an_anonymous_visitor_to_log_in(app, env, column):
         f'/auth/login?next=/post/{post.id}'
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_with_a_content_warning_only_nsfl_is_held_back(app, env):
     """With `CONTENT_WARNING` set the instance shows an interstitial for NSFW
     instead of refusing it, so only NSFL still needs an account."""
@@ -398,6 +400,7 @@ def test_with_a_content_warning_only_nsfl_is_held_back(app, env):
     assert response.status_code == 200
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_with_a_content_warning_nsfl_still_needs_an_account(app, env):
     anon, community, post, mod, author, outsider = env
     post.nsfl = True
@@ -410,6 +413,7 @@ def test_with_a_content_warning_nsfl_still_needs_an_account(app, env):
     assert response.status_code == 302
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_adult_content_is_refused_in_a_restricted_country(app, env):
     anon, community, post, mod, author, outsider = env
     post.nsfw = True

@@ -66,11 +66,13 @@ from app.post.util import form_tags_string
 # The module, not the names: app.shared.community reaches this file through a blueprint package before they are defined.
 import app.shared.community as shared_community
 from app.feed_domains import feed_view_domain, feeds_shown_here_clause, listed_feeds_clause
-from app.local_only import community_local_only, content_local_only, found_here, hidden_here, hidden_here_sql, local_only_visible_rss, \
-    without_local_only, without_local_only_actors
+from app.local_only import community_local_only, content_local_only, found_here, hidden_here, \
+    local_only_visible_rss, switched_off, unlisted_sql, without_local_only, without_local_only_actors, \
+    without_switched_off
 from app.visibility import is_open, listable_clause, visible_to_clause
 from app.ui_actions import fragment_or_back, to_community
 from app.page_meta import community_context, community_text, page_description
+from app.not_shown import not_shown_here
 from app.utils import etag_stamp, max_album_images, quoted_etag
 from app.utils import user_banned_from_community, back, get_setting, render_template, markdown_to_html, \
     validation_required, can_moderate, shorten_string, community_membership, request_etag_matches, return_304, \
@@ -458,6 +460,8 @@ def visible_community_or_abort(community: Community) -> None:
     # Community.private is real access control: only members may view.
     if community.private and community.id not in community_membership_private(current_user.get_id()):
         abort(403)
+    if switched_off(community):
+        abort(make_response(not_shown_here()))
 
 
 # @bp.route('/c/<actor>', methods=['GET']) - defined in activitypub/routes.py, which calls this function for user requests. A bit weird.
@@ -719,7 +723,7 @@ def show_community(community: Community, from_instance=None, merged=None):
     show_reason_why_no_federation(community.instance_id)
 
     # Upcoming events
-    local_only = f'AND NOT {hidden_here_sql("p", Post)}'
+    local_only = f'AND NOT {unlisted_sql("p", Post)}'
     upcoming_events = db.session.execute(text(f"""SELECT e.start, p.title, p.id FROM "event" e
                                                  INNER JOIN post p on e.post_id = p.id
                                                  WHERE e.start > now() AND p.deleted is false 
@@ -740,9 +744,9 @@ def show_community(community: Community, from_instance=None, merged=None):
     breadcrumbs.append(breadcrumb)
 
     if community.topic_id:
-        related_communities = without_local_only_actors(Community.query.filter_by(topic_id=community.topic_id).
-                                                        filter(Community.id != community.id, Community.banned == False),
-                                                        Community).order_by(Community.name)
+        related_communities = without_switched_off(without_local_only_actors(
+            Community.query.filter_by(topic_id=community.topic_id).filter(
+                Community.id != community.id, Community.banned == False), Community), Community).order_by(Community.name)
         topics = []
         previous_topic = db.session.get(Topic, community.topic_id)
         topics.append(previous_topic)
@@ -924,7 +928,7 @@ def show_community_rss(actor):
         # last_active.
         if community.private:
             abort(403)
-        if hidden_here(community, local_only_visible_rss()):
+        if hidden_here(community, local_only_visible_rss()) or switched_off(community):
             abort(404)
 
         # If nothing has changed since their last visit, return HTTP 304
@@ -1023,7 +1027,7 @@ def show_community_ical(actor):
     if community is not None:
         if community.private:
             abort(403)
-        if hidden_here(community):
+        if hidden_here(community) or switched_off(community):
             abort(404)
         posts = Post.query.filter(Post.community_id == community.id, Post.type == POST_TYPE_EVENT).\
             filter(Post.from_bot == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,

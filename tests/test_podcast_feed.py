@@ -70,6 +70,7 @@ def test_channel_has_podcast_tags(app, pod):
     assert channel.find('itunes:image', NS).get('href') == 'https://cdn.example/icon.png'
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_channel_falls_back(app, pod):
     client = app.test_client()
     pod.user_id = None
@@ -139,6 +140,7 @@ def test_item_without_episode_numbers_has_none(app, pod, episode_post):
     assert item.find('itunes:season', NS) is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_explicit_episode_or_nsfw_post_is_explicit(app, pod, episode_post):
     alice = db.session.get(User, episode_post.user_id)
     other = another_episode(pod, alice, 'Rude one')

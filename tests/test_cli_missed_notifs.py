@@ -67,6 +67,7 @@ def listed(mail):
     return [title for title in TITLES if f'>{title}</a>' in mail.html_body]
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_with_no_filters_the_digest_lists_every_recent_post_best_first(app, digest):
     """The control: each filter test below differs from this only in the filter it sets."""
     result = run(app)
@@ -80,6 +81,7 @@ def test_with_no_filters_the_digest_lists_every_recent_post_best_first(app, dige
     assert CronJobLog.query.filter_by(name='send_missed_notifs').count() == 1
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('setting, hidden', [('ignore_bots', 'by a bot'), ('ignore_reposters', 'by a reposter'),
                                              ('hide_nsfl', 'nsfl'), ('hide_nsfw', 'nsfw')])
 def test_a_members_content_filter_keeps_those_posts_out_of_the_digest(app, digest, setting, hidden):
@@ -91,6 +93,7 @@ def test_a_members_content_filter_keeps_those_posts_out_of_the_digest(app, diges
     assert listed(digest.sent[0]) == [title for title in TITLES if title != hidden]
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_posts_on_a_blocked_domain_are_left_out_and_posts_without_a_domain_kept(app, digest):
     make_domain_block(digest.member, digest.blocked_domain)
 
@@ -99,6 +102,7 @@ def test_posts_on_a_blocked_domain_are_left_out_and_posts_without_a_domain_kept(
     assert listed(digest.sent[0]) == [title for title in TITLES if title != 'on a blocked domain']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_posts_in_a_blocked_community_are_left_out_even_for_a_member(app, digest):
     make_community_block(digest.member, digest.other)
 

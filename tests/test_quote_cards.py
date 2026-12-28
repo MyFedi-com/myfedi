@@ -110,6 +110,7 @@ def test_site_banned_instance_is_a_line(world):
     assert quote_state(world['quoting'], world['viewer'])['kind'] == 'line'
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('flag,setting,kind', [('nsfw', 0, 'card'), ('nsfw', 1, 'line'), ('nsfw', 2, 'line'),
                                                ('nsfl', 0, 'card'), ('nsfl', 1, 'line')])
 def test_sensitive_target_follows_the_viewer_setting(world, flag, setting, kind):
@@ -118,6 +119,7 @@ def test_sensitive_target_follows_the_viewer_setting(world, flag, setting, kind)
     assert quote_state(world['quoting'], world['viewer'])['kind'] == kind
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_sensitive_target_is_a_line_for_anonymous(world, app):
     from flask_login import AnonymousUserMixin
     world['target'].nsfw = True
@@ -230,6 +232,7 @@ def test_local_comment_url_form_resolves_by_id(world, app):
         assert quote_target(world['quoting']) is expected
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_quoted_comment_on_a_sensitive_post_follows_the_setting(world):
     reply = make_post_reply(world['target'], world['quoted_author'])
     reply.ap_id = f'https://{PEER}/comment/4'
@@ -298,6 +301,7 @@ def test_a_quoted_comment_is_a_line_when_its_post_is_not_viewable(world, change)
     assert quote_state(world['quoting'], world['viewer'])['kind'] == 'line'
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_sensitive_target_is_a_line_in_a_restricted_country(world):
     world['target'].nsfw = True
     world['viewer'].hide_nsfw = 0

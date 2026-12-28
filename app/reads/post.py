@@ -7,7 +7,7 @@ maps each text to its own status.
 from app.extensions import db
 from app.activitypub.objects import normalise_actor_string
 from app.constants import POST_STATUS_PUBLISHED
-from app.local_only import hidden_here
+from app.local_only import hidden_here, switched_off
 from app.models import Community, Post, User
 from app.permissions import user_access
 from app.reads.viewer import Restrictions
@@ -30,15 +30,17 @@ def unpublished_refused(post: Post, viewer_id: int | None) -> bool:
                 user_access('moderate all communities', viewer_id, on=community))
 
 
-def refuse_unreadable_post(post: Post, user_id: int | None, restrictions: Restrictions) -> None:
+def refuse_unreadable_post(post: Post, user_id: int | None, restrictions: Restrictions,
+                           moderating: bool = False) -> None:
     """Refuse the post `post` to the viewer `user_id` (None: nobody signed in) when they may not read it on its own.
 
-    A post they may not see (followers-only, unpublished, or local-only to an anonymous reader) is `post not found`, the
+    A post they may not see (followers-only, unpublished, local-only to an anonymous reader, or marked
+    NSFW or NSFL on a domain that does not show it) is `post not found`, the
     answer for an id nobody holds, so it does not confirm that the post exists. A post of a private community they do
     not belong to is refused by name. A deleted post is not refused (its view blanks it), nor one by a person or
-    instance the viewer blocked.
+    instance the viewer blocked. With `moderating`, a moderator's view, the domain's NSFW and NSFL switches are not asked.
     """
-    if not can_view(post, user_id) or unpublished_refused(post, user_id):
+    if (not moderating and switched_off(post, user_id)) or not can_view(post, user_id) or unpublished_refused(post, user_id):
         raise Exception('post not found')
     if post.community.private and post.community_id not in restrictions.private_community_ids:
         raise Exception('Private community - membership required')

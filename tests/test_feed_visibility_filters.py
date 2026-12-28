@@ -6,6 +6,8 @@ and an absence is always the filter's.
 
 Every viewer turns hide_nsfw and hide_nsfl off. Both default to on, and would quietly drop a post marked NSFW or NSFL.
 """
+import pytest
+
 from app import db
 from tests.factories import (ban_user_from_community, feed_ids, make_community, make_community_block,
                              make_domain, make_domain_block, make_flair_block, make_instance,
@@ -18,6 +20,7 @@ class TestFilteredOutCommunities:
     keyword matches nothing.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_filtered_communitys_post_is_absent(self, app, db_session, redis_double):
         make_instance('fltout.example')
         viewer = make_user(None, 'fltoutviewer', local=True)
@@ -33,6 +36,7 @@ class TestFilteredOutCommunities:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unfiltered_communitys_post_is_present(self, app, db_session, redis_double):
         make_instance('fltoutpresent.example')
         viewer = make_user(None, 'fltoutpviewer', local=True)
@@ -54,6 +58,7 @@ class TestBlockedOrBannedInstancesCommunitySide:
     act.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_communitys_instance_post_is_absent(self, app, db_session, redis_double):
         make_instance('csblkhome.example')  # id 1: the viewer's and the author's
         remote = make_instance('csblkremote.example')  # the community's
@@ -71,6 +76,7 @@ class TestBlockedOrBannedInstancesCommunitySide:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unblocked_communitys_instance_post_is_present(self, app, db_session, redis_double):
         make_instance('csokhome.example')
         remote = make_instance('csokremote.example')
@@ -93,6 +99,7 @@ class TestBlockedOrBannedInstancesPostSide:
     can act.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_authors_instance_post_is_absent(self, app, db_session, redis_double):
         make_instance('psblkhome.example')  # id 1: the viewer's and the community's
         remote = make_instance('psblkremote.example')  # the author's
@@ -108,6 +115,7 @@ class TestBlockedOrBannedInstancesPostSide:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unblocked_authors_instance_post_is_present(self, app, db_session, redis_double):
         make_instance('psokhome.example')
         remote = make_instance('psokremote.example')
@@ -126,6 +134,7 @@ class TestBlockedOrBannedInstancesPostSide:
 class TestBlockedDomains:
     """The domains a viewer blocked, against the domain the post links to."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_domains_post_is_absent(self, app, db_session, redis_double):
         make_instance('domblk.example')
         viewer = make_user(None, 'domblkviewer', local=True)
@@ -143,6 +152,7 @@ class TestBlockedDomains:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unblocked_domains_post_is_present(self, app, db_session, redis_double):
         make_instance('domokhome.example')
         viewer = make_user(None, 'domokviewer', local=True)
@@ -163,6 +173,7 @@ class TestBlockedDomains:
 class TestBlockedCommunities:
     """The communities a viewer blocked."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_communitys_post_is_absent(self, app, db_session, redis_double):
         make_instance('commblk.example')
         viewer = make_user(None, 'commblkviewer', local=True)
@@ -177,6 +188,7 @@ class TestBlockedCommunities:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unblocked_communitys_post_is_present(self, app, db_session, redis_double):
         make_instance('commokhome.example')
         viewer = make_user(None, 'commokviewer', local=True)
@@ -194,6 +206,7 @@ class TestBlockedCommunities:
 class TestBlockedUsers:
     """The accounts a viewer blocked."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_authors_post_is_absent(self, app, db_session, redis_double):
         make_instance('userblk.example')
         viewer = make_user(None, 'userblkviewer', local=True)
@@ -208,6 +221,7 @@ class TestBlockedUsers:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unblocked_authors_post_is_present(self, app, db_session, redis_double):
         make_instance('userokhome.example')
         viewer = make_user(None, 'userokviewer', local=True)
@@ -225,6 +239,7 @@ class TestBlockedUsers:
 class TestCommunitiesBannedFrom:
     """The communities a viewer is banned from."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_banned_from_communitys_post_is_absent(self, app, db_session, redis_double):
         make_instance('banblk.example')
         viewer = make_user(None, 'banblkviewer', local=True)
@@ -239,6 +254,7 @@ class TestCommunitiesBannedFrom:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unbanned_communitys_post_is_present(self, app, db_session, redis_double):
         make_instance('banokhome.example')
         viewer = make_user(None, 'banokviewer', local=True)
@@ -258,6 +274,7 @@ class TestBlockedFlair:
     (`community_ids=[-1]`).
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_flairs_post_is_absent(self, app, db_session, redis_double):
         make_instance('flairblk.example')
         viewer = make_user(None, 'flairblkviewer', local=True)
@@ -273,6 +290,7 @@ class TestBlockedFlair:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unblocked_flairs_post_is_present(self, app, db_session, redis_double):
         make_instance('flairokhome.example')
         viewer = make_user(None, 'flairokviewer', local=True)
@@ -287,6 +305,7 @@ class TestBlockedFlair:
 
         assert post.id in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blocked_flairs_post_is_present_when_querying_all_communities(
             self, app, db_session, redis_double):
         """Flair blocks belong to a community, so the "All" feed does not read them. This pins that."""

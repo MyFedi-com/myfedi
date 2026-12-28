@@ -116,6 +116,7 @@ def test_the_reading_history_is_yours_alone(app, env):
     assert render.call_args.kwargs['posts'].items == []
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('preference, column', [
     ('ignore_bots', 'from_bot'),
     ('hide_nsfl', 'nsfl'),

@@ -361,6 +361,7 @@ class TestContentSettings:
         assert names(get_post_list(token(env.reader), {})) == \
             ['second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_nsfl_is_left_out_when_you_hide_it(self, env):
         env.posts[0].nsfl = True
         env.reader.hide_nsfl = 1
@@ -368,6 +369,7 @@ class TestContentSettings:
         assert names(get_post_list(token(env.reader), {})) == \
             ['second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_nsfw_is_left_out_when_you_hide_it(self, env):
         env.posts[0].nsfw = True
         env.reader.hide_nsfw = 1
@@ -375,6 +377,7 @@ class TestContentSettings:
         assert names(get_post_list(token(env.reader), {})) == \
             ['second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_asking_for_nsfw_overrides_the_setting(self, env):
         env.posts[0].nsfw = True
         env.reader.hide_nsfw = 1
@@ -383,12 +386,14 @@ class TestContentSettings:
                                    {'nsfw': 'Include'})) == \
             ['first', 'second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_asking_for_only_nsfw(self, env):
         env.posts[0].nsfw = True
         db.session.commit()
         assert names(get_post_list(token(env.reader), {'nsfw': 'Only'})) == \
             ['first']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_asking_to_exclude_nsfw(self, env):
         env.posts[0].nsfw = True
         db.session.commit()
@@ -396,16 +401,19 @@ class TestContentSettings:
                                    {'nsfw': 'Exclude'})) == \
             ['second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_reader_gets_no_nsfw_by_default(self, env):
         env.posts[0].nsfw = True
         db.session.commit()
         assert names(get_post_list(None, {})) == ['second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_reader_can_ask_for_only_nsfw(self, env):
         env.posts[0].nsfw = True
         db.session.commit()
         assert names(get_post_list(None, {'nsfw': 'Only'})) == ['first']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_reader_can_ask_to_include_nsfw(self, env):
         env.posts[0].nsfw = True
         db.session.commit()
@@ -438,6 +446,7 @@ class TestContentSettings:
         assert 'first' in names(get_post_list(token(env.reader),
                                               {'q': 'first'}))
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_nsfl_is_listed_when_you_have_not_hidden_it(self, env):
         env.posts[0].nsfl = True
         env.reader.hide_nsfl = 0
@@ -450,6 +459,7 @@ class TestContentSettings:
         db.session.commit()
         assert 'first' in names(get_post_list(token(env.reader), {}))
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_value_nobody_recognises_filters_nothing(self, env):
         env.posts[0].nsfw = True
         env.reader.hide_nsfw = 0
@@ -458,6 +468,7 @@ class TestContentSettings:
                                    {'nsfw': 'Nonsense'})) == \
             ['first', 'second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_reader_and_an_nsfw_value_nobody_recognises(self, env):
         env.posts[0].nsfw = True
         db.session.commit()

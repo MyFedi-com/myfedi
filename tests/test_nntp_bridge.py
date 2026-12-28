@@ -163,6 +163,7 @@ def test_the_group_list_counts_undeleted_posts_and_replies_of_public_unbanned_co
     assert bridge.server.groups is groups   # cached for an anonymous reader
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_readers_group_list_leaves_out_what_they_chose_not_to_see(bridge):
     nsfw, nsfl, low, banned_from, filtered = (make_community(name) for name in
                                               ('nsfwstuff', 'nsflstuff', 'lowstuff', 'banfrom', 'keywordy'))

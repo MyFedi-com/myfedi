@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from app.extensions import db
 from app.activitypub.util import find_actor_or_create
-from app.local_only import without_local_only_actors
+from app.local_only import switched_off, without_local_only_actors, without_switched_off
 from app.models import Community, Feed, User
 from app.storefront import is_hosted_uri
 
@@ -23,15 +23,15 @@ def shared_actor(url: str | None) -> tuple[str, object] | None:
         return None
     actor = find_actor_or_create(url, create_if_not_found=False)
     if isinstance(actor, Community):
-        shown = without_local_only_actors(db.session.query(Community).filter_by(id=actor.id, banned=False),
-                                          Community).first()
+        shown = without_switched_off(without_local_only_actors(
+            db.session.query(Community).filter_by(id=actor.id, banned=False), Community), Community).first()
         return ('community', shown) if shown else None
     if isinstance(actor, User):
         shown = without_local_only_actors(db.session.query(User).filter_by(id=actor.id, banned=False, deleted=False),
                                           User).first()
         return ('person', shown) if shown else None
     if isinstance(actor, Feed):
-        return ('feed', actor) if actor.public else None
+        return ('feed', actor) if actor.public and not switched_off(actor) else None
     if actor is None and not is_hosted_uri(url) and COMMUNITY_PATH.fullmatch(urlsplit(url).path):
         return 'remote_community', url
     return None

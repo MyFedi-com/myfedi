@@ -293,6 +293,7 @@ class TestLiveFragment:
 
         assert len(teaser_ids(microblog_live_client.get(f'{FRAGMENT}?after=0').get_data(as_text=True))) == 40
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_the_viewers_blocks_and_settings_apply(self, microblog_live_client, live):
         kept = live.toot()
         pest = make_user(live.remote, 'pest')

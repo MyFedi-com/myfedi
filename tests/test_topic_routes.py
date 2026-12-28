@@ -362,6 +362,7 @@ def test_the_comments_tab_lists_the_topics_comments(app, db_session):
     assert render.call_args.kwargs['posts'] is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_an_anonymous_reader_never_sees_bot_or_deleted_comments(app, db_session):
     """One comment for each thing the filter leaves out, and one it keeps."""
     instance, alice, bob = _seed()
@@ -380,6 +381,7 @@ def test_an_anonymous_reader_never_sees_bot_or_deleted_comments(app, db_session)
     assert [c.body for c in render.call_args.kwargs['comments'].items] == ['good one']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_reader_who_wants_bots_and_nsfw_sees_them(app, db_session):
     instance, alice, bob = _seed()
     alice.ignore_bots = 0
@@ -401,6 +403,7 @@ def test_a_reader_who_wants_bots_and_nsfw_sees_them(app, db_session):
     assert sorted(bodies) == ['bot one', 'nsfw one']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_reader_who_hides_bots_and_nsfw_does_not_see_them(app, db_session):
     instance, alice, bob = _seed()
     alice.ignore_bots = 1
@@ -905,6 +908,7 @@ def test_an_unrecognised_comment_sort_leaves_the_order_to_the_database(app, db_s
     assert [c.body for c in render.call_args.kwargs['comments'].items] == ['whatever']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_content_warning_site_hides_only_bots_and_deletions_from_anonymous_readers(app, db_session):
     """A site that shows a content warning has already asked the reader about nsfw content."""
     instance, alice, bob = _seed()

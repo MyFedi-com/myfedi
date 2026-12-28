@@ -67,7 +67,8 @@ from app.model_helpers import boost_cache_entries, guess_mime_type, has_unsafe_u
     humanize_number, mastodon_extra_field_link, recently_downvoted_post_replies, recently_downvoted_posts, \
     recently_upvoted_post_replies, recently_upvoted_posts, wilson_confidence_lower_bound
 from app.feed_domains import feeds_on_domain_clause
-from app.local_only import hidden_here, hidden_here_clause, hidden_here_sql, shown_here, without_local_only_actors
+from app.local_only import hidden_here, hidden_here_clause, shown_here, switched_off, switched_off_clause, \
+    unlisted_sql, without_local_only_actors, without_switched_off
 from app import plain_names  # its names are read at call time, as it imports this module too
 from app.visibility import OPEN_VISIBILITIES, listable_sql
 from app.constants import *
@@ -3734,7 +3735,8 @@ def feed_tree_public(search_param=None, domain: DomainInfo | None = None, signed
     """The public feeds as a tree; with `domain`, its feeds and the remote ones. Without the feeds this storefront hides
     from its reader (`signed_in` as in `hidden_here`). With `signed_in=False` that is `federating_feed_clause`, the list
     other servers may read."""
-    feeds = Feed.query.filter(Feed.public == True).filter(not_(hidden_here_clause(Feed, signed_in)))
+    feeds = Feed.query.filter(Feed.public == True).filter(not_(hidden_here_clause(Feed, signed_in)),
+                                                          not_(switched_off_clause(Feed)))
     if domain is not None:
         feeds = feeds.filter(feeds_on_domain_clause(domain))
     if search_param:
@@ -5112,7 +5114,7 @@ def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, ha
 
     # Local-only posts are for logged-in readers only, and only on their own domain; an RSS view passes its token's
     # answer instead. Never empty: a post hidden from the whole site is hidden everywhere
-    post_id_where.append(f"NOT {hidden_here_sql('p', Post, show_local_only)} ")
+    post_id_where.append(f"NOT {unlisted_sql('p', Post, show_local_only)} ")
 
     # filter out nsfw and nsfl if desired
     if current_user.is_anonymous:
@@ -5287,7 +5289,7 @@ def get_instance_stickies(community_ids: List[int], sort: str):
     # Check each post in turn and only return list of posts that should be displayed
     if current_user.is_anonymous:
         for post in posts:
-            if hidden_here(post):  # for logged-in readers only
+            if hidden_here(post) or switched_off(post):  # for logged-in readers only
                 continue
             # Only show NSFW/NSFL to anon users if content warning enabled
             if not current_app.config['CONTENT_WARNING']:
@@ -5313,7 +5315,7 @@ def get_instance_stickies(community_ids: List[int], sort: str):
         for post in posts:
             # All the different reasons a post might be filtered out
             # Hidden here: another domain's local-only post
-            if hidden_here(post):
+            if hidden_here(post) or switched_off(post):
                 continue
             # Community not in main feed view filter
             if post.community_id not in community_ids and not all_communities:

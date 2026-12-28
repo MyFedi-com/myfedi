@@ -27,7 +27,8 @@ from app.storefront import current_storefront, primary_domain, domain_authority,
     link_host
 from app.user.utils import search_for_user
 from app.feed_domains import feed_shown_here
-from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
+from app.local_only import hidden_here, switched_off, without_hidden_here, without_local_only_actors, \
+    without_switched_off
 from app.community_access import can_read, in_readable_community_clause, may_read_community
 from app.visibility import can_view, is_open, modlog_domain_clause, modlog_local_only_clause, modlog_open_clause, \
     visible_to_clause
@@ -121,14 +122,14 @@ def _reply_open_to(reply: PostReply, user_id: int) -> bool:
     """Whether the reader may open `reply`: it is not deleted, they may see it, and the post page would show them its
     post. The post's own visibility is not asked: a reply stays visible under a followers-only post, whose title the
     views withhold."""
-    return not reply.deleted and not hidden_here(reply, user_id is not None) and can_view(reply, user_id) and \
+    return not reply.deleted and not hidden_here(reply, user_id is not None) and not switched_off(reply, user_id) and can_view(reply, user_id) and \
         post_refusal(reply.post, db.session.get(User, user_id), check_visibility=False) is None
 
 
 def _community_open_to(community: Community, user_id: int | None) -> bool:
     """The gates the community page applies: not banned, not hidden here (`hidden_here`: local-only for a logged-out
     reader, and off its own domain for everyone), and a private community only for its members."""
-    if community.banned or hidden_here(community, user_id is not None):
+    if community.banned or hidden_here(community, user_id is not None) or switched_off(community):
         return False
     return not community.private or community.id in community_membership_private(user_id)
 
@@ -595,13 +596,13 @@ def get_suggestion(data, auth=None):
                 if person_text not in result:
                     result.append(person_text)
     elif query.startswith('!'):
-        communities = without_local_only_actors(Community.query.filter(Community.name.istartswith(prefix, autoescape=True)),
-                                                Community, visible)
+        communities = without_switched_off(without_local_only_actors(
+            Community.query.filter(Community.name.istartswith(prefix, autoescape=True)), Community, visible), Community)
         for community in communities.order_by(desc(Community.active_monthly)).limit(7).all():
             result.append(community.lemmy_link()[1:])
     elif query.startswith('~'):
-        feeds = without_hidden_here(Feed.query.filter(Feed.public.is_(True), Feed.name.istartswith(prefix, autoescape=True)),
-                                    Feed, visible)
+        feeds = without_switched_off(without_hidden_here(
+            Feed.query.filter(Feed.public.is_(True), Feed.name.istartswith(prefix, autoescape=True)), Feed, visible), Feed)
         for feed in feeds.order_by(desc(Feed.subscriptions_count)).limit(7).all():
             result.append(feed.lemmy_link()[1:])
     return {'result': result}

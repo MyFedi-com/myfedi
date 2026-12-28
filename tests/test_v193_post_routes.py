@@ -87,6 +87,7 @@ def test_setting_dimensions_needs_a_login(app, s):
     assert db.session.get(File, file.id).width is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_an_anonymous_reader_of_an_nsfl_discussion_is_sent_to_log_in(app, s, monkeypatch):
     monkeypatch.setitem(app.config, 'ANOOBIS', False)
     s.post.nsfl = True
@@ -98,6 +99,7 @@ def test_an_anonymous_reader_of_an_nsfl_discussion_is_sent_to_log_in(app, s, mon
     assert response.headers['Location'].endswith(f'/auth/login?next=/post/{s.post.id}')
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_reader_in_a_restricted_country_may_not_open_an_nsfw_discussion(app, s):
     set_setting('nsfw_country_restriction', 'XX\nYY')
     s.post.nsfw = True

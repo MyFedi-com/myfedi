@@ -173,12 +173,14 @@ class TestTheRandomNsfwCommunity:
         env.community = community
         return env
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_viewer_is_sent_to_an_nsfw_community(self, seeded):
         response = seeded.client.get('/r/randomnsfw')
 
         assert response.status_code == 302
         assert 'adultsonly' in response.headers['Location']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_viewer_who_has_blocked_the_instance_is_told_there_are_none(self, seeded):
         """The only NSFW community is on the blocked instance, so there is nothing to redirect to."""
         reader = make_user(seeded.baseline.instance_local, 'blocker', local=True)
@@ -191,6 +193,7 @@ class TestTheRandomNsfwCommunity:
         assert response.status_code == 200
         assert 'No communities found' in response.get_data(as_text=True)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_viewer_who_has_blocked_something_else_still_gets_one(self, seeded):
         """A list of blocks must leave out only what is on it."""
         other = make_instance('irrelevant.example')
@@ -204,6 +207,7 @@ class TestTheRandomNsfwCommunity:
         assert response.status_code == 302
         assert 'adultsonly' in response.headers['Location']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_private_community_is_never_the_random_one(self, seeded):
         """A link to an invite-only community would tell anybody that it exists."""
         seeded.community.private = True

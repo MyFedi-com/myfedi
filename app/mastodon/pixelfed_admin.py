@@ -208,7 +208,7 @@ def mod_report(report: Report) -> dict | None:
     model, row_id = (PostReply, report.suspect_post_reply_id) if report.type == REPORT_TYPE_REPLY else \
         (Post, report.suspect_post_id)
     row = db.session.get(model, row_id) if row_id else None
-    if row is None or not readable(row, viewer.id):
+    if row is None or not readable(row, viewer.id, moderating=True):
         return None
     entry.update({'object_type': STATUS_CLASS, 'status': _status(row, viewer)})
     entry['object_id'] = entry['status']['id']
@@ -217,7 +217,7 @@ def mod_report(report: Report) -> dict | None:
     parent = None
     if isinstance(row, PostReply):
         parent = db.session.get(PostReply, row.parent_id) if row.parent_id else db.session.get(Post, row.post_id)
-    if parent is not None and readable(parent, viewer.id):
+    if parent is not None and readable(parent, viewer.id, moderating=True):
         entry['parent'] = _status(parent, viewer)
     return entry
 
@@ -725,7 +725,7 @@ def _content_posts(writing: bool = False):
 
 def _statuses(rows: list) -> list[dict]:
     """The statuses of `rows` the person may read, as one Mastodon page shows them."""
-    rows = [row for row in rows if readable(row, g.oauth_user.id)]
+    rows = [row for row in rows if readable(row, g.oauth_user.id, moderating=True)]
     return Page(g.oauth_user, rows).statuses(rows) if rows else []
 
 
@@ -778,7 +778,7 @@ def _listed_post(raw, writing: bool = False) -> Post | None:
     found = find_status(str(raw)) if posts is not None and raw not in (None, '') else None
     if not isinstance(found, Post) or posts.filter(Post.id == found.id).first() is None:
         return None
-    return found if readable(found, g.oauth_user.id) else None
+    return found if readable(found, g.oauth_user.id, moderating=True) else None
 
 
 @bp.route('/api/admin/posts/get')

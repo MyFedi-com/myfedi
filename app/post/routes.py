@@ -49,14 +49,14 @@ from app.models import Post, PostReply, PostReplyValidationError, \
     Topic, User, Instance, UserFollower, Poll, PollChoice, PollChoiceVote, PostBookmark, \
     PostReplyBookmark, CommunityBlock, File, CommunityFlair, UserFlair, BlockedImage, CommunityBan, Language, Event, \
     Reminder, Emoji, post_file
-from app.local_only import without_local_only, without_local_only_actors, hidden_here, shown_here
+from app.local_only import hidden_here, shown_here, switched_off, without_local_only, without_local_only_actors
 from app.post import bp
 from app.visibility import can_view, is_open, visible_to_clause
 from app.post.forms import NewReplyForm, ReportPostForm, MeaCulpaForm, CrossPostForm, ConfirmationForm, \
     ConfirmationMultiDeleteForm, EditReplyForm, FlairPostForm, DeleteConfirmationForm, NewReminderForm, \
     ShareMastodonForm, ChooseEmojiForm, MovePostForm, SiteHideForm
 from app.post.util import post_replies, get_comment_branch, url_needs_archive, \
-    generate_archive_link, body_has_no_archive_link, retrieve_archived_post, user_flair_on_post, user_pronouns_on_post, form_tags_string, NEEDS_LOGIN, deleted_post_state, post_refusal
+    generate_archive_link, body_has_no_archive_link, retrieve_archived_post, user_flair_on_post, user_pronouns_on_post, form_tags_string, NEEDS_LOGIN, SWITCHED_OFF, switch_refusal, deleted_post_state, post_refusal
 from app.post.util import post_type_to_form_url_type
 # The module, not the names: app.shared.post reaches this file through a blueprint package before they are
 # defined.
@@ -79,6 +79,7 @@ from app.storefront import current_storefront, storefront_url
 from app.ui_actions import fragment_or_back, to_comment, to_post, to_reply
 from app.emoji_favourites import favourite_emoji
 from app.page_meta import page_description, post_context
+from app.not_shown import not_shown_here
 from app.utils import user_banned_from_community
 from app.utils import can_moderate_at_all, etag_stamp, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
 from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_template, markdown_to_html, validation_required, \
@@ -124,12 +125,16 @@ def refuse_private_community(post):
 
 
 def refuse_unseen(obj):
-    """404 for followers-only content, to anyone but the author's accepted local followers, for
-    content hidden here (`hidden_here`), and for an unpublished post and what is under it. Not 403, which would confirm
-    that the object exists. Part of `refuse_invisible`, which a route asks instead: this leaves out the private community."""
+    """404 for followers-only content, to anyone but the author's accepted local followers, for content hidden here
+    (`hidden_here`), and for an unpublished post and what is under it. Not 403, which would confirm that the object
+    exists. What this domain's NSFW or NSFL switch keeps off it is a 404 too, one that says so where that gives nothing
+    away (`switch_refusal`). Part of `refuse_invisible`, which a route asks instead: this leaves out the private
+    community."""
     if hidden_here(obj) or not can_view(obj, current_user.get_id()):
         abort(404)
     refuse_unpublished_post(obj.post if isinstance(obj, PostReply) else obj)
+    if switched_off(obj, current_user.get_id()):
+        abort(make_response(not_shown_here()) if switch_refusal(obj) == SWITCHED_OFF else 404)
 
 
 def refuse_invisible(obj):
@@ -139,10 +144,11 @@ def refuse_invisible(obj):
     refuse_private_community(obj)
 
 
-def refuse_local_only_comment(comment):
-    """404 for a local-only comment, to a reader who is not logged in and, off its own domain, to everyone
-    (`hidden_here`)."""
-    if hidden_here(comment):
+def refuse_unshown_comment(comment):
+    """The refusals of a page that shows `comment`, beside its post's own: 404 for a local-only one, to a reader who is
+    not logged in and, off its own domain, to everyone (`hidden_here`), and for one marked with what this domain's NSFW
+    or NSFL switch keeps off it."""
+    if hidden_here(comment) or switched_off(comment, current_user.get_id()):
         abort(404)
 
 
@@ -157,7 +163,7 @@ def refuse_comment_page(post, comment) -> bool:
     if removed and not may_see_removed(post, current_user.get_id()):
         abort(404)
     refuse_invisible(post)
-    refuse_local_only_comment(comment)
+    refuse_unshown_comment(comment)
     return removed
 
 
@@ -253,6 +259,8 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
         if refusal == NEEDS_LOGIN:
             flash(_('This post is only visible to logged in users.'))
             return redirect(url_for("auth.login", next=f"/post/{post_id}"))
+        if refusal == SWITCHED_OFF:
+            return not_shown_here()
         if refusal is not None:
             abort(refusal)
 
@@ -1042,7 +1050,7 @@ def continue_discussion_ajax(post_id, comment_id, nonce):
     refuse_comment_page(post, comment)
     refusal = post_refusal(post)
     if refusal is not None:
-        abort(404 if refusal == NEEDS_LOGIN else refusal)
+        abort(404 if refusal in (NEEDS_LOGIN, SWITCHED_OFF) else refusal)
 
     mods = post.community.moderators()
     if post.community.private_mods:
@@ -2364,7 +2372,8 @@ def post_reply_source(post_id: int, comment_id: int, state: str):
     if post_reply is not None and (post_reply.body is None or
                                    not can_view_private(post_reply.community) or
                                    not can_view(post_reply, current_user.get_id()) or
-                                   post_refusal(post_reply.post, check_visibility=False) is not None):
+                                   switched_off(post_reply, current_user.get_id()) or
+                                   post_refusal(post_reply.post, check_visibility=False) not in (None, SWITCHED_OFF)):
         post_reply = None
 
     if not post_reply or state not in ['show', 'hide'] or (post_reply.deleted and not user_access('administer all communities', current_user.get_id(), on=post_reply)):

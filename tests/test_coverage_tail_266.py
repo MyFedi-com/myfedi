@@ -327,12 +327,14 @@ class TestRefreshingAFeedsProfile:
 
         assert refreshed.ap_moderators_url is None
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_the_nsfl_flag_is_taken_from_the_document(self, remote_feed):
         """A content label from the feed's own server, which readers filter on."""
         refreshed = self._refresh(remote_feed, self._document(nsfl=True))
 
         assert refreshed.nsfl is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_false_nsfl_does_not_set_the_flag(self, remote_feed):
         """Unlike `sensitive`, a refresh only ever turns `nsfl` on."""
         remote_feed.feed.nsfl = True

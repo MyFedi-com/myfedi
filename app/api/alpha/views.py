@@ -35,8 +35,8 @@ import app.shared.post as shared_post
 from app.federation_urls import admins_shown_on, domain_site_name
 from app.storefront import DomainInfo, current_storefront, primary_domain, domain_base_url, hosted_instance_ids, registration_mode_on, storefront_link, storefront_memo_name, storefront_url
 from app.local_names import hidden_note_text
-from app.local_only import hidden_here, hidden_here_clause, hidden_here_sql, hides_nothing, reporter_hidden_here, \
-    shown_here, without_local_only_actors
+from app.local_only import hidden_here, hidden_here_clause, hides_nothing, reporter_hidden_here, shown_here, \
+    switched_off, unlisted_sql, without_local_only_actors, without_switched_off
 from app.feed_domains import shown_community_count, shown_feed_communities
 from app.community_access import can_read
 from app.reads.post import refuse_private_thread
@@ -143,7 +143,7 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
             v1['url'] = post.url if post.url else federation_base(post) + post.slug
         if post.cross_posts:
             v1['cross_posts'] = []
-            local_only_filter = f' AND NOT {hidden_here_sql("p", Post, user_id is not None)}'
+            local_only_filter = f' AND NOT {unlisted_sql("p", Post, user_id is not None)}'
             cross_post_data = db.session.execute(text('SELECT p.id, reply_count, c.title FROM "post" as p INNER JOIN "community" as c ON p.community_id = c.id WHERE p.id IN :cross_posts AND p.status >= :published AND '  # noqa: S608 - fixed SQL; the values are bound
                                                       + visible_to_sql('p') + local_only_filter
                                                       + ' AND (c.private IS NOT TRUE OR c.id = ANY(:member_of))'),
@@ -688,7 +688,7 @@ def community_view(community: Community | int | str, variant, stub=False, user_i
         if community is None:
             community = Community.query.filter(func.lower(Community.name) == name.lower(),
                                                func.lower(Community.ap_domain) == ap_domain.lower()).one()
-    if variant in (3, 4) and hidden_here(community, user_id is not None):
+    if variant in (3, 4) and (hidden_here(community, user_id is not None) or switched_off(community)):
         raise NoResultFound   # a logged-out caller is never shown a local-only community, nor anyone off its own domain
 
     # Variant 1 - models/community/community.dart
@@ -1530,7 +1530,8 @@ def topic_view(topic: Topic | int, variant: int, communities_moderating, banned_
         if include_communities:
             listed = Community.query.filter(Community.banned == False, Community.topic_id == topic.id,
                                             Community.private == False)
-            for community in without_local_only_actors(listed, Community, visible=user_id is not None):
+            for community in without_switched_off(
+                    without_local_only_actors(listed, Community, visible=user_id is not None), Community):
                 if community.id not in blocked_community_ids and \
                         community.instance_id not in blocked_instance_ids and \
                         community.id not in banned_from:

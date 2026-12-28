@@ -1148,6 +1148,13 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   and every webhook's payload to the log. It stays in the tree as the file
   plugin authors copy from: copy it to a folder without the underscore to try it.
 
+**NSFW and NSFL per domain.** A domain whose `enable_nsfw` or `enable_nsfl` is off now shows no content so marked, whatever
+its reader prefers: not in lists, search, feeds, profiles, RSS, the sitemap, the APIs or the news server. Before, the
+switch was asked only when a community or feed was made and on the communities page, so posts still showed. **Check each
+domain's two switches on Admin > Misc before upgrading:** both are off on a new site. A link to such a post or community
+answers a 404 that says why. Authors still open their own posts and find them on their profile; moderation, federation and
+what is stored are unchanged (`app.local_only.switched_off`).
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

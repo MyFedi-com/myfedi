@@ -194,6 +194,7 @@ class TestPostPage:
 
         assert 'video' not in json_ld(html_of(app, post))
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('columns', [{'nsfw': True}, {'nsfl': True}, {'content_warning': 'look away'}])
     def test_a_warned_or_sensitive_post_has_no_video_object(self, app, world, ui, columns):
         configure(default_ui=ui)

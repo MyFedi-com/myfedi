@@ -77,24 +77,28 @@ def blurred(tag):
     return 'blur' in re.search(r'class="([^"]*)"', tag).group(1) if 'class="' in tag else False
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_nsfw_image_and_gallery_are_blurred_for_a_default_viewer(app, community, author):
     images = page_images(app, album_post(community, author, sensitive=True), viewer())
     assert len(images) == 2
     assert all(blurred(tag) for tag in images)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_nsfw_images_are_not_blurred_for_a_viewer_who_shows_nsfw(app, community, author):
     images = page_images(app, album_post(community, author, sensitive=True), viewer(hide_nsfw=0))
     assert len(images) == 2
     assert not any(blurred(tag) for tag in images)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_nsfl_images_are_blurred_for_a_default_viewer(app, community, author):
     images = page_images(app, album_post(community, author, nsfl=True), viewer())
     assert len(images) == 2
     assert all(blurred(tag) for tag in images)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_nsfl_images_are_not_blurred_for_a_viewer_who_shows_nsfl(app, community, author):
     images = page_images(app, album_post(community, author, nsfl=True), viewer(hide_nsfl=0))
     assert len(images) == 2

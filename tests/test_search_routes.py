@@ -304,6 +304,7 @@ def test_the_search_form_offers_nsfw_options_only_to_a_logged_in_reader(app, db_
     g.pop('_login_user', None)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('nsfw, expected', [
     ('', ['plain article']),
     ('exclude', ['plain article']),
@@ -327,6 +328,7 @@ def test_a_logged_in_reader_gets_the_nsfw_results_they_ask_for(app, db_session, 
     assert sorted(_titles(render)) == sorted(expected)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_reader_who_does_not_hide_nsfw_sees_it_by_default(app, db_session):
     instance, alice, bob = _seed()
     alice.hide_nsfw = 0

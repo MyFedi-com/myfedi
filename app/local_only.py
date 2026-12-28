@@ -9,6 +9,14 @@ Here it is shown only on its own domain's storefront, to a signed-in reader, wit
 three forms that must agree: `hidden_here` for a row, `hidden_here_clause` for a query and `hidden_here_sql` for raw
 SQL. Every read that lists or opens a row a member made should pass one of them. A post a moderator hid from the whole
 site is hidden by the same functions.
+
+What a domain's NSFW and NSFL switches (`enable_nsfw`, `enable_nsfl`) keep off it is a second rule: `switched_off` for a
+row, `switched_off_clause` for a query and `switched_off_sql` for raw SQL, which must agree too. On a domain with a
+switch off, no list, page or API shows content so marked, whatever its reader prefers; with it on, the reader's own
+`hide_nsfw` and `hide_nsfl` decide. A person still opens their own content, and finds it on their own profile. It is not
+part of `hidden_here`, which also guards federation, moderation and the route gate: another server still fetches a
+member's NSFW post, and a moderator still acts on a report of one. `without_local_only` asks both rules, so a list built
+with it needs nothing more. Outside a request no domain is showing anything, so nothing is switched off.
 """
 import logging
 import re
@@ -25,6 +33,7 @@ from app.extensions import db
 from app.constants import COMMUNITY_KIND_MICROBLOGS
 # The modules, not the names: app.models imports this module, and app.storefront imports app.models, so whichever is
 # imported first finds the other mid-import (import cycle: models)
+import app.domain_config as domain_config
 import app.models as models
 import app.storefront as storefront
 
@@ -115,11 +124,20 @@ def local_only_visible_rss() -> bool:
     return models.rss_token_user() is not None
 
 
-def without_local_only(query, model, visible: bool | None = None):
-    """`query` over `model` (Post or PostReply) without the rows this storefront hides from its reader (`hidden_here`).
-    `visible` is whether the reader is signed in when the caller has that answer (an RSS view's token, an API call's
-    token user), else local_only_visible()."""
-    return without_hidden_here(query, model, visible)
+def without_local_only(query, model, visible: bool | None = None, author_id: int | None = None):
+    """`query` over `model` (Post or PostReply) without the rows this storefront hides from its reader (`hidden_here`)
+    and those its NSFW and NSFL switches keep off it (`switched_off`): for every list a reader is shown. A
+    moderator's list asks `without_hidden_here`, which knows nothing of the switches. `visible` is whether the reader is
+    signed in when the caller has that answer (an RSS view's token, an API call's token user), else
+    local_only_visible(). `author_id` is the reader when the list is of their own content, which no switch hides."""
+    return without_switched_off(without_hidden_here(query, model, visible), model, author_id)
+
+
+def unlisted_sql(alias: str, model, signed_in: bool | None = None, author_id: int | None = None) -> str:
+    """`without_local_only` for raw SQL: a condition, never NULL, true for the `model` rows (Post or PostReply) aliased
+    `alias` that a list leaves out."""
+    return f'({hidden_here_sql(alias, model, signed_in)} OR ' \
+           f'{switched_off_sql(alias, model, author_id)})'
 
 
 def without_local_only_actors(query, model, visible: bool | None = None):
@@ -310,14 +328,14 @@ def site_hidden_sql(alias: str, model) -> str:
 
 
 def shown_here(rows, signed_in: bool | None = None) -> list:
-    """`rows` without the ones `hidden_here` hides: for a list read from a cache shared by every storefront, which is
+    """`rows` without the ones `hidden_here` hides or the domain's NSFW and NSFL switches keep off it: for a list read from a cache shared by every storefront, which is
     narrowed when it is shown. The owners of its local feeds are read in one query when something is hidden here, and
     held until the rows are judged, as the session's identity map holds its rows weakly.
     """
     rows = list(rows)
     owner_ids = {row.user_id for row in rows if isinstance(row, models.Feed) and row.ap_id is None and row.user_id is not None}
     owners = models.User.query.filter(models.User.id.in_(owner_ids)).all() if owner_ids and hides_anything_here() else []
-    hidden = [hidden_here(row, signed_in) for row in rows]
+    hidden = [hidden_here(row, signed_in) or switched_off(row) for row in rows]
     del owners
     return [row for row, is_hidden in zip(rows, hidden) if not is_hidden]
 
@@ -626,6 +644,97 @@ def _local_only_content_sql(alias: str, model, signed_in: bool) -> str:
                       f'WHERE hidden_gone.id = hidden_step.id)))')   # fail closed: _unreadable_path_clause
     return f'({alias}.local_only AND ({" OR ".join(owners)}))'
 
+
+NSFW, NSFL = 'nsfw', 'nsfl'
+
+
+def marks_off() -> tuple[str, ...]:
+    """The marks this request's domain does not show: of 'nsfw' and 'nsfl', those whose switch is off."""
+    if not has_request_context():
+        return ()
+    own = domain_config.effective(storefront.current_storefront())
+    return tuple(mark for mark in (NSFW, NSFL) if not own[f'enable_{mark}'])
+
+
+def _marked(row, marks) -> bool:
+    """Whether `row` itself carries one of `marks`. A comment has no NSFL mark of its own."""
+    return any(getattr(row, mark, False) for mark in marks)
+
+
+def switched_off(row, reader_id: int | None = None) -> bool:
+    """Whether this domain does not show `row` (a Post, PostReply, Community or Feed): it is marked, or it is in a marked
+    community, or it answers a marked post. Never for the author of a post or comment, `reader_id`."""
+    if row is None:
+        return False
+    content = isinstance(row, (models.Post, models.PostReply))
+    if content and reader_id is not None and row.user_id == int(reader_id):
+        return False
+    marks = marks_off()
+    if not marks:
+        return False
+    if _marked(row, marks):
+        return True
+    if not content:
+        return False
+    session = object_session(row) or db.session
+    community = session.get(models.Community, row.community_id) if row.community_id else None
+    if community is not None and _marked(community, marks):
+        return True
+    if isinstance(row, models.Post) or not row.post_id:
+        return False
+    return _marked(session.get(models.Post, row.post_id), marks)
+
+
+def _marked_clause(model, marks):
+    """`_marked` as a condition on `model`, never NULL."""
+    return or_(false(), *(getattr(model, mark).is_(True) for mark in marks if hasattr(model, mark)))
+
+
+def switched_off_clause(model, reader_id: int | None = None):
+    """`switched_off` as a condition on `model`, never NULL; `false()` when this domain shows everything. Only a list of
+    one person's own content passes `reader_id`."""
+    marks = marks_off()
+    if not marks:
+        return false()
+    if model not in (models.Post, models.PostReply):
+        return _marked_clause(model, marks)
+    community = aliased(models.Community)
+    marked = [_marked_clause(model, marks),
+              and_(model.community_id.isnot(None),
+                   model.community_id.in_(select(community.id).where(_marked_clause(community, marks))))]
+    if model is models.PostReply:
+        post = aliased(models.Post)
+        marked.append(exists().where(post.id == model.post_id, _marked_clause(post, marks)))
+    off = or_(*marked)
+    return off if reader_id is None else and_(model.user_id != int(reader_id), off)
+
+
+def without_switched_off(query, model, reader_id: int | None = None):
+    """`query` over `model` (Post, PostReply, Community or Feed) without what this domain does not show; the query itself
+    when it shows everything."""
+    return query.filter(~switched_off_clause(model, reader_id)) if marks_off() else query
+
+
+def _marked_sql(alias: str, marks) -> str:
+    """`_marked_clause` for raw SQL, on the row aliased `alias`."""
+    return ' OR '.join(f'{alias}.{mark} IS TRUE' for mark in marks) or 'false'
+
+
+def switched_off_sql(alias: str, model, reader_id: int | None = None) -> str:
+    """`switched_off_clause` for raw SQL, on the `model` row (Post or PostReply) aliased `alias`; 'false' when this
+    domain shows everything."""
+    marks = marks_off()
+    if not marks:
+        return 'false'
+    own = [mark for mark in marks if hasattr(model, mark)]
+    marked = [_marked_sql(alias, own),
+              f'({alias}.community_id IS NOT NULL AND {alias}.community_id IN (SELECT marked_community.id FROM '  # noqa: S608 (fixed names only)
+              f'community marked_community WHERE {_marked_sql("marked_community", marks)}))']
+    if model is models.PostReply:
+        marked.append(f'EXISTS (SELECT 1 FROM post marked_post WHERE marked_post.id = {alias}.post_id AND '  # noqa: S608 (fixed names only)
+                      f'({_marked_sql("marked_post", marks)}))')
+    off = f'({" OR ".join(marked)})'
+    return off if reader_id is None else f'({alias}.user_id <> {int(reader_id)} AND {off})'
 
 
 _ACCOUNT_SHOWN_MARKER = re.compile(r'/\*\s*shown here:\s*(\w+)\s*\*/')

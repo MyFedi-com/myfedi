@@ -25,7 +25,7 @@ from app.cms import cms_nav_links_changed
 from app.custom_themes import custom_themes_for, remove_theme_files, theme_file_paths
 from app.discovery import sync as discovery_sync
 from app.visibility import visible_to_clause
-from app.local_only import accounts_shown_here_sql, domain_has_owners, empty_microblogs, user_local_only, without_local_only, without_local_only_actors
+from app.local_only import accounts_shown_here_sql, domain_has_owners, empty_microblogs, user_local_only, without_hidden_here, without_local_only_actors
 from app.activitypub.routes import process_inbox_request, process_delete_request, replay_inbox_request, \
     SIGNATURE_FAILURE_MESSAGES, UNVERIFIED_LOG_MESSAGES
 from app.activitypub.signature import post_request, default_context, RsaKeys
@@ -2271,7 +2271,7 @@ def admin_content():
             post_replies = post_replies.filter(PostReply.posted_at > utcnow() - timedelta(days=days))
         post_replies = post_replies.order_by(desc(PostReply.posted_at))
 
-    posts, post_replies = without_local_only(posts, Post), without_local_only(post_replies, PostReply)
+    posts, post_replies = without_hidden_here(posts, Post), without_hidden_here(post_replies, PostReply)
     posts = posts.filter(scope.community_clause(Post.community_id))
     post_replies = post_replies.filter(scope.community_clause(PostReply.community_id))
     if posts_replies == 'posts':

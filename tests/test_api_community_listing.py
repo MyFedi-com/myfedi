@@ -154,6 +154,7 @@ class TestVisibilitySettings:
             setattr(user, column, value)
         db.session.commit()
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_hide_completely_takes_them_out(self, rough):
         self.set(rough.stranger, hide_nsfw=1, hide_nsfl=1, hide_gen_ai=1)
         listed = names(get_community_list(token(rough.stranger), {}))
@@ -161,6 +162,7 @@ class TestVisibilitySettings:
         assert 'gorehouse' not in listed
         assert 'slopfarm' not in listed
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('setting', [0, 2, 3])
     def test_show_blur_and_transparent_all_leave_them_in(self, rough, setting):
         """The settings are not flags: 0 is Show, 1 is Hide completely, 2 is Blur and 3 is Semi-transparent. Only 1
@@ -173,6 +175,7 @@ class TestVisibilitySettings:
         assert 'gorehouse' in listed
         assert 'slopfarm' in listed
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_asking_for_nsfw_does_not_hand_back_nsfl(self, rough):
         """The two are separate settings."""
         self.set(rough.stranger, hide_nsfw=1, hide_nsfl=1)
@@ -186,11 +189,13 @@ class TestVisibilitySettings:
         assert 'adultsonly' not in listed
         assert 'gorehouse' not in listed
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_reader_can_be_handed_nsfl_on_its_own(self, rough):
         listed = names(get_community_list(None, {'show_nsfl': True}))
         assert 'gorehouse' in listed
         assert 'adultsonly' not in listed
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_anonymous_reader_asking_for_nsfw_gets_only_nsfw(self, rough):
         listed = names(get_community_list(None, {'show_nsfw': True}))
         assert 'adultsonly' in listed
@@ -489,6 +494,7 @@ class TestCreate:
             post_community(token(env.stranger),
                            {'name': 'newland', 'title': 'new land'})
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_community_with_nothing_but_a_name_and_a_title(self, maker, env):
         res = post_community(token(maker),
                              {'name': 'newland', 'title': 'new land'})
@@ -501,6 +507,7 @@ class TestCreate:
         assert community.local_only is False
         assert community.question_answer is False
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_every_field_at_once(self, maker, env):
         res = post_community(token(maker),
                              {'name': 'newland', 'title': 'new land',
@@ -560,6 +567,7 @@ class TestEdit:
         assert community.title == 'probeland'
         assert community.rules == 'be kind'
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_every_field_at_once(self, maker, env):
         make_community_member(env.admin, env.community, is_moderator=True)  # only a moderator may change the text
         put_community(token(env.admin),

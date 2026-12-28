@@ -535,6 +535,7 @@ class TestFilters:
         fold = soup.find('article', id=f'note-p{post.id}').find('details', class_='m-filtered')
         assert fold.find('summary').get_text() == 'Hidden by your filters: spoilers'
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_settings_collapse_or_blur(self, app, world):
         post = world['note'](world['friend'], nsfw=True)
         world['member'].hide_nsfw = 3

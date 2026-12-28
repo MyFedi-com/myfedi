@@ -49,6 +49,7 @@ def test_a_private_community_is_403_to_a_reader_who_is_not_a_member(app, local_o
     assert refusal(app, local_only_invisible_world, lambda p: setattr(p.community, 'private', True), viewer=False)[0] == 403
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_restricted_country_is_403_to_a_reader_in_it(app, local_only_invisible_world):
     set_setting('nsfw_country_restriction', 'XX')
     post = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.bob)
@@ -63,6 +64,7 @@ def test_a_restricted_country_is_403_to_a_reader_in_it(app, local_only_invisible
         assert post_refusal(post) is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('warning, kind, outcome', [(False, 'nsfw', NEEDS_LOGIN), (False, 'nsfl', NEEDS_LOGIN),
                                                     (True, 'nsfw', None), (True, 'nsfl', NEEDS_LOGIN)])
 def test_an_anonymous_reader_of_adult_content_is_sent_to_log_in(app, local_only_invisible_world, monkeypatch, warning, kind, outcome):

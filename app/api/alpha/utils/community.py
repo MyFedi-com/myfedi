@@ -11,7 +11,7 @@ from app.api.alpha.views import community_view, user_view, post_view, cached_mod
     shown_community_modlist
 from app.community.util import search_for_community
 from app.constants import *
-from app.local_only import found_here, hidden_here, without_local_only_actors
+from app.local_only import found_here, hidden_here, without_local_only_actors, without_switched_off
 from app.api.alpha.utils.found import a_community, a_post, a_user
 from app.activitypub.util import find_microblogging_community
 from app.storefront import acting_domain, current_storefront, domain_authority, domain_boost_expr, domain_by_id, on_domain
@@ -101,7 +101,8 @@ def get_community_list(auth, data):
     else:
         # for anonymous users, only show non-private communities
         communities = communities.filter(Community.private == False)
-    communities = without_local_only_actors(communities, Community, visible=user_id is not None)
+    communities = without_switched_off(
+        without_local_only_actors(communities, Community, visible=user_id is not None), Community)
 
     if user_id:
         banned_from = communities_banned_from(user_id)

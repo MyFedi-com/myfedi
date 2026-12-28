@@ -7,6 +7,8 @@ of another preference turns both off.
 
 The filters on other people's content are in tests/test_feed_visibility_filters.py.
 """
+import pytest
+
 import uuid
 
 from app import db
@@ -24,6 +26,7 @@ def anon_feed_ids(app, community_ids, **kwargs):
 class TestHideNsfw:
     """hide_nsfw leaves out posts flagged NSFW."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_post_is_absent_when_hide_nsfw_is_set(self, app, db_session, redis_double):
         make_instance('nsfwhide.example')
         viewer = make_user(None, 'nsfwhideviewer', local=True)
@@ -39,6 +42,7 @@ class TestHideNsfw:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_nsfw_post_is_present_when_hide_nsfw_is_set(self, app, db_session, redis_double):
         make_instance('nsfwokhome.example')
         viewer = make_user(None, 'nsfwokviewer', local=True)
@@ -57,6 +61,7 @@ class TestHideNsfw:
 class TestHideNsfl:
     """hide_nsfl leaves out posts flagged NSFL."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfl_post_is_absent_when_hide_nsfl_is_set(self, app, db_session, redis_double):
         make_instance('nsflhide.example')
         viewer = make_user(None, 'nsflhideviewer', local=True)
@@ -72,6 +77,7 @@ class TestHideNsfl:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_nsfl_post_is_present_when_hide_nsfl_is_set(self, app, db_session, redis_double):
         make_instance('nsflokhome.example')
         viewer = make_user(None, 'nsflokviewer', local=True)
@@ -90,6 +96,7 @@ class TestHideNsfl:
 class TestHideReadPosts:
     """hide_read_posts leaves out the posts the viewer has read."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_read_post_is_absent_when_hide_read_posts_is_set(self, app, db_session, redis_double):
         make_instance('readhide.example')
         viewer = make_user(None, 'readhideviewer', local=True)
@@ -106,6 +113,7 @@ class TestHideReadPosts:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unread_post_is_present_when_hide_read_posts_is_set(self, app, db_session, redis_double):
         make_instance('readokhome.example')
         viewer = make_user(None, 'readokviewer', local=True)
@@ -125,6 +133,7 @@ class TestHideReadPosts:
 class TestHideGenAi:
     """hide_gen_ai set to 1 leaves out AI-generated posts. Its other values show or mark them, and 2 is the default."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_ai_generated_post_is_absent_when_hide_gen_ai_is_set(self, app, db_session, redis_double):
         make_instance('genaihide.example')
         viewer = make_user(None, 'genaihideviewer', local=True)
@@ -141,6 +150,7 @@ class TestHideGenAi:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_ai_generated_post_is_present_when_hide_gen_ai_is_set(self, app, db_session, redis_double):
         make_instance('genaiokhome.example')
         viewer = make_user(None, 'genaiokviewer', local=True)
@@ -160,6 +170,7 @@ class TestHideGenAi:
 class TestIgnoreBots:
     """ignore_bots leaves out posts made by a bot."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_bots_post_is_absent_when_ignore_bots_is_set(self, app, db_session, redis_double):
         make_instance('botshide.example')
         viewer = make_user(None, 'botshideviewer', local=True)
@@ -176,6 +187,7 @@ class TestIgnoreBots:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_bots_post_is_present_when_ignore_bots_is_set(self, app, db_session, redis_double):
         make_instance('botsokhome.example')
         viewer = make_user(None, 'botsokviewer', local=True)
@@ -197,6 +209,7 @@ class TestReadLanguageIds:
     language is always shown: unknown is not a language they did not choose.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_posts_unselected_language_is_absent(self, app, db_session, redis_double):
         make_instance('langhide.example')
         viewer = make_user(None, 'langhideviewer', local=True)
@@ -217,6 +230,7 @@ class TestReadLanguageIds:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_posts_selected_language_is_present(self, app, db_session, redis_double):
         make_instance('langokhome.example')
         viewer = make_user(None, 'langokviewer', local=True)
@@ -236,6 +250,7 @@ class TestReadLanguageIds:
 
         assert post.id in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_posts_null_language_is_present(self, app, db_session, redis_double):
         """The post's language stays unset, and NULL never matches an IN list, so it takes its own condition in the
         query.
@@ -263,6 +278,7 @@ class TestHideLowQuality:
     post's, and applies only to the list of all communities, which is what [-1] asks for.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_low_quality_communitys_post_is_absent_when_hide_low_quality_is_set(
             self, app, db_session, redis_double):
         make_instance('lowqhide.example')
@@ -282,6 +298,7 @@ class TestHideLowQuality:
 
         assert post.id not in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_normal_communitys_post_is_present_when_hide_low_quality_is_set(
             self, app, db_session, redis_double):
         make_instance('lowqokhome.example')
@@ -306,6 +323,7 @@ class TestAnonymousContentWarningBranch:
     belongs to the whole process, so each test puts it back.
     """
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_post_is_present_to_anonymous_users_when_content_warning_is_configured(
             self, app, db_session, redis_double):
         make_instance('cwonhome.example')
@@ -324,6 +342,7 @@ class TestAnonymousContentWarningBranch:
 
         assert post.id in ids
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_post_is_absent_to_anonymous_users_when_content_warning_is_not_configured(
             self, app, db_session, redis_double):
         make_instance('cwoffhome.example')

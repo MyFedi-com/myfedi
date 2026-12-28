@@ -31,6 +31,7 @@ import time
 import threading
 import datetime
 import uuid
+from contextlib import contextmanager
 from typing import Dict, NoReturn, Optional, Tuple, Union
 
 from .nntpserver import (
@@ -53,13 +54,13 @@ from app.community_access import in_readable_community_clause
 from app.models import Post, PostReply, User, utcnow, Site, Community, dummy_password_hash, verify_password_hash
 from sqlalchemy.orm import load_only
 from app.local_names import local_named
-from app.storefront import primary_domain
 from app.utils import communities_banned_from, blocked_or_banned_instances, filtered_out_communities, get_setting, \
     get_request, log_login_failure
 from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS
 from sqlalchemy import func
 from app.extensions import db
-from app.local_only import without_local_only
+from app.local_only import without_local_only, without_switched_off
+from app.storefront import domain_storefront, primary_domain
 from app.visibility import is_open, visible_to_clause
 from flask import g
 from app.api.alpha.utils.reply import post_reply as _api_post_reply
@@ -73,6 +74,14 @@ GROUPS_CACHE_TTL = 60
 
 # Thread-local: each connection thread stores the current community_id here.
 _tl = threading.local()
+
+
+@contextmanager
+def _reading(app):
+    """An app context in which what is read is shown to a newsreader on the primary domain, so that domain's NSFW and
+    NSFL switches apply to it."""
+    with app.app_context(), domain_storefront(primary_domain()):
+        yield
 
 
 def _authenticated() -> bool:
@@ -242,17 +251,17 @@ class CommunityArticleIndex:
         self._rebuild()
 
     def _rebuild(self) -> None:
-        with self._app.app_context():
+        with _reading(self._app):
 
             posts = (
-                Post.query
+                without_switched_off(Post.query, Post)
                 .filter_by(community_id=self.community_id, deleted=False)
                 .filter(visible_to_clause(Post, None))
                 .options(load_only(Post.id, Post.posted_at, Post.created_at, Post.local_only))
                 .all()
             )
             replies = (
-                PostReply.query
+                without_switched_off(PostReply.query, PostReply)
                 .filter_by(community_id=self.community_id, deleted=False)
                 .filter(visible_to_clause(PostReply, None))
                 .options(load_only(PostReply.id, PostReply.posted_at, PostReply.created_at, PostReply.local_only))
@@ -326,7 +335,7 @@ class CommunityArticleIndex:
     # -- Internal ------------------------------------------------------------
 
     def _fetch_info(self, kind: str, db_id: int, seq_num: int) -> ArticleInfo:
-        with self._app.app_context():
+        with _reading(self._app):
             if kind == 'post':
                 post = _readable(Post, db_id)
                 if not post:
@@ -370,7 +379,7 @@ class IndexArticleDict:
         return self._global_by_message_id(key)
 
     def _global_by_message_id(self, message_id: str) -> ArticleInfo:
-        with self._app.app_context():
+        with _reading(self._app):
             try:
                 kind, db_id = _parse_message_id(message_id)
             except ValueError:
@@ -734,7 +743,7 @@ class PieFedNNTPServer(NNTPServer):
         return self._community_indices[community_id]
 
     def _load_groups(self) -> Dict[str, PieFedNNTPGroup]:
-        with self._app.app_context():
+        with _reading(self._app):
 
             post_counts = (
                 db.session.query(Post.community_id, func.count(Post.id).label('n'))
@@ -752,7 +761,8 @@ class PieFedNNTPServer(NNTPServer):
             rc = {row.community_id: row.n for row in reply_counts}
 
             communities = (
-                Community.query.filter_by(banned=False, private=False).order_by(Community.name).all()
+                without_switched_off(Community.query.filter_by(banned=False, private=False), Community).
+                order_by(Community.name).all()
             )
 
             result: Dict[str, PieFedNNTPGroup] = {}
@@ -775,7 +785,7 @@ class PieFedNNTPServer(NNTPServer):
 
     def _fetch_body_and_headers(self, message_id: str) -> Tuple[str, Dict[str, str]]:
         """Return (body, extra_headers).  Image posts get a MIME multipart body."""
-        with self._app.app_context():
+        with _reading(self._app):
             try:
                 kind, db_id = _parse_message_id(message_id)
             except ValueError:

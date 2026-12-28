@@ -92,12 +92,14 @@ class TestTheSettingsTheirServerSends:
 
         assert community.ai_generated is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('key,column', [('sensitive', 'nsfw'), ('nsfl', 'nsfl')])
     def test_the_content_labels_are_taken_from_them(self, env, key, column):
         community = refresh(env, {key: True})
 
         assert getattr(community, column) is True
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_absent_sensitive_flag_clears_the_label(self, env):
         """A missing `sensitive` clears `nsfw`, but a missing `nsfl` leaves `nsfl` as it was."""
         env.community.nsfw = True

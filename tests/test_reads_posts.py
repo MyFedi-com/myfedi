@@ -287,6 +287,7 @@ class TestViewer:
         assert listed(built) == ['second']
         assert built.fast is None and built.sticky_columns == ()
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('setting, column', [('ignore_bots', 'from_bot'), ('ignore_reposters', 'from_reposter'),
                                                  ('hide_nsfl', 'nsfl'), ('hide_nsfw', 'nsfw'),
                                                  ('hide_gen_ai', 'ai_generated')],
@@ -301,6 +302,7 @@ class TestViewer:
         built = build(Listing(sort='New'), user=world.reader)
         assert listed(built) == fast_listed(built) == ['second', 'third']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('nsfw, expected', [('', ['first', 'second', 'third']), ('Include', ['first', 'second',
                                                                                                 'third']),
                                                 ('Exclude', ['second', 'third']), ('Only', ['first'])],
@@ -312,6 +314,7 @@ class TestViewer:
         built = build(Listing(sort='New', nsfw=nsfw), user=world.reader)
         assert listed(built) == fast_listed(built) == expected
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('nsfw, expected', [('', ['second', 'third']), ('Exclude', ['second', 'third']),
                                                 ('Only', ['first']), ('Include', ['first', 'second', 'third'])],
                              ids=['unasked', 'exclude', 'only', 'include'])

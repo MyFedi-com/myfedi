@@ -297,6 +297,7 @@ class TestPostCard:
         template_global('get_event_start', lambda post_id: start)
         assert card(app, post).find(class_='m-post-link').find('time')['datetime'] == '2030-01-02T03:04:00Z'
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_marks_flair_and_warnings(self, app, env):  # noqa: F811
         from app.models import CommunityFlair
         _client, community, post, *_rest = env
@@ -320,6 +321,7 @@ class TestPostCard:
         monkeypatch.setattr(Post, 'blocked_by_content_filter', lambda self, filters, user_id: '-1')
         assert not card(app, post).find('article')
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_post_the_viewers_settings_hide_is_folded(self, app, env):  # noqa: F811
         _client, _community, post, _mod, _author, outsider = env
         outsider.hide_nsfw = 3
@@ -335,6 +337,7 @@ class TestPostCard:
         monkeypatch.setattr(Post, 'blocked_by_content_filter', lambda self, filters, user_id: 'spoilers')
         assert 'spoilers' in card(app, post).find('summary').get_text()
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_blurred_post_needs_a_reveal(self, app, env):  # noqa: F811
         _client, _community, post, _mod, _author, outsider = env
         outsider.hide_nsfw = 2

@@ -834,6 +834,7 @@ class TestMergedView:
 
         assert self.members(app, world, 'memes') == ['memes@a.example']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('content_warning, flag, shown', [
         (False, 'nsfw', False), (False, 'nsfl', False), (True, 'nsfw', True), (True, 'nsfl', False)])
     def test_signed_out_the_community_pages_nsfw_gate_applies_to_every_member(self, app, world, monkeypatch,
@@ -846,6 +847,7 @@ class TestMergedView:
 
         assert ('memes@marked.example' in self.members(app, None, 'memes')) is shown
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('flag, setting', [('nsfw', 'hide_nsfw'), ('nsfl', 'hide_nsfl')])
     def test_a_member_marked_as_what_the_reader_hides_is_left_out(self, app, world, flag, setting):
         remote_community('memes', 'a.example', subscribers=9)

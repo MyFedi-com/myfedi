@@ -96,6 +96,7 @@ def _post(community, author):
     return post
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_the_person_names_the_three_reads_in_streams_and_defines_the_terms(world):
     document = _get(world, f"/u/{world['me'].user_name}").get_json()
     assert document['feeds'] == f"{document['id']}/feeds/own"
@@ -115,6 +116,7 @@ def test_secure_mode_keeps_the_addresses_and_lets_a_bearer_read_them(world):
         assert f'activitypub.{endpoint}' in BEARER_READ_ENDPOINTS
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_feed_item_names_it_with_its_flags_posts_and_the_communities_the_owner_may_see(world):
     shown = _community('fdshown')
     hidden = _community('fdhidden', banned=True)
@@ -130,6 +132,7 @@ def test_a_feed_item_names_it_with_its_flags_posts_and_the_communities_the_owner
     assert [entry['preferredUsername'] for entry in community] == ['fdshown'] and community[0]['joined'] is True
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_dressed_feed_has_its_summary_icon_and_sensitivity_and_another_s_feed_is_not_owned(world):
     icon = File(file_path='/static/media/feeds/fd.png')
     db.session.add(icon)
@@ -337,6 +340,7 @@ def test_a_follow_of_a_feed_the_owner_may_not_read_is_an_unknown_object(writer):
     assert not _member(writer, private)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_create_of_a_feed_makes_it_with_the_fields_given(writer):
     one, two = _community('fdone1'), _community('fdtwo2')
     answer = _done(_send(writer, {'type': 'Create', 'object': {
@@ -353,6 +357,7 @@ def test_a_create_of_a_feed_makes_it_with_the_fields_given(writer):
                                 'posts': f"{_base(writer)}/feeds/{feed.id}"}
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_bare_feed_is_wrapped_and_takes_the_website_s_defaults(writer):
     community = _community('fdbare1')
     _done(_send(writer, {'type': 'Feed', 'name': 'fdbaretitle', 'communities': [community.public_url()]}))
@@ -387,6 +392,7 @@ def test_a_create_of_a_feed_refuses_a_hidden_community_and_a_taken_address(write
     assert Feed.query.filter_by(title='Taken').first() is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_an_update_changes_only_what_it_names(writer):
     one, two = _community('fdup1'), _community('fdup2')
     feed = _feed('fdedit', owner=writer['me'], title='Before', description='old words', nsfw=True)
@@ -415,6 +421,7 @@ def test_an_update_keeps_an_empty_description_and_the_feed_s_pictures(writer):
     assert feed.title == 'Renamed' and feed.icon_id == icon.id and (feed.description or '') == ''
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('fields, error', [({'name': ' '}, 'A feed needs a title'),
                                            ({'communities': []}, 'A feed needs a community'),
                                            ({'nsfl': 1}, 'nsfl must be true or false')])
@@ -534,6 +541,7 @@ def test_an_error_that_is_no_refusal_is_a_bare_500_with_nothing_kept(writer, mon
     assert Feed.query.filter_by(title='fdboom').first() is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_an_nsfw_feed_reads_sensitive_and_not_nsfl(world):
     """`sensitive` is about NSFW alone."""
     _feed('fdnsfw', owner=world['me'], nsfw=True)

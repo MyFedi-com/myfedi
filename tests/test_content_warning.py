@@ -218,6 +218,7 @@ def test_link_preview_of_a_warned_post_is_the_warning_and_no_image(app, communit
     assert 'https://m.example/preview.jpg' not in head
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_link_preview_of_an_nsfw_post_has_no_image(app, community, author):
     public_site()
     post = with_image(ingest(community, author, activity(sensitive=True)))
@@ -306,6 +307,7 @@ def test_json_ld_of_a_warned_post_is_the_warning_and_no_image(app, community, au
     assert 'image' not in data
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_json_ld_of_an_nsfw_post_has_no_body_and_no_image(app, community, author):
     from app.constants import POST_TYPE_LINK
     public_site()

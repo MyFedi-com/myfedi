@@ -5,6 +5,8 @@ signed-out and signed-in readers are separate code, so both are tested. Signed-i
 so the tests turn both off unless they are about them. What `hidden_here` hides (local-only posts, and ones a moderator
 hid from the whole site) is not covered here, nor are deleted or unpublished posts.
 """
+import pytest
+
 from flask_login import login_user
 
 from app import db
@@ -51,6 +53,7 @@ class TestAllCommunitiesFlag:
 
         assert post.id in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_sticky_from_any_community_is_present_to_an_authenticated_viewer_with_the_all_communities_marker(
             self, app, db_session):
         make_instance('allcommauth.example')
@@ -70,6 +73,7 @@ class TestAllCommunitiesFlag:
 class TestAnonymousNsfwFilter:
     """Signed-out readers see no NSFW posts unless CONTENT_WARNING is set, which it is not in the test configuration."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_sticky_is_absent_to_anonymous_viewers(self, app, db_session):
         make_instance('anonnsfw.example')
         author = make_user(None, 'anonnsfwauthor', local=True)
@@ -82,6 +86,7 @@ class TestAnonymousNsfwFilter:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_nsfw_sticky_is_present_to_anonymous_viewers(self, app, db_session):
         make_instance('anonnsfwok.example')
         author = make_user(None, 'anonnsfwokauthor', local=True)
@@ -96,6 +101,7 @@ class TestAnonymousNsfwFilter:
 class TestAnonymousNsflFilter:
     """The same for NSFL posts, with a post that is not NSFW."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfl_sticky_is_absent_to_anonymous_viewers(self, app, db_session):
         make_instance('anonnsfl.example')
         author = make_user(None, 'anonnsflauthor', local=True)
@@ -108,6 +114,7 @@ class TestAnonymousNsflFilter:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_nsfl_sticky_is_present_to_anonymous_viewers(self, app, db_session):
         make_instance('anonnsflok.example')
         author = make_user(None, 'anonnsflokauthor', local=True)
@@ -122,6 +129,7 @@ class TestAnonymousNsflFilter:
 class TestAnonymousContentWarningConfigured:
     """With CONTENT_WARNING set, signed-out readers do see these posts."""
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_sticky_is_present_to_anonymous_viewers_when_content_warning_is_configured(
             self, app, db_session):
         make_instance('anoncwon.example')
@@ -167,6 +175,7 @@ class TestAnonymousCommunityNotInView:
 
 
 class TestAuthenticatedCommunityNotInView:
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_sticky_from_an_unviewed_community_is_absent_to_an_authenticated_viewer(
             self, app, db_session):
         make_instance('authcomm.example')
@@ -183,6 +192,7 @@ class TestAuthenticatedCommunityNotInView:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_sticky_from_a_viewed_community_is_present_to_an_authenticated_viewer(
             self, app, db_session):
         make_instance('authcommok.example')
@@ -200,6 +210,7 @@ class TestAuthenticatedCommunityNotInView:
 
 
 class TestAuthenticatedHideNsfl:
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfl_sticky_is_absent_when_the_viewer_hides_nsfl(self, app, db_session):
         make_instance('authnsfl.example')
         viewer = make_user(None, 'authnsflviewer', local=True)
@@ -215,6 +226,7 @@ class TestAuthenticatedHideNsfl:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_nsfl_sticky_is_present_when_the_viewer_hides_nsfl(self, app, db_session):
         make_instance('authnsflok.example')
         viewer = make_user(None, 'authnsflokviewer', local=True)
@@ -231,6 +243,7 @@ class TestAuthenticatedHideNsfl:
 
 
 class TestAuthenticatedHideNsfw:
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_sticky_is_absent_when_the_viewer_hides_nsfw(self, app, db_session):
         make_instance('authnsfw.example')
         viewer = make_user(None, 'authnsfwviewer', local=True)
@@ -246,6 +259,7 @@ class TestAuthenticatedHideNsfw:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_nsfw_sticky_is_present_when_the_viewer_hides_nsfw(self, app, db_session):
         make_instance('authnsfwok.example')
         viewer = make_user(None, 'authnsfwokviewer', local=True)
@@ -262,6 +276,7 @@ class TestAuthenticatedHideNsfw:
 
 
 class TestAuthenticatedHideReadPosts:
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_read_sticky_is_absent_when_the_viewer_hides_read_posts(self, app, db_session):
         make_instance('authread.example')
         viewer = make_user(None, 'authreadviewer', local=True)
@@ -278,6 +293,7 @@ class TestAuthenticatedHideReadPosts:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_unread_sticky_is_present_when_the_viewer_hides_read_posts(self, app, db_session):
         make_instance('authreadok.example')
         viewer = make_user(None, 'authreadokviewer', local=True)
@@ -295,6 +311,7 @@ class TestAuthenticatedHideReadPosts:
 
 
 class TestAuthenticatedHiddenPost:
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_hidden_sticky_is_absent_when_the_viewer_has_hidden_it(self, app, db_session):
         make_instance('authhidden.example')
         viewer = make_user(None, 'authhiddenviewer', local=True)
@@ -310,6 +327,7 @@ class TestAuthenticatedHiddenPost:
 
         assert post.id not in ids_of(posts)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_non_hidden_sticky_is_present_when_the_viewer_has_hidden_nothing(
             self, app, db_session):
         make_instance('authhiddenok.example')

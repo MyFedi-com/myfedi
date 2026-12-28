@@ -111,6 +111,7 @@ def _post_of(upload_id) -> Post:
     return db.session.get(Post, upload.post_id) if upload.post_id is not None else None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_video_uploaded_in_parts_becomes_a_post_when_its_details_come(env):
     video = _uploaded(env, _clip())
     upload = VideoUpload.query.filter_by(upload_id=video['upload_id']).one()
@@ -268,6 +269,7 @@ def test_a_videos_privacy_may_change_while_it_processes_and_is_fixed_once_publis
     assert refused.status_code == 400 and 'published' in refused.get_json()['detail']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_videos_details_are_edited_and_its_privacy_is_fixed(env):
     video = _uploaded(env, _clip(), privacy=1)
     post = _post_of(video['upload_id'])
@@ -442,6 +444,7 @@ def _whole(env, headers=None, clip=None, **form):
                            headers=headers or env.headers)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_whole_upload_makes_the_video_post_at_once(env):
     response = _whole(env, description='All of it', nsfw='true', **{'tags[]': ['one', 'two']})
     assert response.status_code == 200, response.get_data(as_text=True)

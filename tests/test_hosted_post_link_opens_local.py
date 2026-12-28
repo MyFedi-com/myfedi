@@ -132,6 +132,7 @@ def _nsfw_in_a_restricted_country(post, world):
     set_setting('nsfw_country_restriction', 'XX')
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('hide', [_followers_only, _draft, _deleted_by_a_moderator, _in_a_banned_community,
                                   _in_a_private_community, _nsfw_in_a_restricted_country])
 def test_a_post_the_viewer_may_not_open_is_not_found(app, local_only_invisible_world, hide):

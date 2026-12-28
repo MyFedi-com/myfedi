@@ -23,7 +23,7 @@ from app.shared.tasks import task_selector
 from app.storefront import acting_domain, current_storefront, domain_for_host
 from app.utils import get_request, get_task_session, patch_db_session, \
     intlist_to_strlist, community_membership_private, paginate_post_ids, post_ids_to_models
-from app.local_only import hidden_here_sql, without_local_only, without_local_only_actors
+from app.local_only import unlisted_sql, without_local_only, without_local_only_actors
 from app.visibility import visible_to_clause, visible_to_sql
 
 from app.permissions import user_access
@@ -255,12 +255,17 @@ def _not_in_ids(column, ids):
     return or_(column.is_(None), column.not_in(ids))
 
 
+def _own(user, viewer_id) -> int | None:
+    """The viewer's id when the profile is their own, where no NSFW switch hides what they wrote; else None."""
+    return user.id if viewer_id is not None and int(viewer_id) == user.id else None
+
+
 def _get_user_posts(user, post_page):
     """Get posts for a user based on current user's permissions."""
     # no role exempts the viewer from the audience of a post
     viewer_id = current_user.get_id()
     base_query = without_local_only(Post.query.filter_by(user_id=user.id).filter(visible_to_clause(Post, viewer_id)),
-                                    Post)
+                                    Post, author_id=_own(user, viewer_id))
 
     if current_user.is_authenticated and user_access('view user details', current_user.id, on=user):
         # Admins see everything
@@ -303,7 +308,7 @@ def _get_user_post_replies(user, replies_page):
     # no role exempts the viewer from the audience of a reply
     viewer_id = current_user.get_id()
     base_query = without_local_only(PostReply.query.filter_by(user_id=user.id).filter(
-        visible_to_clause(PostReply, viewer_id)), PostReply)
+        visible_to_clause(PostReply, viewer_id)), PostReply, author_id=_own(user, viewer_id))
 
     if current_user.is_authenticated and user_access('view user details', current_user.id, on=user):
         # Admins see everything
@@ -374,8 +379,9 @@ def _get_user_posts_and_replies(user, page):
 
     post_select += f" AND {visible_to_sql('post')}"
     reply_select += f" AND {visible_to_sql('post_reply', reply=True)}"
-    post_select += f" AND NOT {hidden_here_sql('post', Post)}"
-    reply_select += f" AND NOT {hidden_here_sql('post_reply', PostReply)}"
+    own = _own(user, viewer_id)
+    post_select += f" AND NOT {unlisted_sql('post', Post, author_id=own)}"
+    reply_select += f" AND NOT {unlisted_sql('post_reply', PostReply, author_id=own)}"
     if not profile_privacy.shows_community_posts(user, viewer_id):
         post_select += " AND community_id IN (SELECT id FROM community WHERE kind = :microblogs_kind AND ap_id IS NULL)"
     if not profile_privacy.shows_comments(user, viewer_id):

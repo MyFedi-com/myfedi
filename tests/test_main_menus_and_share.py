@@ -209,6 +209,7 @@ class TestRandomCommunities:
         assert response.status_code == 302
         assert response.headers['Location'].startswith('/c/')
 
+    @pytest.mark.usefixtures('nsfw_shown')
     @pytest.mark.parametrize('path', ['/randomnsfw', '/r/randnsfw',
                                       '/r/randomnsfw'])
     def test_a_random_nsfw_community_when_there_is_none(self, env, path):
@@ -216,6 +217,7 @@ class TestRandomCommunities:
         assert response.status_code == 200
         assert 'No communities found' in response.get_data(as_text=True)
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_a_random_nsfw_community(self, env):
         env.community.nsfw = True
         db.session.commit()

@@ -202,7 +202,7 @@ def admin_report(report: Report) -> dict | None:
     if target is None:
         return None
     reporter = shared_admin.shown_reporter(report)
-    readable_rows = [row for row in rows if readable(row, g.oauth_user.id)]
+    readable_rows = [row for row in rows if readable(row, g.oauth_user.id, moderating=True)]
     closed = report.status in _CLOSED
     return {
         'id': str(report.id), 'action_taken': closed,

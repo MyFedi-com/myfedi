@@ -270,6 +270,7 @@ def test_a_microblog_without_a_title_is_listed_by_its_text(home, body_html, labe
     assert f'>{label}</a>' in body
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_post_the_teaser_would_blur_is_left_out_but_the_cursor_passes_it(home):
     kept = home.post()
     blurred = home.post(nsfw=True)

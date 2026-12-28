@@ -496,6 +496,7 @@ def test_saving_the_content_preferences(app, env):
     assert viewer.community_keyword_filter == 'sport'
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_the_preferences_open_on_the_stored_values(app, env):
     client, viewer, other = env
     viewer.ignore_bots = 1
@@ -515,6 +516,7 @@ def test_the_preferences_open_on_the_stored_values(app, env):
     assert form.community_keyword_filter.data == 'sport'
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_restricted_country_forces_adult_content_hidden(app, env):
     """The submitted preference is overridden, so an account cannot turn it off from a country whose law forbids that.
     """
@@ -534,6 +536,7 @@ def test_a_restricted_country_forces_adult_content_hidden(app, env):
     assert viewer.hide_nsfl == 1
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_restricted_country_says_why(app, env):
     """Somebody who tried to turn it off is told why it did not take."""
     client, viewer, other = env
@@ -551,6 +554,7 @@ def test_a_restricted_country_says_why(app, env):
     assert 'legal restrictions in your country' in messages
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_an_unrestricted_country_leaves_the_choice_alone(app, env):
     """An override that always applied would pass the two tests above."""
     client, viewer, other = env
@@ -655,6 +659,7 @@ def test_a_note_about_a_remote_account(app, env):
                                     target_id=remote.id).count() == 1
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_restricted_country_says_nothing_when_nothing_was_attempted(app, env):
     """The message explains why a change did not take, so somebody who leaves both settings hidden is not shown it."""
     client, viewer, other = env

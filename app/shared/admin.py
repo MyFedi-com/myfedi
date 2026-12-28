@@ -17,7 +17,7 @@ from app.admin.util import switch_to_silenced, switch_to_unsilenced
 from app.admin.scope import Scope
 from app.auth.util import random_token
 from app.constants import POST_STATUS_PUBLISHED, REPORT_STATUS_FILTERS
-from app.local_only import found_here, reporter_hidden_here, without_hidden_reports, without_local_only, \
+from app.local_only import found_here, reporter_hidden_here, without_hidden_here, without_hidden_reports, \
     without_local_only_actors
 from app.visibility import visible_to_clause
 from app.models import AllowedInstances, BannedInstances, DefederationSubscription, Instance, Post, PostReply, Report, User, UserRegistration
@@ -358,4 +358,4 @@ def content_posts(actor: User):
         return None
     posts = Post.query.filter(Post.deleted.is_(False), Post.status == POST_STATUS_PUBLISHED,
                               visible_to_clause(Post, None), scope.community_clause(Post.community_id))
-    return without_local_only(posts, Post, True)
+    return without_hidden_here(posts, Post, True)

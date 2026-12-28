@@ -558,6 +558,7 @@ class TestFlair:
         soup = soup_of(client.get(f"/post/{world['post'].id}/options_menu", headers=MODERN))
         assert not soup.find('button', string='Flair and labels') and not soup.find('a', string='Set flair')
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_the_chooser(self, app, world, flairs):
         post = world['post']
         post.flair.append(flairs[1])
@@ -577,6 +578,7 @@ class TestFlair:
         soup = soup_of(client.get(f"/post/{world['post'].id}/get_flair", headers=MODERN))
         assert [legend.get_text() for legend in soup.find_all('legend')] == ['Labels']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_saving_on_a_card_answers_with_the_modern_card(self, app, world, flairs):
         post = world['post']
         client, token = signed_in(app, world['member'])
@@ -588,6 +590,7 @@ class TestFlair:
         db.session.refresh(post)
         assert post.nsfl and not post.nsfw and [f.flair for f in post.flair] == ['question']
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_saving_on_the_post_page_reloads_it(self, app, world):
         post = world['post']
         client, token = signed_in(app, world['member'])

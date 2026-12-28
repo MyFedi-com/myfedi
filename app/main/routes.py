@@ -56,7 +56,8 @@ from app.main.util import sidebar_active_communities, sidebar_new_instances, sid
 from app.shared.tasks.maintenance import refresh_instance_chooser
 from app.translation import LibreTranslateAPI
 from app.feed_domains import feed_view_domain, listed_feeds_clause
-from app.local_only import hidden_here, hidden_here_sql, shown_here, without_local_only, without_local_only_actors
+from app.local_only import NSFW, hidden_here, marks_off, shown_here, unlisted_sql, without_local_only, \
+    without_local_only_actors, without_switched_off
 from app.plain_names import instance_details_shown, plain_communities, plain_list_clause
 from app.local_names import local_named, split_local_name
 from app.visibility import listable_clause, modlog_domain_clause, modlog_local_only_clause, modlog_open_clause, \
@@ -342,7 +343,7 @@ def home_page(sort, view_filter, page, result_id, low_bandwidth, tag, live=False
     active_communities = shown_here(sidebar_active_communities(current_user.get_id()))  # cached for every domain
     new_communities = shown_here(sidebar_new_communities(current_user.get_id()))
     instances = sidebar_new_instances()
-    upcoming_events = sidebar_upcoming_events(hidden_here_sql('p', Post))
+    upcoming_events = sidebar_upcoming_events(unlisted_sql('p', Post))
 
     # Voting history and ban status
     if current_user.is_authenticated:
@@ -588,7 +589,7 @@ def list_communities():
         # For anonymous users, only show non-private communities
         communities = communities.filter_by(private=False)
     # no local-only one to an anonymous user, nor one off its own domain
-    communities = without_local_only_actors(communities, Community)
+    communities = without_switched_off(without_local_only_actors(communities, Community), Community)
 
     if search_param == '':
         pass
@@ -1011,7 +1012,7 @@ def sitemap():
     communities = Community.query.filter(
         Community.instance_id == current_instance_id(), Community.ap_id == None, Community.banned == False,
         Community.private == False, Community.local_only == False)
-    communities = without_local_only_actors(communities, Community, visible=False)
+    communities = without_switched_off(without_local_only_actors(communities, Community, visible=False), Community)
     communities = communities.order_by(Community.name).limit(500)
 
     # Only on the default domain: a sitemap lists canonical URLs, and every other domain's are there (site_page_base).
@@ -1313,7 +1314,8 @@ def share():
                                                                             visible_to_clause(Post, None),
                                                                             in_readable_community_clause(Post, current_user.get_id()))
     # and the posts below, so the two still agree; a logged-out visitor is shown no local-only community
-    communities = without_local_only_actors(without_local_only(communities, Post), Community).all()
+    communities = without_switched_off(
+        without_local_only_actors(without_local_only(communities, Post), Community), Community).all()
     posts_keyed_by_community = {}
     if len(communities):
         posts = Post.query.filter(Post.url == url, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
@@ -1877,6 +1879,8 @@ def random():
 @bp.route('/randomnsfw')
 @login_required_if_private_instance
 def random_nsfw():
+    if NSFW in marks_off():
+        abort(404)
     if blocked := blocked_or_banned_instances(current_user.get_id()):
         sql = """select c.id from "community" c
                 inner join instance i on c.instance_id = i.id
@@ -2044,7 +2048,7 @@ def health2():
 
     _topics = Topic.query.order_by(Topic.name).all()  # busy-work: the queries run, their rows are not used
     _languages = Language.query.order_by(Language.name).all()
-    communities = Community.query.filter_by(banned=False)
+    communities = without_switched_off(Community.query.filter_by(banned=False), Community)
     if search_param == '':
         pass
     else:

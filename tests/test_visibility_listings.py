@@ -379,6 +379,7 @@ def test_api_post_list2_omits_non_public_posts_anonymously(app, world):
     assert not ids & {p.id for p in w.hidden}
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('who', ['follower', 'stranger'])
 def test_instance_posts_for_a_logged_in_reader_with_content_filters_on(app, world, who):
     """The signed-in branch applies the viewer's own filters on top of the audience."""

@@ -95,6 +95,7 @@ def test_a_comment_answers_its_post_or_its_parent_comment(mastodon_statuses_worl
     assert nested_entity['content'] == nested.body_html and nested_entity['card'] is None
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_visibility_and_warnings(mastodon_statuses_world):
     assert _one(_post(mastodon_statuses_world))['visibility'] == 'public'
     assert _one(_post(mastodon_statuses_world, visibility=VISIBILITY_UNLISTED))['visibility'] == 'unlisted'

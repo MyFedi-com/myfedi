@@ -177,6 +177,7 @@ def test_other_state_changing_routes_are_not_found_for_stranger(app, world, meth
         assert ('Post', w.post.id) in gated, gated
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_anonymous_hidden_nsfw_post_is_404_not_a_login_redirect(app, world):
     w = world
     w.post.nsfw = True

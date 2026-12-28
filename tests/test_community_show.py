@@ -130,6 +130,7 @@ def test_a_private_community_admits_a_member(app, community_show_env):
     assert context(render, 'community').id == community.id
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('content_warning, flags, redirected', [
     (True, {'nsfl': True}, True),
     (True, {'nsfw': True}, False),
@@ -164,6 +165,7 @@ def test_an_anonymous_visitor_and_adult_communities(app, community_show_env, con
         assert response.status_code == 200
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_the_login_redirect_names_the_community_to_come_back_to(app, community_show_env):
     """Logging in must land the visitor back on the community."""
     client, community, author = community_show_env
@@ -512,6 +514,7 @@ def test_an_anonymous_visitor_does_not_see_bots(app, community_show_env):
     assert titles(render) == ['post 1']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('preference, column', [
     ('ignore_bots', 'from_bot'),
     ('hide_nsfl', 'nsfl'),
@@ -541,6 +544,7 @@ def test_a_logged_in_visitors_content_preferences(app, community_show_env, prefe
     assert titles(render) == ['post 1']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_logged_in_visitor_without_the_preference_sees_both(app, community_show_env):
     """The control for the test above. The preferences are cleared explicitly because `hide_nsfw` and `hide_nsfl`
     default to hiding.
@@ -940,6 +944,7 @@ def test_an_anonymous_visitor_does_not_see_adult_or_bot_comments(app, community_
     assert bodies(render) == ['plain']
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('preference, column', [
     ('ignore_bots', 'from_bot'),
     ('hide_nsfw', 'nsfw'),

@@ -169,6 +169,7 @@ class TestGrid:
         for wild in ('0', '-4', '99999', 'x'):
             assert fetch(app, f'/tube/recent?page={wild}')[0].status_code == 200
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_filters_hide_fold_and_blur(self, app, world):
         from app.models import Filter
         other = make_user(world['member'].instance, 'uploader', local=True)   # one's own posts are never filtered
@@ -534,6 +535,7 @@ class TestCaptionTrackGates:
         client, _token = signed_in(app, world['member'])
         assert client.get(path).status_code == 200
 
+    @pytest.mark.usefixtures('nsfw_shown')
     def test_an_nsfw_track_needs_a_login_and_is_never_cached_by_others(self, app, world):
         path = self.track(world, world['channel'], nsfw=True)
         forget_login()

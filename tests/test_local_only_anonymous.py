@@ -393,6 +393,7 @@ def _titles(response):
     return set(re.findall(r'<title>([A-Z]+POST)</title>', _text(response)))
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_a_cached_feed_read_with_a_token_is_built_for_the_token_user(app, filtering_reader, monkeypatch):
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     assert _titles(_client(app).get('/topic/things.rss', query_string={'token': 'alice-rss-token'})) == {
@@ -446,6 +447,7 @@ def test_every_rss_view_reads_a_session_with_no_token_as_an_anonymous_reader(app
     assert 'HIDDENPOST' not in _titles(session), path
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 @pytest.mark.parametrize('path', TOKEN_VIEWS)
 def test_every_rss_view_reads_a_token_as_its_user(app, every_feed_reader, path):
     listed, left_out = TOKEN_VIEWS[path]

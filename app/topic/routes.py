@@ -22,7 +22,8 @@ from app.storefront import current_storefront, site_page_base, storefront_link, 
 from app.topic import bp
 from app.topic.forms import SuggestTopicsForm
 from app.ui_actions import fragment_or_back, to_topic
-from app.local_only import found_here, local_only_visible_rss, without_local_only, without_local_only_actors
+from app.local_only import found_here, local_only_visible_rss, without_local_only, without_local_only_actors, \
+    without_switched_off
 from app.utils import quoted_etag, site_last_active, render_template, user_filters_posts, validation_required, login_required, \
     gibberish, get_deduped_post_ids, paginate_post_ids, post_ids_to_models, blocked_communities, \
     recently_upvoted_posts, recently_downvoted_posts, blocked_or_banned_instances, blocked_users, \
@@ -106,7 +107,7 @@ def show_topic(topic_path):
             filter(Community.id.not_in(blocked_communities(current_user.get_id()))).\
             filter(or_(Community.private == False, Community.id.in_(community_membership_private(current_user.get_id())))).\
             order_by(desc(Community.total_subscriptions_count))
-        topic_communities = without_local_only_actors(topic_communities, Community)
+        topic_communities = without_switched_off(without_local_only_actors(topic_communities, Community), Community)
 
         posts = None
         comments = None
@@ -282,11 +283,11 @@ def topic_create_post(topic_name):
     topic = Topic.query.filter(Topic.machine_name == topic_name.strip().lower()).first()
     if not topic:
         abort(404)
-    communities = without_local_only_actors(Community.query.filter_by(topic_id=topic.id, banned=False),
-                                            Community).order_by(Community.title).all()
+    communities = without_switched_off(without_local_only_actors(
+        Community.query.filter_by(topic_id=topic.id, banned=False), Community), Community).order_by(Community.title).all()
     child_topics = [topic.id for topic in Topic.query.filter(Topic.parent_id == topic.id).all()]
-    sub_communities = without_local_only_actors(Community.query.filter_by(banned=False).filter(
-        Community.topic_id.in_(child_topics)), Community).order_by(Community.title).all()
+    sub_communities = without_switched_off(without_local_only_actors(Community.query.filter_by(banned=False).filter(
+        Community.topic_id.in_(child_topics)), Community), Community).order_by(Community.title).all()
     community_id = request.form.get('community_id', type=int)
     if community_id:
         # one hidden here is as one nobody holds, and its name never reaches the Location
