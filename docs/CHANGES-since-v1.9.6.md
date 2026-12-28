@@ -1381,7 +1381,18 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   item names its `reports` and `bans` to whoever may work them; every actor names a `reviewQueue`, read only by those
   who may approve. Each act keeps the website's permission check and goes through the code the website uses: its ban
   and unban, approve and escalate moved into `app/shared/community_bans.py`, `app/shared/post_review.py` and
-  `app/shared/report.py` (spec `2026-12-28-c2s-moderation-design.md`).
+  `app/shared/report.py` (spec `2026-12-28-c2s-moderation-design.md`). In secure mode the three moderation reads
+  (reports, bans, the review queue) take the owner's Bearer token as the other owner reads do, and the minimal actor
+  names `reviewQueue`; a test holds every owner read under an actor to that list.
+- **C2S account settings.** Every actor names `settings`, the owner's account settings, read under `write:accounts`:
+  what is shown (NSFW, NSFL, bot, reposter and AI-generated posts, low-quality communities, posts already read,
+  followed hashtags in Home, content languages, a community-name filter), the default sorts and home filter, the
+  reply thresholds, privacy and discovery (the user list, search, approving followers, federating votes, who may send
+  private messages, what the profile shows, microblog privacy) and the two mails, with the content languages to
+  choose from and the website's pages for the password and email address, two-factor sign-in, export and deleting the
+  account, which stay on the website. An `Update` of the `Settings` in the outbox changes what it names, with the
+  website's choices and side effects (posts' `indexable`, the restricted-country rule for NSFW, the caches), all or
+  nothing; the log keeps only its address (spec `2026-12-28-c2s-settings-design.md`).
 - **A banned author may not restore their content.** An author banned from a community may no longer restore a post
   or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
   deleted already instead of overwriting who deleted it. Over federation, an author's Undo no longer restores a

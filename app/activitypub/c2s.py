@@ -16,7 +16,8 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls, \
+    c2s_settings
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import bookmarks_url, conversations_url, feed_posts_url, notification_url
 from app.activitypub.signature import default_context
@@ -805,12 +806,14 @@ def _own_message(url, owner: User) -> ChatMessage | None:
 
 
 def _update(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner edits a post, comment or direct message of theirs, their profile, a feed or a keyword filter. For a
-    post or comment, the fields the object names replace the stored ones, through the shared actions, which federate
-    the edit."""
+    """The owner edits a post, comment or direct message of theirs, their profile, their settings, a feed or a keyword
+    filter. For a post or comment, the fields the object names replace the stored ones, through the shared actions,
+    which federate the edit."""
     obj = activity.get('object')
     if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
         return _updated_person(activity, obj, owner)
+    if c2s_settings.is_settings(obj):
+        return _updated_settings(activity, obj, owner)
     if isinstance(obj, dict) and obj.get('type') == 'Feed':
         feed = _feed_named(_url(obj.get('id')), owner)
         if feed is None:
@@ -938,6 +941,18 @@ def _profile_picture(obj: dict, owner: User) -> File | None:
     if file is None:
         raise Refused('Validation failed: a picture is not yours or not there', 400)
     return file
+
+
+def _updated_settings(activity: dict, obj: dict, owner: User) -> dict:
+    """The owner's account settings, as the website's settings pages save them (C2S stage 32): the answer's object is
+    the settings document after the change. The log keeps only its address, as the settings are the owner's alone."""
+    try:
+        settings = c2s_settings.update(obj, owner)
+    except c2s_settings.SettingsRefused as refused:
+        raise Refused(str(refused), 400)
+    done = _logged({'type': 'Update', 'actor': activity['actor'],
+                    'object': {'type': 'Settings', 'id': settings['id']}})
+    return {**done, 'object': settings}
 
 
 def _updated_person(activity: dict, obj: dict, owner: User) -> dict:
@@ -1202,7 +1217,7 @@ def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
     if (kind in ('Create', 'Update') and c2s_mutes.is_filter(obj)) or \
             (kind == 'Delete' and c2s_mutes.own_filter(owner, obj) is not None):
         return 'write:filters', None
-    if kind == 'Update' and isinstance(activity.get('object'), dict) and activity['object'].get('type') in PERSON_TYPES:
+    if kind == 'Update' and isinstance(obj, dict) and (obj.get('type') in PERSON_TYPES or c2s_settings.is_settings(obj)):
         return 'write:accounts', None
     if kind in ('Add', 'Remove') and _url(activity.get('target')) != bookmarks_url(owner):
         return 'write:statuses', None

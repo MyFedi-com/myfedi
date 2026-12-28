@@ -56,8 +56,8 @@ Mastodon's PATCH); the write is the member's own act under `write:accounts`, as 
   no-store`, a `Settings` object: `@context` (the C2S context, with the new terms), `type`, `id`, the fields of S2,
   `languages` (every language the content languages may name: `{"id": n, "name": "…"}`, by name, as the website's
   checklist lists them) and `accountPages` (S4). No token: 401; another person's token: secure mode's refusal or 403;
-  the owner's without the scope: 403 `insufficient_scope`. A deleted or banned account: 404, as the other owner
-  reads.
+  the owner's without the scope: 403 `insufficient_scope`. A deleted account: 410, a banned one 404, as the other
+  owner reads (`local_actor_user`). A browser is sent to the profile.
 
 ### S2. The fields
 
@@ -65,8 +65,8 @@ Each is the website's column, its name in the C2S context, its values exactly th
 
 | Group | Field | Values | Column (page) |
 |---|---|---|---|
-| What is shown | `nsfw`, `nsfl`, `bots`, `reposters` | 0 show, 1 hide, 2 blur thumbnail, 3 semi-transparent | `hide_nsfw`, `hide_nsfl`, `ignore_bots`, `ignore_reposters` (filters) |
-| | `aiGenerated` | 0 show, 1 hide, 2 label as AI, 3 semi-transparent | `hide_gen_ai` (filters) |
+| What is shown | `nsfwPosts`, `nsflPosts`, `botPosts`, `reposterPosts` | 0 show, 1 hide, 2 blur thumbnail, 3 semi-transparent | `hide_nsfw`, `hide_nsfl`, `ignore_bots`, `ignore_reposters` (filters) |
+| | `aiGeneratedPosts` | 0 show, 1 hide, 2 label as AI, 3 semi-transparent | `hide_gen_ai` (filters) |
 | | `hideLowQuality` | boolean | `hide_low_quality` (filters) |
 | | `communityKeywordFilter` | text, at most the column's length | `community_keyword_filter` (filters) |
 | | `hideReadPosts` | boolean | `hide_read_posts` |
@@ -87,6 +87,11 @@ Each is the website's column, its name in the C2S context, its values exactly th
 | | `microblogPrivacy` | public, private | `microblogs_private` |
 | Email | `emailUnread`, `newsletter` | booleans | `email_unread`, `newsletter` |
 
+An unset column reads as the site treats it (`hide_nsfw` unset shows NSFW posts; `vote_privately` unset federates
+votes). The new terms are those the context names nowhere else: `defaultSort`, `indexable` and ActivityStreams'
+`manuallyApprovesFollowers` keep their existing meaning, and `nsfl` (a feed's boolean) is why the content fields end
+in `Posts`.
+
 Left out, as website-only or outside the four groups: the interface language, theme, interface, compaction, font,
 code style, keyboard shortcuts, community themes, instance details, additional CSS, the Markdown editor, low
 bandwidth mode, page length, profile layout, reading style, the microblog feed, feed auto-follow and auto-leave, the
@@ -101,11 +106,13 @@ daily usage limit (cookies of the browser's own).
   (`alpha_views.user_view`, `user_filters_languages` when the languages change, `filtered_out_communities` when a
   filter field changes). In a country with legal restrictions (`user_in_restricted_country`), `nsfw` and `nsfl` stay
   1 whatever is sent, as on the website, and the answer says so.
-- Accepted: 200 with the settings document as S1 reads it after the change, and `notice` when the restriction held
+- Accepted: 201 with the `Update`, as the outbox answers every activity, its `object` the settings document as S1 reads
+  it after the change (the activity log keeps only the object's type and address, never the settings), and `notice`
+  when the restriction held
   (`"NSFW content will be hidden due to legal restrictions in your country."`, the website's words). Nothing is
   federated: the website's save federates nothing either; peers read `discoverable`, `indexable` and
   `manuallyApprovesFollowers` when they next fetch the actor.
-- An `Undo` of such an `Update`: 400, as for a profile `Update`.
+- An `Undo` of such an `Update`: 422, as for any `Update` (only the outbox's undoable kinds are undone).
 
 ### S4. Account pages
 
@@ -128,7 +135,7 @@ website's, and the client says so; no list a client reads changes its order.
   through (the guard test of stage 31 covers the endpoint list) and the minimal actor naming `settings`.
 - The write: each field set and read back, against the website's own save of the same value (the same columns); every
   refusal (unknown field, each wrong value, another's id); all or nothing; the restricted-country rule and its
-  `notice`; the caches cleared; `Undo` refused.
+  `notice`; the caches cleared; `Undo` refused; the log keeping only the address; nothing federated.
 - The golden actor copies and the Lemmy route accounting updated for the new field and route.
 
 ## 7. Not in this stage

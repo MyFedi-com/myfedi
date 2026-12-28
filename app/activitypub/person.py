@@ -62,7 +62,9 @@ def c2s_terms(user) -> dict:
             'moderation': {'@id': 'c2s:moderation'}, 'reportKind': {'@id': 'c2s:reportKind'},
             **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in ('reports', 'bans', 'reviewQueue')},
             **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'}
-               for term in ('removePosts', 'removeComments', 'alsoResolveOthers')}}
+               for term in ('removePosts', 'removeComments', 'alsoResolveOthers')},
+            'settings': {'@id': 'c2s:settings', '@type': '@id'}, 'Settings': 'c2s:Settings',
+            **{term: {'@id': f'c2s:{term}'} for term in SETTINGS_TERMS}}
 
 
 MUTES_TERMS = {'blockedCommunities': 'blocked/communities', 'blockedServers': 'blocked/servers',
@@ -105,6 +107,23 @@ def notifications_url(user) -> str:
 def notification_url(user, notification_id: int) -> str:
     """One notification row's address, the read position a Read names."""
     return f'{notifications_url(user)}#{notification_id}'
+
+
+# The settings document's own terms (C2S stage 32), the fields app.activitypub.c2s_settings reads and changes that the
+# context names nowhere else: defaultSort, indexable and manuallyApprovesFollowers already mean the same there
+SETTINGS_TERMS = ('nsfwPosts', 'nsflPosts', 'botPosts', 'reposterPosts', 'aiGeneratedPosts', 'hideLowQuality',
+                  'communityKeywordFilter',
+                  'hideReadPosts', 'followedTagsInHome', 'defaultCommentSort', 'defaultFilter',
+                  'replyCollapseThreshold', 'replyHideThreshold', 'searchable', 'profileInSearch',
+                  'federateVotes', 'acceptPrivateMessages', 'showJoinedCommunities',
+                  'profileCommunityPosts', 'profileComments', 'profileFollowers', 'microblogPrivacy', 'emailUnread',
+                  'newsletter', 'contentLanguages', 'languages', 'accountPages', 'notice')
+
+
+def settings_url(user) -> str:
+    """The owner's settings document (C2S stage 32). Every actor names it, as naming it tells nothing; the read refuses
+    everyone but the owner."""
+    return f'{user.public_url()}/settings'
 
 
 def review_url(user) -> str:
@@ -254,6 +273,7 @@ def person_document(user) -> dict:
     actor['feedDirectory'] = feed_directory_url(user)
     actor['topics'] = topics_url(user)
     actor['reviewQueue'] = review_url(user)
+    actor['settings'] = settings_url(user)
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user),
                         feeds_url(user), feed_directory_url(user), topics_url(user)]
     if user.also_known_as:
