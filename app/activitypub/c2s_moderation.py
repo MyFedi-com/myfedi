@@ -15,6 +15,7 @@ from datetime import date, datetime
 from flask import g
 from sqlalchemy import select, true
 
+from app.rfc3339 import utc_z
 from app.activitypub.c2s_reading import _PG_INT_MAX, known_actor
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.util import find_liked_object
@@ -378,7 +379,7 @@ def report_item(report: Report, owner: User) -> dict:
     `content`, its kind and when it was made. The reporter is not named, as the website's queue does not."""
     item = {'type': 'Flag', 'id': report_url(owner, report), 'summary': report.reasons or '',
             'content': report.description or '', 'reportKind': _REPORT_KINDS.get(report.type, 'person'),
-            'published': report.created_at.isoformat(timespec='seconds') + 'Z'}
+            'published': utc_z(report.created_at, 'seconds')}
     if report.suspect_post_reply_id and (reply := db.session.get(PostReply, report.suspect_post_reply_id)):
         item['object'] = reply.ap_id
         item['inReplyTo'] = reply.post.ap_id
