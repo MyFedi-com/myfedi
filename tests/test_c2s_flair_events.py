@@ -302,6 +302,22 @@ def test_an_online_event_is_made_with_its_fields_in_utc_and_read_back_as_an_even
     assert any(tag.get('type') == FLAIR for tag in shown['tag'])
 
 
+def test_a_bare_event_is_wrapped_in_a_create_and_made_as_a_bare_page_is(world):
+    created = _created(_send(world, _event(world, tag=_tag(world, world['recipes']))))
+    assert created['type'] == 'Create' and created['object']['type'] == 'Event'
+    post = Post.query.filter_by(ap_id=created['object']['id']).one()
+    event = db.session.get(Event, post.id)
+    assert post.type == POST_TYPE_EVENT and [f.flair for f in post.flair] == ['Recipes']
+    assert (event.timezone, event.online, event.online_link) == ('Europe/Berlin', True, 'https://meet.example/soup')
+
+
+def test_a_bare_event_attributed_to_another_actor_is_refused_and_not_made(world):
+    before = Post.query.count()
+    response = _send(world, _event(world, attributedTo=world['other'].public_url()))
+    assert response.status_code == 403
+    assert Post.query.count() == before
+
+
 def test_an_event_in_person_keeps_its_place_and_is_free_with_no_limit_at_first(world):
     place = {'address': ' 1 Main St ', 'city': 'Nashua', 'country': 'US'}
     post = _made(world, _event(world, isOnline=None, onlineLink=None, location=place))

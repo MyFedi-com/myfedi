@@ -109,6 +109,10 @@ nothing in federation. *To verify:* whether upstream means it.
   list them, as the website's community, feed and front pages do. The Mastodon API keeps leaving them out (its clients
   have no event), and Timeline and Tube stay as the website's own Timeline and Tube, which hide them too. A spelling
   `C2S_KEYSET_PAGES` (`KEYSET_PAGES` with events shown) is passed down; nothing else in a listing changes.
+- **F8, a bare event (amendment, 2026-12-27, found by a client's live test).** An outbox wraps a bare object in a
+  Create (ActivityPub C2S §6.2.1), but only a `Note`, `Article`, `Page`, `Question` or `Feed`: a bare `Event` was
+  refused as "unsupported activity", though a `Create` of the same Event was made. `as_activity` now wraps an `Event`
+  too, with the same check that its `attributedTo` is the owner.
 
 ## 6. Tests
 

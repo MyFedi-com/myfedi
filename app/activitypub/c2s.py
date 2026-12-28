@@ -126,7 +126,7 @@ def as_activity(body: dict, owner: User) -> dict:
     """The activity the body is: a bare object wrapped in a Create, with its addressing; any `id` or `published` the
     client sent left out, and `actor` the owner."""
     _refuse_other_actor(body, 'actor', owner)
-    if body.get('type') in OBJECT_TYPES or body.get('type') in ('Question', 'Feed'):
+    if body.get('type') in OBJECT_TYPES or body.get('type') in ('Question', 'Feed', c2s_flair_events.EVENT_TYPE):
         _refuse_other_actor(body, 'attributedTo', owner)
         activity = {'type': 'Create', 'object': body}
         for field in _ADDRESS_FIELDS:
