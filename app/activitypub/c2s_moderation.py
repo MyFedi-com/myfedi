@@ -27,7 +27,8 @@ from app.permissions import domain_clause, domains_for, user_access
 from app.shared import community_bans, post_review
 from app.shared import post as shared_post
 from app.shared import reply as shared_reply
-from app.shared.report import escalate_report, ignore_report, moderator_refusal, resolve_report
+from app.shared.report import (escalate_report, escalation_reason, escalation_refusal, ignore_report, moderator_refusal,
+                               resolve_report)
 from app.utils import Authorised, can_moderate, can_moderate_at_all, html_to_text
 from app.visibility import visible_to_clause
 
@@ -363,13 +364,15 @@ def ignore(activity: dict, owner: User) -> str:
 
 
 def escalate(activity: dict, owner: User) -> str:
-    """M7: a `Flag` of a report passes it to the admins, with `content` the reason (required), as the website's
-    Escalate does (which asks no moderator_refusal)."""
+    """M7: a `Flag` of a report passes it to the admins, with `content` the reason (required), after the reporter's
+    description, as the website's Escalate keeps it; never a report about the owner themselves."""
     report, _community = _report(activity['object'], owner)
+    if (refusal := escalation_refusal(owner, report)) is not None:
+        raise Refused(refusal, 403)
     reason = plain(activity.get('content'))
     if not reason:
         raise Refused('Give the reason for the admins in content')
-    escalate_report(report, owner, reason[:REASON_MAX])
+    escalate_report(report, owner, escalation_reason(report, reason[:REASON_MAX]))
     return activity['object']
 
 
