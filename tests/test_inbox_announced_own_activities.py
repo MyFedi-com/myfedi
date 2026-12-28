@@ -9,6 +9,7 @@ import pytest
 
 from app import db
 from app.activitypub import routes as activitypub_routes
+from app.activitypub.dedupe import remember_undoable
 from app.models import (ActivityPubLog, CommunityBan, CommunityMember, InstanceRole, ModLog, Post, Report, UserBlock,
                         UserFollower, utcnow)
 from app.utils import add_to_modlog, set_setting
@@ -119,16 +120,20 @@ def test_an_unfollow_is_taken_only_from_the_follower(world, direct):
     assert CommunityMember.query.filter_by(user_id=world.victim.id).count() == (0 if direct else 1)
 
 
-def test_an_undo_that_names_a_follow_by_its_id_is_refused_too(world, monkeypatch):
+def test_an_undo_that_names_a_follow_by_its_id_leaves_it_to_the_follower(world):
+    """Looking the id up uses its record up, so a forged Undo must not, or the follower's own would find nothing."""
     make_community_member(world.victim, world.home)
     db.session.commit()
     follow = inbox_activity(world.victim, activity_type='Follow', object=world.home.ap_profile_id)
-    monkeypatch.setattr(activitypub_routes, 'resolve_undone', lambda uri, actor: follow)
+    remember_undoable(follow)
+    undo = _undo(world.victim, follow['id'])
 
-    _announced(world.announcer, _undo(world.victim, follow['id']))
-
-    assert CommunityMember.query.filter_by(user_id=world.victim.id).count() == 1
+    _announced(world.announcer, dict(undo))   # a copy: the dispatcher writes what it looked up into the Undo
     assert _last() == ('failure', REFUSED)
+    assert CommunityMember.query.filter_by(user_id=world.victim.id).count() == 1
+
+    dispatch(undo)
+    assert CommunityMember.query.filter_by(user_id=world.victim.id).count() == 0
 
 
 @pytest.mark.parametrize('kind', ['Follow', 'Accept', 'Reject', 'QuoteRequest', 'Announce'])
@@ -174,6 +179,20 @@ def test_an_announced_report_is_taken_only_from_the_contents_community(world, ow
     assert Report.query.count() == own
     if not own:
         assert _last() == ('failure', ELSEWHERE)
+
+
+@pytest.mark.parametrize('announcer', [None, 'home', 'announcer'], ids=['the reporter', 'its community', 'another'])
+def test_a_report_is_withdrawn_only_by_the_reporter(world, announcer):
+    """Not even the content's own community may withdraw it for them."""
+    flag = inbox_activity(world.admin, activity_type='Flag', object=world.post.ap_id, summary='spam')
+    dispatch(flag)
+    undo = _undo(world.admin, flag)
+
+    dispatch(undo) if announcer is None else _announced(getattr(world, announcer), undo)
+
+    assert Report.query.count() == (0 if announcer is None else 1)
+    if announcer:
+        assert _last() == ('failure', REFUSED)
 
 
 def test_an_announced_report_of_a_person_is_refused(world):

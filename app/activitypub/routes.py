@@ -2366,9 +2366,6 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     if not isinstance(core_activity['object'], dict) or 'type' not in core_activity['object']:
                         log_incoming_ap(id, APLOG_NOTYPE, APLOG_FAILURE, saved_json, 'Undo object is not an activity with a type')
                         return
-                    if announced and only_its_actor_may_send(core_activity, community):   # its object is known only now
-                        log_incoming_ap(id, APLOG_ANNOUNCE, APLOG_FAILURE, saved_json, ANNOUNCED_FOR_ITS_ACTOR)
-                        return
                     if core_activity['object']['type'] == 'Follow':  # Unsubscribe from a community or user
                         target_ap_id = core_activity['object']['object']
                         target = find_actor_or_create_cached(target_ap_id)
@@ -4493,14 +4490,17 @@ OWN_ACTIVITY_TYPES = ('Follow', 'Accept', 'Reject', 'Announce', 'QuoteRequest')
 
 def only_its_actor_may_send(activity: dict, community: Community | None) -> bool:
     """Whether an activity inside an Announce, or the one it undoes, is no community's to pass on: a follow or its
-    answer, a boost, a quote request, a personal block or a site ban. Ask it before any arm acts, as those arms take
-    `user` for the proven sender. A Block is a community's own only when it names a community as its target and
-    `community`, the announcer, is one; Lemmy and PieFed send a site ban directly, never announced. An Undo that names
-    its object by id is answered once the object is looked up."""
+    answer, a boost, a quote request, a personal block, a site ban or the withdrawal of a report. Ask it before any arm
+    acts, as those arms take `user` for the proven sender. A Block is a community's own only when it names a community
+    as its target and `community`, the announcer, is one; Lemmy and PieFed send a site ban directly, never announced. An
+    Undo that names its object by id alone is refused too: only what its actor sent here directly can be looked up
+    (resolve_undone), and the lookup uses the record up, which would leave the actor's own Undo with nothing to find."""
     if activity['type'] == 'Undo':
         undone = activity.get('object')
+        if isinstance(undone, str):
+            return True
         return isinstance(undone, dict) and undone.get('type') != 'Undo' and 'type' in undone and \
-            only_its_actor_may_send(undone, community)
+            (undone['type'] == 'Flag' or only_its_actor_may_send(undone, community))
     if activity['type'] == 'Block':
         target = activity.get('target')
         return community is None or not isinstance(target, str) or target.count('/') < 4
