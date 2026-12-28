@@ -28,6 +28,7 @@ from app.tokens.validate import ratio
 from app.community_look import DEFAULT_LOOK, SIDEBAR_BOXES, default_mode, look_of, shown_boxes
 from app.merged_theme import theme_owner
 from app.merged_theme import current_choice, may_choose
+from app.emoji_favourites import POPULAR_REACTIONS
 from app.merged_theme import postable
 from app.tokens import community_styled, context_banner
 from app.tokens.preview import bridge
@@ -266,5 +267,6 @@ def register(app) -> None:
         community_look=community_look, flair_look=flair_look, customize_link=_customize_link,
         token_preview_bridge=_token_preview_bridge, merged_theme_owner=_merged_theme_owner,
         merged_theme_form=_merged_theme_form, postable_members=_postable_members, context_banner=_context_banner, community_styled=community_styled,
-        theme_swatch=tokens.theme_swatch, own_set_shown=tokens.own_set_shown, rail_followed_tags=rail_followed_tags)
+        theme_swatch=tokens.theme_swatch, own_set_shown=tokens.own_set_shown, rail_followed_tags=rail_followed_tags,
+        popular_reactions=POPULAR_REACTIONS)
     app.jinja_env.filters['field_html'] = _field_html

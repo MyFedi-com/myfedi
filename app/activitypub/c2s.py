@@ -16,7 +16,7 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls, \
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls, c2s_reactions, \
     c2s_settings
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import bookmarks_url, conversations_url, feed_posts_url, notification_url
@@ -390,17 +390,35 @@ def _vote_effect(row, owner: User) -> int:
     return 0 if vote is None or not vote.effect else (1 if vote.effect > 0 else -1)
 
 
-def _cast(row, direction: str, auth: Authorised) -> None:
-    """Casts or reverses a vote through the shared action for the row's kind."""
+def _cast(row, direction: str, auth: Authorised, emoji: str | None = None) -> None:
+    """Casts or reverses a vote, with a reaction's emoji when it is one, through the shared action for the row's
+    kind."""
     if isinstance(row, Post):
-        shared_post.vote_for_post(row.id, direction, True, None, SRC_API, auth)
+        shared_post.vote_for_post(row.id, direction, True, emoji, SRC_API, auth)
     else:
-        shared_reply.vote_for_reply(row.id, direction, True, None, SRC_API, auth)
+        shared_reply.vote_for_reply(row.id, direction, True, emoji, SRC_API, auth)
+
+
+def _react(activity: dict, row, owner: User, auth: Authorised) -> dict:
+    """A Like with `content`, a reaction (stage 33, E2): the owner's upvote carrying the emoji. Over a plain upvote it
+    sets the emoji, over another emoji it replaces it, over a downvote it becomes the upvote; the same reaction again
+    changes nothing."""
+    emoji = c2s_reactions.chosen_emoji(activity['content'], owner)
+    if _vote_effect(row, owner) != 1 or c2s_reactions.own_emoji(row, owner) != emoji:
+        _cast(row, 'upvote', auth, emoji)
+        if _vote_effect(row, owner) != 1 or c2s_reactions.own_emoji(row, owner) != emoji:
+            raise Refused('This vote is not allowed here', 403)
+    return _logged(_served(activity, row.ap_id))
 
 
 def _vote(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A Like or Dislike. A repeated one changes nothing, as the shared vote would toggle it off."""
+    """A Like or Dislike. A repeated one changes nothing, as the shared vote would toggle it off. A Like with `content`
+    is a reaction; a reaction is an upvote, so a Dislike with one is refused."""
     row = _seen_object(_url(activity.get('object')), owner)
+    if 'content' in activity:
+        if activity['type'] == 'Dislike':
+            raise Refused('A reaction is an upvote', 400)
+        return _react(activity, row, owner, auth)
     wanted = 1 if activity['type'] == 'Like' else -1
     if _vote_effect(row, owner) != wanted:
         _cast(row, _DIRECTIONS[activity['type']], auth)
@@ -1108,8 +1126,9 @@ def _is_saved(row, owner: User) -> bool:
 
 def reader_state(obj, owner: User) -> dict:
     """What the owner may do with a post or comment they read, and has done: `downvotable`, `downvoted` and `saved`; for
-    a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and `localOnly`; and `moderation`, the
-    moderation acts they may take on it, when any (`c2s_moderation.acts`)."""
+    a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and `localOnly`; its reactions,
+    `reactable` and `reacted` (`c2s_reactions.reaction_state`); and `moderation`, the moderation acts they may take
+    on it, when any (`c2s_moderation.acts`)."""
     post = obj if isinstance(obj, Post) else obj.post
     banned = _banned_from(owner)
     state = {'downvotable': can_downvote(owner, post.community, banned), 'downvoted': _vote_effect(obj, owner) == -1,
@@ -1118,6 +1137,7 @@ def reader_state(obj, owner: User) -> dict:
         state['boostable'] = shared_post.may_boost(owner, obj)
         state['boosted'] = db.session.query(PostBoost.id).filter_by(user_id=owner.id, post_id=obj.id).first() is not None
         state.update(c2s_polls.poll_state(obj, owner))
+    state.update(c2s_reactions.reaction_state(obj, owner, banned))
     if moderation := c2s_moderation.acts(obj, owner):
         state['moderation'] = moderation
     return state

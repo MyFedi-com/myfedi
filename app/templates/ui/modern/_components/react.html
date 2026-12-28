@@ -1,5 +1,4 @@
 {#- Emoji reactions, the list so far and the picker. Import `with context`. -#}
-{% set POPULAR = ['👍', '🎉', '❤️', '🚀', '💯', '🙏', '👀', '😆', '🤣', '🥰', '🤩', '🤔', '😎', '🥳', '🤯', '😢', '😠', '💀', '🤡', '👏', '🍿', '🎯', '‼️', '🚩'] %}
 
 {# `item` is a Post (`kind` 'post') or a PostReply ('comment'). The reactions so far and, for a member who may upvote
     here, a picker. Each reaction and each emoji in the picker is a submit button of a real form posting to the route
@@ -43,7 +42,7 @@
           replace the picker, its search box and popular set with them #}
       <div class="m-emoji-favourites" hx-get="{{ ('/post/' if kind == 'post' else '/comment/') ~ item.id }}/emoji_list" hx-trigger="toggle from:closest details once" hx-target="this" hx-swap="innerHTML"></div>
       <div class="m-emoji-grid" role="group" aria-label="{{ _('Popular emoji') }}">
-        {%- for emoji in POPULAR %}<button type="submit" name="emoji" value="{{ emoji }}">{{ emoji }}</button>{% endfor -%}
+        {%- for emoji in popular_reactions %}<button type="submit" name="emoji" value="{{ emoji }}">{{ emoji }}</button>{% endfor -%}
       </div>
     </form>
   </details>

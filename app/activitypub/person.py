@@ -64,6 +64,8 @@ def c2s_terms(user) -> dict:
             **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'}
                for term in ('removePosts', 'removeComments', 'alsoResolveOthers')},
             'settings': {'@id': 'c2s:settings', '@type': '@id'}, 'Settings': 'c2s:Settings',
+            'reactionEmoji': {'@id': 'c2s:reactionEmoji', '@type': '@id'},
+            **{term: {'@id': f'c2s:{term}'} for term in REACTION_TERMS},
             **{term: {'@id': f'c2s:{term}'} for term in SETTINGS_TERMS}}
 
 
@@ -120,10 +122,21 @@ SETTINGS_TERMS = ('nsfwPosts', 'nsflPosts', 'botPosts', 'reposterPosts', 'aiGene
                   'newsletter', 'contentLanguages', 'languages', 'accountPages', 'notice')
 
 
+# A read item's reaction terms and the picker's (C2S stage 33), from app.activitypub.c2s_reactions
+REACTION_TERMS = ('reactions', 'reactable', 'reacted', 'emoji', 'count', 'popular', 'favourites', 'results',
+                  'favouritesPage')
+
+
 def settings_url(user) -> str:
     """The owner's settings document (C2S stage 32). Every actor names it, as naming it tells nothing; the read refuses
     everyone but the owner."""
     return f'{user.public_url()}/settings'
+
+
+def reaction_emoji_url(user) -> str:
+    """The owner's reaction picker (C2S stage 33, E4). Every actor names it, as naming it tells nothing; the read
+    refuses everyone but the owner."""
+    return f'{user.public_url()}/emoji'
 
 
 def review_url(user) -> str:
@@ -274,6 +287,7 @@ def person_document(user) -> dict:
     actor['topics'] = topics_url(user)
     actor['reviewQueue'] = review_url(user)
     actor['settings'] = settings_url(user)
+    actor['reactionEmoji'] = reaction_emoji_url(user)
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user),
                         feeds_url(user), feed_directory_url(user), topics_url(user)]
     if user.also_known_as:

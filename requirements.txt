@@ -80,3 +80,4 @@ segno
 msgpack>=1.2.3
 setuptools>=78.1.1
 coloraide==8.17
+emoji~=2.16

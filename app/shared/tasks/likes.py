@@ -1,8 +1,9 @@
 from app.extensions import celery
+from app.activitypub.custom_emoji import reaction_emoji, reaction_tag
 from app.activitypub.signature import default_context, publish_async_posts, send_post_request, HttpSignature
 from app.federation_urls import activity_id
 from app.local_only import refused_outbound
-from app.models import Post, PostReply, User, ActivityBatch, Community, PollChoiceVote, PollChoice, PostVote, PostReplyVote, utcnow
+from app.models import federation_base, Post, PostReply, User, ActivityBatch, Community, PollChoiceVote, PollChoice, PostVote, PostReplyVote, utcnow
 from app.shared.tasks import task_selector
 from app.utils import user_banned_from_community, instance_banned, get_task_session, patch_db_session
 from app.visibility import community_never_held
@@ -103,6 +104,8 @@ def send_vote(user_id, object, vote_to_undo, vote_direction, emoji):
         }
         if emoji:
             vote_public['content'] = emoji
+            if emoji.startswith(':') and (custom := reaction_emoji(user, emoji, session)) is not None:
+                vote_public['tag'] = [reaction_tag(custom, federation_base(object))]
 
         # Create undo
         if vote_to_undo:
