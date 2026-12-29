@@ -287,7 +287,7 @@ def shown_as_admin_ids(domain_id: int | None) -> list[int]:
 
 def _grant_held_sql(user_id_sql: str, from_tiers: bool = True) -> str:
     """SQL true when the account `user_id_sql` (a column or a bind parameter) holds an unexpired grant of a role that
-    confers something, the test `holds_any_grant` and `holds_any_grant_sql` share. Without `from_tiers`, a grant that
+    confers something, the test `holds_any_grant` and `holds_given_grant` share. Without `from_tiers`, a grant that
     came with a subscription does not count (`holds_given_grant`)."""
     return ('EXISTS (SELECT 1 FROM role_grant rg JOIN role r ON r.id = rg.role_id WHERE rg.user_id = ' + user_id_sql +
             " AND (rg.expires_at IS NULL OR rg.expires_at > timezone('utc', now())) "
@@ -295,10 +295,11 @@ def _grant_held_sql(user_id_sql: str, from_tiers: bool = True) -> str:
             'AND (r.built_in OR EXISTS (SELECT 1 FROM role_permission rp WHERE rp.role_id = r.id)))')
 
 
-def holds_any_grant_sql(user_id_column: str) -> str:
-    """`holds_any_grant` as a raw-SQL condition on the column `user_id_column` (`bi.user_id`), for a statement that
-    must leave every privileged account out, user 1 included. The column is the caller's own literal, never input."""
-    return f'({user_id_column} = 1 OR {_grant_held_sql(user_id_column)})'
+def holds_given_grant_sql(user_id_column: str) -> str:
+    """`holds_given_grant` as a raw-SQL condition on the column `user_id_column` (`bi.user_id`), for a statement that
+    must leave out every account an admin gave a role, and user 1. The column is the caller's own literal, never
+    input."""
+    return f'({user_id_column} = 1 OR {_grant_held_sql(user_id_column, from_tiers=False)})'
 
 
 def holds_any_grant(user_id: int) -> bool:
@@ -313,8 +314,8 @@ def holds_any_grant(user_id: int) -> bool:
 
 def holds_given_grant(user_id: int) -> bool:
     """`holds_any_grant` without the roles that come with a subscription (`via_tier`): whether an admin gave the account
-    a role, or it is user 1. It is what protects staff from somebody who holds a permission on one domain; a member who
-    pays for a tier is not staff.
+    a role, or it is user 1. A member who pays for a tier is not staff. It is what protects staff from somebody who holds
+    a permission on one domain, from a community's moderators, and from being blocked.
     """
     if user_id == 1:
         return True

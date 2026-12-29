@@ -12,7 +12,7 @@ from app.extensions import db
 from app.constants import NOTIF_MODERATION, NOTIF_REPORT_ESCALATION, REPORT_STATE_DISCARDED, REPORT_STATE_ESCALATED, \
     REPORT_STATE_NEW, REPORT_STATE_RESOLVED
 from app.models import Community, Notification, Post, PostReply, Report, User, utcnow
-from app.permissions import holds_any_grant, may_act_on_user, user_access
+from app.permissions import holds_given_grant, may_act_on_user, user_access
 from app.utils import add_to_modlog, get_recipient_language, shorten_string
 
 
@@ -185,9 +185,9 @@ def moderator_refusal(actor: User, report: Report, community: Community) -> str 
 
     Never a report about themselves, nor about someone above them: an admin is above everyone but another admin; a
     holder of 'moderate all communities' or 'administer all communities' who may act on the suspect's account
-    (instance-wide, or on its domain when it holds no grant) ranks above every community role; otherwise anyone holding
-    a grant (site staff) is above them, and an owner of the community is above its other moderators. A report about no
-    account is the queue's alone.
+    (instance-wide, or on its domain when no admin gave it a role) ranks above every community role; otherwise anyone
+    an admin gave a role (site staff) is above them, unlike a member whose role came with a subscription, and an owner
+    of the community is above its other moderators. A report about no account is the queue's alone.
     """
     if report.suspect_user_id is None:
         return None
@@ -201,7 +201,7 @@ def moderator_refusal(actor: User, report: Report, community: Community) -> str 
     if any(may_act_on_user(actor, suspect, permission)
            for permission in ('moderate all communities', 'administer all communities')):
         return None
-    if holds_any_grant(suspect.id) or (community.is_owner(suspect) and not community.is_owner(actor)):
+    if holds_given_grant(suspect.id) or (community.is_owner(suspect) and not community.is_owner(actor)):
         return ABOVE_REFUSAL
     return None
 

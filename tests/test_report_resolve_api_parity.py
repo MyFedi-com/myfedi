@@ -13,9 +13,9 @@ from flask import url_for
 from app import cache, db
 from app.constants import REPORT_STATE_DISCARDED, REPORT_STATE_ESCALATED, REPORT_STATE_NEW, \
     REPORT_STATE_RESOLVED, REPORT_TYPE_MESSAGE, REPORT_TYPE_POST, REPORT_TYPE_REPLY
-from app.models import ChatMessage, CommunityMember, Conversation, ModLog, Post, PostReply, Report
+from app.models import ChatMessage, CommunityMember, Conversation, ModLog, Post, PostReply, Report, RoleGrant
 from app.shared.report import ABOVE_REFUSAL, SELF_REFUSAL, ignore_report, moderator_refusal
-from tests.factories import grant_permission, make_admin, make_community, make_post, make_post_reply, make_user
+from tests.factories import grant_permission, make_admin, make_community, make_post, make_post_reply, make_user, staff_role
 from tests.v193_helpers import csrf, logged_in
 
 SURFACES = {'alpha': '/api/alpha', 'v3': '/api/v3', 'v4': '/api/v4'}
@@ -201,6 +201,21 @@ def test_the_web_queues_own_permission_ranks_above_an_owner(world):
     report = _report(world, 'post', author=world['owner'])
     assert moderator_refusal(holder, report, world['community']) is None
     assert moderator_refusal(holder, _report(world, 'post', author=holder), world['community']) == SELF_REFUSAL
+
+
+def test_a_moderator_acts_on_a_report_about_a_paying_member(world):
+    """A role that came with a subscription ranks nobody above a community's moderators; owning the community still does,
+    and so does a role an admin gave."""
+    moderator, community = world['moderator'], world['community']
+    payer = make_user(None, 'rppayer', local=True)
+    for person in (payer, world['owner']):
+        db.session.add(RoleGrant(user_id=person.id, role_id=staff_role().id, via_tier=True))
+    db.session.commit()
+    report = _report(world, 'post', author=payer)
+    assert moderator_refusal(moderator, report, community) is None
+    assert moderator_refusal(moderator, _report(world, 'post', author=world['owner']), community) == ABOVE_REFUSAL
+    grant_permission(payer, 'ban users')
+    assert moderator_refusal(moderator, report, community) == ABOVE_REFUSAL
 
 
 def test_the_refusal_names_why(world):

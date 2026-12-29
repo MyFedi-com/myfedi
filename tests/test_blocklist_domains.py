@@ -15,9 +15,9 @@ import app.shared.blocklist as shared_blocklist
 from app import db
 from app.constants import SRC_API
 from app.models import Blocklist, BlocklistItem, BlocklistJoinRequest, BlocklistMember, UserBlock, \
-    _community_following_instance_ids
-from app.permissions import holds_any_grant, holds_any_grant_sql
-from tests.factories import admin_role, grant_role, make_community_member, make_user
+    RoleGrant, _community_following_instance_ids
+from app.permissions import holds_given_grant, holds_given_grant_sql
+from tests.factories import admin_role, grant_role, make_community_member, make_user, staff_role
 from tests.test_per_domain_object_ids import FIRST_BASE, SHOP, SHOP_BASE, TOKEN, captured
 from tests.two_domains import FIRST, request_on
 
@@ -139,16 +139,39 @@ def test_a_privileged_account_on_a_blocklist_is_never_blocked_through_it(app, si
     assert {block.blocked_id for block in UserBlock.query.filter_by(blocker_id=sites.hal.id)} == {plain.id, newcomer.id}
 
 
-def test_the_grant_test_in_sql_agrees_with_holds_any_grant(app, sites):
+def test_a_paying_member_on_a_blocklist_is_blocked_through_it(app, sites, acting):
+    """A role that came with a subscription is not staff's, both when somebody subscribes and when the list grows."""
+    payer, later = _payer(sites, 'payer'), _payer(sites, 'laterpayer')
+    acting.user = sites.hal
+    blocklist = Blocklist(user_id=sites.rem.id, title='Rems', machine_name='remslist')
+    db.session.add(blocklist)
+    db.session.commit()
+    db.session.add(BlocklistItem(blocklist_id=blocklist.id, user_id=payer.id))
+    db.session.commit()
+
+    shared_blocklist.join_blocklist(blocklist, SRC_API, 'token')
+    shared_blocklist.add_to_blocklist(blocklist, later.id, federate=False)
+    assert {block.blocked_id for block in UserBlock.query.filter_by(blocker_id=sites.hal.id)} == {payer.id, later.id}
+
+
+def _payer(sites, name):
+    """An account whose role, with a permission, came with a subscription."""
+    payer = make_user(sites.peer, name)
+    db.session.add(RoleGrant(user_id=payer.id, role_id=staff_role().id, via_tier=True))
+    db.session.commit()
+    return payer
+
+
+def test_the_grant_test_in_sql_agrees_with_holds_given_grant(app, sites):
     """The rule exists twice, in SQL and in Python, and the two must agree."""
     admin = make_user(sites.peer, 'boss')
     grant_role(admin, admin_role())
-    plain = make_user(sites.peer, 'plain')
-    for user_id in (1, admin.id, plain.id):  # user 1 counts whether or not it holds a grant
-        in_sql = db.session.execute(db.text(f'SELECT {holds_any_grant_sql("CAST(:id AS integer)")}'),
+    plain, payer = make_user(sites.peer, 'plain'), _payer(sites, 'payer')
+    for user_id in (1, admin.id, plain.id, payer.id):  # user 1 counts whether or not it holds a grant
+        in_sql = db.session.execute(db.text(f'SELECT {holds_given_grant_sql("CAST(:id AS integer)")}'),
                                     {'id': user_id}).scalar()
-        assert in_sql is holds_any_grant(user_id) is (user_id != plain.id)
-    assert holds_any_grant(0) is False
+        assert in_sql is holds_given_grant(user_id) is (user_id in (1, admin.id))
+    assert holds_given_grant(0) is False
 
 
 def test_a_communitys_following_instances_leave_out_every_hosted_domain(app, sites):

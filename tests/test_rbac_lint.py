@@ -191,6 +191,8 @@ def test_anywhere_is_asked_only_by_menus():
 
 # About the whole instance on purpose: what is acted on has no home domain, so no scoped grant could reach it.
 UNSCOPED_ON_PURPOSE = {
+    # may_reset_password: only an instance-wide holder resets the password of somebody who holds a role
+    'permissions.py': {'administer all users': 1},
     'community/routes.py': {'administer all communities': 1},   # fixup_from_remote: a remote community
     # the person list, and a remote instance's people for the people page and Mastodon's directory
     'reads/users.py': {'administer all users': 2},
@@ -237,8 +239,8 @@ def test_the_template_scan_reads_nested_parentheses():
 
 def held_anywhere_routes_that_neither_filter_nor_name_an_object():
     """Each function under `@permission_held_anywhere(...)` that neither filters to the holder's domains (`scope_for`,
-    `creatable_domains`) nor asks about one object (`user_access(..., on=...)`, `may_act_on_user`). In such a route, a
-    holder on domain X would see or act on everything.
+    `creatable_domains`) nor asks about one object (`user_access(..., on=...)`, `may_act_on_user`,
+    `may_reset_password`). In such a route, a holder on domain X would see or act on everything.
     """
     found = []
     for path in python_files():
@@ -249,7 +251,7 @@ def held_anywhere_routes_that_neither_filter_nor_name_an_object():
                        for d in node.decorator_list):
                 continue
             calls = [n for n in ast.walk(node) if isinstance(n, ast.Call)]
-            if not any(call_name(c) in ('scope_for', 'may_act_on_user', 'creatable_domains') or
+            if not any(call_name(c) in ('scope_for', 'may_act_on_user', 'may_reset_password', 'creatable_domains') or
                        (call_name(c) == 'user_access' and any(k.arg == 'on' for k in c.keywords)) for c in calls):
                 found.append(f'{rel(path)}:{node.name}')
     return found

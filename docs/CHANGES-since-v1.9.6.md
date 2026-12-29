@@ -1196,6 +1196,10 @@ a role an admin gave still does (`holds_given_grant` in `app/permissions.py`). W
 staff could until now not ban, edit, delete or act on the reports of any paying member there. They still cannot reset
 the password of one, as the link would sign them in with the member's roles (`may_reset_password`).
 
+Such a role makes nobody staff to other members either. A member can block a paying member through the client APIs and a
+shared blocklist, which refuse only somebody an admin gave a role, and a community's moderators can act on a report about
+one. A blocklist someone already follows blocks such a member once they are added to it again, or it is joined again.
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

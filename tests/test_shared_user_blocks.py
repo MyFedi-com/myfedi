@@ -1,8 +1,8 @@
 """`block_another_user`, `unblock_another_user` and `bot_challenge_user` in app/shared/user.py, each through its web arm
 (SRC_WEB) and its API arm (SRC_API).
 
-A block is refused when `holds_any_grant` is true for the target: a holder of the built-in Admin role or of a role with
-at least one permission, or user id 1. So the helpers use up id 1 first.
+A block is refused when `holds_given_grant` is true for the target: somebody an admin gave the built-in Admin role or a
+role with at least one permission, or user id 1. So the helpers use up id 1 first.
 """
 from types import SimpleNamespace
 
@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app import db
 from app.constants import NOTIF_USER, SRC_API, SRC_WEB
 from app.models import (BotChallenge, ChatMessage, Conversation,
-                         NotificationSubscription, Role, UserBlock, role_grant)
+                         NotificationSubscription, Role, RoleGrant, UserBlock, role_grant)
 from app.shared.user import block_another_user, bot_challenge_user, unblock_another_user
 from tests.factories import staff_role, admin_role, bearer, grant_role, make_instance, make_user, web_ctx
 
@@ -150,6 +150,20 @@ def test_block_another_user_allows_a_target_holding_an_unprivileged_role(app, db
 
     assert returned == s.blocker.id
     assert db.session.query(UserBlock).count() == 1
+
+
+def test_a_paying_member_whose_tier_carries_a_role_can_be_blocked_unless_an_admin_gave_them_one(app, db_session):
+    s = _seed_blockers()
+    db.session.add(RoleGrant(user_id=s.target.id, role_id=staff_role().id, via_tier=True))
+    db.session.commit()
+    assert block_another_user(s.target.id, SRC_API, bearer(s.blocker)) == s.blocker.id
+    assert db.session.query(UserBlock).count() == 1
+
+    unblock_another_user(s.target.id, SRC_API, bearer(s.blocker))
+    _give_role(s.target, 'Admin')
+    with pytest.raises(Exception, match='cannot_block_admin_or_staff'):
+        block_another_user(s.target.id, SRC_API, bearer(s.blocker))
+    assert db.session.query(UserBlock).count() == 0
 
 
 def test_block_another_user_refuses_an_admin_who_also_holds_another_role(app, db_session):

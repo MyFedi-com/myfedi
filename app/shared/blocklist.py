@@ -11,7 +11,7 @@ from app.extensions import db, cache, celery
 from app.activitypub.signature import send_post_request, default_context, RsaKeys
 from app.constants import *
 from app.federation_urls import activity_id
-from app.permissions import holds_any_grant, holds_any_grant_sql
+from app.permissions import holds_given_grant, holds_given_grant_sql
 from app.storefront import primary_domain, domain_authority, instance_id_of
 from app.models import User, Blocklist, blocklist_base, BlocklistMember, BlocklistItem, BlocklistJoinRequest, utcnow, \
     _local_subscriber_ids, remove_blocklist_locally, unapply_blocklist_from_user
@@ -51,7 +51,7 @@ def apply_blocklist_to_user(blocklist_id: int, user_id: int):
         FROM "blocklist_item" bi
         WHERE bi.blocklist_id = :blocklist_id AND bi.user_id != :user_id
           AND NOT EXISTS (SELECT 1 FROM "user_block" ub WHERE ub.blocker_id = :user_id AND ub.blocked_id = bi.user_id)
-          AND NOT ''' + holds_any_grant_sql('bi.user_id') + '''
+          AND NOT ''' + holds_given_grant_sql('bi.user_id') + '''
     '''), params)
     db.session.execute(text('''
         DELETE FROM "notification_subscription"
@@ -64,8 +64,8 @@ def apply_blocklist_to_user(blocklist_id: int, user_id: int):
 
 def _apply_item_to_subscribers(blocklist_id: int, blocked_id: int):
     """A new account was added to the blocklist - block it on behalf of every local subscriber."""
-    if holds_any_grant(blocked_id):
-        return  # admin and staff cannot be blocked (every role counts, as in block_another_user)
+    if holds_given_grant(blocked_id):
+        return  # admin and staff cannot be blocked, as in block_another_user
     params = _block_params(blocklist_id=blocklist_id, blocked_id=blocked_id)
     db.session.execute(text('''
         INSERT INTO "user_block" (blocker_id, blocked_id, created_at, blocked_via_blocklist)

@@ -18,7 +18,7 @@ from app.shared.tasks import task_selector
 from app.user.utils import purge_user_then_delete, purge_remote_user_then_delete
 from app.utils import authorise_api_user, record_ip_ban, blocked_users, render_template, add_to_modlog, gibberish, user_access, \
     recipients_for
-from app.permissions import holds_any_grant, may_ban
+from app.permissions import holds_any_grant, holds_given_grant, may_ban
 import app.activitypub.signature as ap_signature   # the modules: app.activitypub.util reaches this one (cycle)
 import app.activitypub.util as ap_util
 import app.chat.util as chat_util
@@ -45,9 +45,8 @@ def block_another_user(person_id, src, auth=None):
             flash(_('You cannot block yourself.'), 'error')
             return
 
-    # Every role counts: reading one user_role row let a multi-role admin be blocked
     person = db.session.get(User, person_id)
-    if person is not None and holds_any_grant(person.id):
+    if person is not None and holds_given_grant(person.id):
         if src == SRC_API:
             raise Exception('cannot_block_admin_or_staff')
         else:
