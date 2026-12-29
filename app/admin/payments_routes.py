@@ -32,6 +32,7 @@ from app.local_names import local_named, split_local_name
 from app.organizer_reward import (PAYING_PROVIDERS, CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, reward_offers, threshold)
 from app.payments.adapters import adapter_for
+from app.payments.signup_domain import domain_fault, signup_fault
 from app.referral import MAX_PER_CODE_SETTING
 from app.payments.adapters.base import ProviderError
 from app.payments.screening import blocked_countries
@@ -45,8 +46,8 @@ from app.payments.core import end_refunded, refresh_access
 from app.roles import describe_scopes, may_attach, may_manage_offer, permission_scopes, set_offer_roles
 from app.payments.discounts import DISCOUNT_KINDS
 from app.payments.gifts import AUTO, REFERRAL_BENEFIT_SETTING, Benefit, default_referral_choice, \
-    deletable as gift_deletable, delete_gift_code, referral_benefit
-from app.payments.offers import LINK, money, offers_changed, offers_on, period_text, tiers_on
+    deletable as gift_deletable, delete_gift_code, referral_benefit, referral_tiers
+from app.payments.offers import LINK, money, offers_changed, offers_on, period_text
 from app.storefront import clear_domain_cache, domain_rows
 from app.tier_roles import offer_roles, sync_tier_roles
 from app.utils import get_setting, login_required, permission_required, render_template, roles_with, set_setting
@@ -169,7 +170,7 @@ def _page(stripe_form=None, settings_form=None, btcpay_form=None, paypal_form=No
                            key_set=credentials_available(), source=_stripe_source(), stripe_form=stripe_form,
                            complimentary_offer=Offer.query.filter_by(provider_kind=COMPLIMENTARY).order_by(Offer.id).first(),
                            settings_form=settings_form, offers=offers, offer_domains=offer_domains,
-                           offers_picked=offers_picked,
+                           offers_picked=offers_picked, signup_warnings=_signup_warnings(),
                            import_form=FlaskForm(), currency=get_setting(CURRENCY_SETTING),
                            webhook_url=url_for('payments.payment_webhook', kind='stripe', _external=True),
                            required_events=REQUIRED_EVENTS, retention=get_setting(RETENTION_SETTING),
@@ -676,7 +677,7 @@ def _benefit_choices(domain, own: bool) -> list[tuple[str, str]]:
     of its tiers or to any offer). The default (domain None) chooses from every tier on offer, and may be automatic:
     the cheapest tier, one billing period. `own` leaves the automatic choice out, for one member's code.
     """
-    tiers = tiers_on(domain) if domain is not None else _gift_tiers()
+    tiers = referral_tiers(domain) if domain is not None else _gift_tiers()
     tier_ids = {offer.id for offer in tiers}
     discounts = [code for code in PromoCode.query.filter(PromoCode.kind.in_(DISCOUNT_KINDS), PromoCode.owner_id.is_(None))
                  .order_by(PromoCode.code) if code.offer_id is None or code.offer_id in tier_ids]
@@ -884,6 +885,38 @@ def _domain_choices() -> list[tuple[int, str]]:
     return [(row.id, row.domain) for row in domain_rows() if row.id is not None]
 
 
+def _fill_domains(form) -> None:
+    """Fill an offer form's choices of domains: where it is sold, and its sign-up domain, which must federate."""
+    form.domains.choices = _domain_choices()
+    form.signup_domain_id.choices = [(0, _('The domain they sign up on'))] + \
+        [(row.id, row.domain) for row in domain_rows() if row.id is not None and row.federates and not row.is_onion]
+    if form.signup_domain_id.data is None:   # an offer without one, and a post that leaves it out
+        form.signup_domain_id.data = 0
+
+
+def _signup_domain_refused(form, offer: Offer, subscription: bool) -> bool:
+    """Whether the sign-up domain the form names cannot be `offer`'s, with the reason on the form."""
+    home = next((row for row in domain_rows() if row.id == form.signup_domain_id.data), None) \
+        if form.signup_domain_id.data else None
+    if home is None:
+        return False
+    fault = _('Only a subscription can have a sign-up domain.') if not subscription \
+        else domain_fault(home, offer, form.offer_group.data)
+    if fault is None and form.domains.data and home.id not in form.domains.data:
+        fault = _('The sign-up domain must be one of the domains this is sold on.')
+    if fault is not None:
+        form.signup_domain_id.errors = [*form.signup_domain_id.errors, fault]
+    return fault is not None
+
+
+def _signup_warnings() -> list[str]:
+    """Each offer that cannot be chosen on another domain than its sign-up domain, with why."""
+    offers = Offer.query.filter(Offer.active.is_(True), Offer.signup_domain_id.isnot(None)).order_by(Offer.id).all()
+    faults = [(offer.title, signup_fault(offer)) for offer in offers]
+    return [_('%(offer)s cannot be chosen when joining from another domain. %(reason)s', offer=title, reason=fault)
+            for title, fault in faults if fault is not None]
+
+
 def _names_a_paid_domain(offer: Offer) -> bool:
     """Whether a paid domain charges this offer at registration, so it must stay on offer."""
     return DomainConfig.query.filter_by(registration_offer_id=offer.id).first() is not None
@@ -903,6 +936,8 @@ def _save_offer(form: OfferForm, offer: Offer) -> bool:
         except CurrencyRefused:
             form.price_id.errors.append(_('That price is in a different currency from the rest of this site.'))
             return False
+    if _signup_domain_refused(form, offer, offer.kind == 'subscription'):
+        return False
     offer.provider_kind = 'stripe'
     offer.title = form.title.data
     offer.provider_price_id = form.price_id.data
@@ -911,6 +946,7 @@ def _save_offer(form: OfferForm, offer: Offer) -> bool:
     offer.donor_days = None if offer.kind == 'subscription' else form.donor_days.data
     offer.position = form.position.data or 0
     offer.active = form.active.data
+    offer.signup_domain_id = form.signup_domain_id.data or None
     _save_domains(offer, form)
     return True
 
@@ -952,6 +988,8 @@ def _save_btcpay_offer(form: BtcpayOfferForm, offer: Offer) -> bool:
     if not form.active.data and _names_a_paid_domain(offer):
         form.active.errors.append(_('A paid domain charges this at registration. Change the domain first.'))
         return False
+    if _signup_domain_refused(form, offer, bool(form.interval.data)):
+        return False
     if not currency:
         set_setting(CURRENCY_SETTING, code.lower())
     offer.provider_kind = 'btcpay'
@@ -965,6 +1003,7 @@ def _save_btcpay_offer(form: BtcpayOfferForm, offer: Offer) -> bool:
     offer.donor_days = None if offer.kind == 'subscription' else form.donor_days.data
     offer.position = form.position.data or 0
     offer.active = form.active.data
+    offer.signup_domain_id = form.signup_domain_id.data or None
     _save_domains(offer, form)
     return True
 
@@ -974,6 +1013,8 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
     amount given. False, with the reason on the form."""
     if not form.active.data and _names_a_paid_domain(offer):
         form.active.errors.append(_('A paid domain charges this at registration. Change the domain first.'))
+        return False
+    if _signup_domain_refused(form, offer, bool(form.plan_id.data)):
         return False
     if form.plan_id.data:
         try:
@@ -1006,6 +1047,7 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
     offer.donor_days = None if offer.kind == 'subscription' else form.donor_days.data
     offer.position = form.position.data or 0
     offer.active = form.active.data
+    offer.signup_domain_id = form.signup_domain_id.data or None
     _save_domains(offer, form)
     return True
 
@@ -1016,7 +1058,7 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
 def admin_payments_paypal_offer_add():
     """Make a PayPal offer, from a plan or a one-off amount."""
     form = PaypalOfferForm(currency=(get_setting(CURRENCY_SETTING) or '').upper())
-    form.domains.choices = _domain_choices()
+    _fill_domains(form)
     if form.validate_on_submit() and _save_paypal_offer(form, Offer()):
         flash(_('Offer saved.'))
         return redirect(url_for('admin.admin_payments'))
@@ -1027,7 +1069,7 @@ def admin_payments_paypal_offer_add():
 def _edit_paypal_offer(offer: Offer):
     """The edit page of a PayPal offer."""
     form = PaypalOfferForm(obj=offer)
-    form.domains.choices = _domain_choices()
+    _fill_domains(form)
     if request.method == 'GET':
         form.plan_id.data = offer.provider_price_id
         form.amount.data = from_minor(offer.amount_minor, offer.currency)
@@ -1046,7 +1088,7 @@ def _edit_paypal_offer(offer: Offer):
 def admin_payments_btcpay_offer_add():
     """Make a BTCPay offer."""
     form = BtcpayOfferForm(currency=(get_setting(CURRENCY_SETTING) or '').upper())
-    form.domains.choices = _domain_choices()
+    _fill_domains(form)
     if form.validate_on_submit() and _save_btcpay_offer(form, Offer()):
         flash(_('Offer saved.'))
         return redirect(url_for('admin.admin_payments'))
@@ -1057,7 +1099,7 @@ def admin_payments_btcpay_offer_add():
 def _edit_btcpay_offer(offer: Offer):
     """The edit page of a BTCPay offer."""
     form = BtcpayOfferForm(obj=offer)
-    form.domains.choices = _domain_choices()
+    _fill_domains(form)
     if request.method == 'GET':
         form.amount.data = from_minor(offer.amount_minor, offer.currency)
         form.currency.data = offer.currency.upper()
@@ -1091,7 +1133,7 @@ def admin_payments_link_add():
 def admin_payments_offer_add():
     """Make a Stripe offer from a price."""
     form = OfferForm()
-    form.domains.choices = _domain_choices()
+    _fill_domains(form)
     if form.validate_on_submit() and _save_offer(form, Offer()):
         flash(_('Offer saved.'))
         return redirect(url_for('admin.admin_payments'))
@@ -1112,7 +1154,7 @@ def admin_payments_offer_edit(offer_id):
     if offer.provider_kind == 'paypal':
         return _edit_paypal_offer(offer)
     form = OfferForm(obj=offer)
-    form.domains.choices = _domain_choices()
+    _fill_domains(form)
     if request.method == 'GET':
         form.price_id.data = offer.provider_price_id
         form.domains.data = [row.site_domain_id for row in OfferDomain.query.filter_by(offer_id=offer.id)]

@@ -23,6 +23,8 @@
             </div>
         {% endif -%}
 
+        {% for warning in signup_warnings %}<div class="alert alert-warning" role="alert">{{ warning }}</div>{% endfor %}
+
         <h3>{{ _('Stripe') }}</h3>
         <p>
             {% if source == 'stored' -%}

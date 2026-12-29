@@ -803,6 +803,10 @@ TIER_TITLE = _l('Signing up asks for the tier, period and payment method separat
                 'alike up to the first comma or bracket, as in Gold, monthly (Card).')
 
 
+SIGNUP_DOMAIN = _l('For a subscription that pays for membership: whoever joins with it gets their account on this domain, '
+                   'whichever domain they sign up on.')
+
+
 class OfferForm(FlaskForm):
     """An offer sold through Stripe. Its amount and period are read from the price it names."""
 
@@ -816,6 +820,7 @@ class OfferForm(FlaskForm):
     position = IntegerField(_l('Position'), validators=[Optional(), NumberRange(min=0, max=100000)], default=0)
     active = BooleanField(_l('Offered to members'), default=True)
     domains = SelectMultipleField(_l('Domains (none means all)'), choices=[], coerce=int, validators=[Optional()])
+    signup_domain_id = SelectField(_l('Accounts of new members belong to'), choices=[], coerce=int, description=SIGNUP_DOMAIN)
     save = SubmitField(_l('Save'))
 
 
@@ -986,6 +991,7 @@ class BtcpayOfferForm(FlaskForm):
     position = IntegerField(_l('Position'), validators=[Optional(), NumberRange(min=0, max=100000)], default=0)
     active = BooleanField(_l('Offered to members'), default=True)
     domains = SelectMultipleField(_l('Domains (none means all)'), choices=[], coerce=int, validators=[Optional()])
+    signup_domain_id = SelectField(_l('Accounts of new members belong to'), choices=[], coerce=int, description=SIGNUP_DOMAIN)
     save = SubmitField(_l('Save'))
 
 
@@ -1017,6 +1023,7 @@ class PaypalOfferForm(FlaskForm):
     position = IntegerField(_l('Position'), validators=[Optional(), NumberRange(min=0, max=100000)], default=0)
     active = BooleanField(_l('Offered to members'), default=True)
     domains = SelectMultipleField(_l('Domains (none means all)'), choices=[], coerce=int, validators=[Optional()])
+    signup_domain_id = SelectField(_l('Accounts of new members belong to'), choices=[], coerce=int, description=SIGNUP_DOMAIN)
     save = SubmitField(_l('Save'))
 
 

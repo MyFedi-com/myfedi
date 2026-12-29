@@ -22,6 +22,7 @@
   {{ field(form.password2) }}
   {% if tier_groups %}{{ radios(form.tier_name) }}{{ radios(form.tier_period, inline=true) }}{{ radios(form.tier_method, inline=true) }}
   {%- elif paid_offer and tiers|length > 1 %}{{ radios(form.tier) }}{% endif %}
+  {% for tier, domain in elsewhere.items() %}<p class="m-hint">{{ _('%(tier)s: your account is made on %(domain)s, so your address will be your user name followed by @%(domain)s.', tier=tier, domain=domain) }}</p>{% endfor %}
   {% if (site.registration_mode != 'Open' or paid_offer) and form.question -%}
   <div class="m-field">{# the question is rendered Markdown, which a <label> may not hold #}
     <div class="m-label" id="{{ form.question.id }}_label">{{ form.question.label.text | safe }}</div>

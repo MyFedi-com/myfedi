@@ -367,15 +367,17 @@ class TestJoining:
             assert registration_checkout(joiner()) == ('refused', 451)
         assert screening.call_args.args[0].id == env.duke.id and not provider.called
 
-    def test_a_tier_no_longer_offered_falls_back_to_the_domains(self, env, provider):
+    def test_a_tier_no_longer_offered_is_refused_never_replaced(self, env, provider):
         self.register(env, tier=env.duke.id)
         env.duke.active = False
         db.session.commit()
         provider.reset_mock()
         with env.app.test_request_context('/', base_url=env.base):
             g.site = env.site
-            registration_checkout(joiner())
-        assert provider.call_args.args[0].id == env.knight.id
+            page, status = registration_checkout(joiner())
+            page = page.get_data(as_text=True)
+        assert status == 503 and not provider.called
+        assert 'nothing was charged' in page and f'joiner@{env.home.domain}' in page
 
 
 class TestTierQuestions:

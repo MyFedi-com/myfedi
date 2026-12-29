@@ -17,6 +17,7 @@
     {%- endif %}
     <table class="m-table m-table-text">
       <tbody>
+        {% if account %}<tr><th scope="row">{{ _('Your account') }}</th><td>{{ account }}</td></tr>{% endif %}
         <tr><th scope="row">{{ _('For') }}</th><td>{{ offer.title }}</td></tr>
         <tr><th scope="row">{{ _('Covers') }}</th><td>
           {%- if summary.ends %}{{ _('%(start)s to %(end)s. It does not renew by itself.', start=summary.starts.strftime('%Y-%m-%d'), end=summary.ends.strftime('%Y-%m-%d')) }}

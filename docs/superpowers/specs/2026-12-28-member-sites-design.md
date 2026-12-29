@@ -79,6 +79,16 @@ wrong tier. It must look on the account's home domain, and refuse rather than su
 **Logging in.** A bare name means this domain's account (2026-10-19). The payment result page and the verification mail
 therefore give the full handle and link to the home domain.
 
+**As built** (`app/payments/signup_domain.py`, migration `a6d2e8c4f1b9`):
+
+- With a code typed, the name is checked once the code is known, since the code may give another tier than the one chosen
+  and must not be tried before the captcha.
+- A referral code admits to the domain it is used on. It never gives a tier whose sign-up domain is another one, and its
+  discount cannot be used for such a tier.
+- Only a subscription may have a sign-up domain, and it must be sold there. A domain that is one cannot be deleted.
+- A country is declined when either domain declines it.
+- The provider sends the browser back to the home domain, except from an onion.
+
 ## 6. The owner's role (MS2, MS4)
 
 Linking a domain to a member makes a role for it from one constant, `SITE_OWNER_PERMISSIONS`, each limited to that domain.

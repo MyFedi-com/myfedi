@@ -7,7 +7,7 @@ from wtforms.validators import ValidationError, DataRequired, Email, EqualTo, Le
 
 from app.local_names import local_named
 from app.models import User, Community, Feed, Blocklist
-from app.storefront import current_storefront, paid_registration
+from app.storefront import DomainInfo, current_storefront, paid_registration
 from app.utils import MultiCheckboxField, CaptchaField, captcha_enabled, captcha_kind, get_setting
 from app.user_names import validate_user_name_charset
 from app.form_choices import select_choices
@@ -53,7 +53,26 @@ class TotpLoginForm(FlaskForm):
     submit = SubmitField(_l('Log In'))
 
 
+def name_in_use(name: str, domain: DomainInfo):
+    """Why an account called `name` cannot be made on `domain`, a message, or None: names are unique per domain."""
+    name = name.strip()
+    user = User.query.filter(local_named(User, name, domain)).first()
+    if user is not None:
+        return _l('This username was used in the past and cannot be reused.') if user.deleted \
+            else _l('An account with this user name already exists.')
+    if any(model.query.filter(local_named(model, name, domain)).first() is not None for model in (Community, Feed)) \
+            or Blocklist.query.filter(Blocklist.machine_name == name.lower(), Blocklist.ap_id.is_(None)).first() is not None:
+        return _l('This name is in use already.')
+    return None
+
+
 class RegistrationForm(FlaskForm):
+    """Making an account, on the web and in the apps' APIs. The name is checked on the domain being registered on; a
+    caller that makes the account on another sets `name_domain`, or `check_name` False where only a code decides which,
+    and then asks name_in_use itself."""
+    name_domain = None
+    check_name = True
+
     user_name = StringField(_l('User name'), validators=[DataRequired(), Length(min=3, max=50)],
                             render_kw={'autofocus': True, 'autocomplete': 'username'})
     # The honeypot. Its name means nothing to an autofiller, and the template hides it from people, screen readers and
@@ -98,26 +117,9 @@ class RegistrationForm(FlaskForm):
 
         validate_user_name_charset(user_name)
 
-        # A name is unique on the domain the account will belong to, the one being registered on
-        domain = current_storefront()
-        user = User.query.filter(local_named(User, user_name.data.strip(), domain)).first()
-        if user is not None:
-            if user.deleted:
-                raise ValidationError(_l('This username was used in the past and cannot be reused.'))
-            else:
-                raise ValidationError(_l('An account with this user name already exists.'))
-
-        community = Community.query.filter(local_named(Community, user_name.data.strip(), domain)).first()
-        if community is not None:
-            raise ValidationError(_l('This name is in use already.'))
-
-        feed = Feed.query.filter(local_named(Feed, user_name.data.strip(), domain)).first()
-        if feed is not None:
-            raise ValidationError(_('This name is in use already.'))
-
-        blocklist = Blocklist.query.filter(Blocklist.machine_name == user_name.data.strip().lower(), Blocklist.ap_id == None).first()
-        if blocklist is not None:
-            raise ValidationError(_('This name is in use already.'))
+        taken = name_in_use(user_name.data, self.name_domain or current_storefront()) if self.check_name else None
+        if taken is not None:
+            raise ValidationError(taken)
 
     def validate_password(self, password):
         if not password.data:

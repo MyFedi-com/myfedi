@@ -15,6 +15,7 @@ from app.tier_roles import sync_tier_roles
 from app.payments.discounts import DISCOUNT_KINDS
 from app.payments.holding import held_until
 from app.payments.offers import tiers_on
+from app.payments.signup_domain import account_domain
 from app.storefront import current_storefront, primary_domain, domain_rows, paid_registration
 from app.utils import get_setting
 
@@ -126,8 +127,14 @@ def default_referral_benefit(domain) -> Benefit | None:
 
 
 def tier_sold_on(offer: Offer, domain) -> bool:
-    """Whether `offer` is one of `domain`'s membership tiers (`tiers_on`): what a gift that admits there must be."""
-    return offer.id in {tier.id for tier in tiers_on(domain)}
+    """Whether a referral code can give `offer` on `domain` (`referral_tiers`)."""
+    return offer.id in {tier.id for tier in referral_tiers(domain)}
+
+
+def referral_tiers(domain) -> list[Offer]:
+    """The tiers a referral code can give on `domain`: those whose accounts belong to the domain joined on. A referral
+    code admits to that one, and gives what it gives there."""
+    return [offer for offer in tiers_on(domain) if offer.signup_domain_id in (None, domain.id)]
 
 
 def _resolve(chosen: dict, domain) -> Benefit | None:
@@ -144,7 +151,7 @@ def _benefit_of(kind, offer_id, periods, discount_id, domain):
     """One choice as a Benefit: AUTO is one billing period of the cheapest tier on `domain`. None where there is no tier
     for that, and _GONE where the tier or discount code chosen is no more. `kind` must be one of BENEFIT_KINDS."""
     if kind == AUTO:
-        tiers = tiers_on(domain)
+        tiers = referral_tiers(domain)
         return Benefit(offer=tiers[0], periods=1) if tiers else None
     if kind == 'gift':
         offer = db.session.get(Offer, offer_id) if offer_id else None
@@ -223,7 +230,8 @@ def sold_on(code: PromoCode, domain) -> bool:
     if code.kind in DISCOUNT_KINDS and code.offer_id is None:
         return True
     offer = db.session.get(Offer, code.offer_id) if code.offer_id else None
-    return offer is not None and tier_sold_on(offer, domain)
+    return offer is not None and offer.id in {tier.id for tier in tiers_on(domain)} \
+        and account_domain(offer, domain) is not None
 
 
 def join_domain(code: PromoCode):

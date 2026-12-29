@@ -85,7 +85,7 @@ from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, IpBan, AllowedInst
     BlockedImage, CmsPage, Notification, Emoji, user_file, InstanceRole, Conversation, SiteDomain, \
     instance_row_referenced
 from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
-from app.tables.payments import Referral
+from app.tables.payments import Offer, Referral
 from app.referral import GENERATOR_CHOICES
 from app.storefront import clear_domain_cache, home_storefront, primary_domain, default_domain, storefront_url, \
     domain_by_id, hosted_instance_ids, instance_id_of, domain_authority, domain_base_url, acting_as_primary, \
@@ -454,6 +454,8 @@ def admin_domains_delete(domain_id):
         flash(_('The primary domain cannot be deleted.'), 'error')
     elif row.is_default:
         flash(_('The default domain cannot be deleted: make another domain the default first.'), 'error')
+    elif Offer.query.filter_by(signup_domain_id=row.id).first() is not None:
+        flash(_("An offer makes its members' accounts on this domain. Change the offer first."), 'error')
     elif domain_has_owners(row.id):
         flash(_('A domain with accounts or communities cannot be deleted.'), 'error')
     elif _drop_empty_microblogs(row.id) or instance_row_referenced(db.session.connection(), row.instance_id):

@@ -4,6 +4,7 @@
 {% block body %}
 <div class="m-row"><a href="{{ url_for('admin.admin_payments_ledger') }}">{{ _('Payment ledger') }}</a> <a href="{{ url_for('admin.admin_payments_codes') }}">{{ _('Gift and referral codes') }}</a></div>
 {% if not key_set %}<div class="m-notice m-notice-warning" role="alert">{{ _('PAYMENT_SECRETS_KEY is not set, or is not valid, so credentials cannot be stored and stored ones cannot be used. Run "flask generate-payment-key", put the result in the environment, restart, and back the key up apart from the database.') }}</div>{% endif %}
+{% for warning in signup_warnings %}<p class="m-notice m-notice-warning" role="alert">{{ warning }}</p>{% endfor %}
 {% call section('payments-stripe', _('Stripe')) %}
 <p>{% if source == 'stored' %}{{ _('Stripe credentials are stored, encrypted. They cannot be shown. Blank fields keep what is stored.') }}{% elif source == 'environment' %}{{ _('Stripe is using credentials from the environment. Import them here so they can be managed on this page.') }}{% else %}{{ _('Stripe is not connected.') }}{% endif %}</p>
 {% if source == 'environment' %}{{ send(url_for('admin.admin_payments_stripe_import'), _('Import from the environment'), style='') }}{% endif %}

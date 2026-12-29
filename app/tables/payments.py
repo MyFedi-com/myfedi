@@ -44,6 +44,9 @@ class Offer(db.Model):
     position = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     created_at = db.Column(db.DateTime, default=utcnow)
+    # the domain an account made by choosing it belongs to; NULL: the one signed up on (app/payments/signup_domain.py)
+    signup_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='SET NULL',
+                                                           name='fk_offer_signup_domain'))
 
 
 class OfferDomain(db.Model):

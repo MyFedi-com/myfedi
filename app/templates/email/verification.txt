@@ -1,5 +1,7 @@
 Hello {{ user.display_name() }},
 
+Your account is {{ user.lemmy_link() }}.
+
 To verify your email address, please open this link:
 
 {{ verify_url }}

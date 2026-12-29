@@ -65,6 +65,9 @@
                                 {% elif paid_offer and tiers|length > 1 -%}
                                     {{ render_field(form.tier) }}
                                 {% endif -%}
+                                {% for tier, domain in elsewhere.items() -%}
+                                    <p class="form-text">{{ _('%(tier)s: your account is made on %(domain)s, so your address will be your user name followed by @%(domain)s.', tier=tier, domain=domain) }}</p>
+                                {% endfor -%}
                                 {% if site.registration_mode != "Open" or paid_offer %}
                                     {% if form.question -%}
                                         <div class="mb-3 required">{# the question is rendered Markdown, which a <label> may not hold #}<div class="form-label" id="{{ form.question.id }}_label">{{ form.question.label.text | safe }}</div>

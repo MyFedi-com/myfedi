@@ -1169,6 +1169,16 @@ A moderation log entry is public only when the domain it is about publishes its 
 entry about none of ours. It used to follow the domain the moderator was on, so one domain's setting could publish what
 was done on another (`add_to_modlog` in `app/utils.py`). Entries already written keep what they have.
 
+**An offer's sign-up domain** (2026-12-28, migration `a6d2e8c4f1b9`, `offer.signup_domain_id`, empty on every offer until
+an admin sets it): an account made by choosing the offer belongs to that domain, whichever domain the form is on. The
+name has to be free there, and the form, the page before paying and the verification mail show the full address. A gift
+code for the offer does the same. A referral code admits to the domain it is used on, so it neither gives such a tier nor
+takes money off it. The admin pages refuse a domain where the account would never lapse; while the domain takes nobody,
+the offer is not offered elsewhere and Admin > Payments says why (`app/payments/signup_domain.py`).
+
+An unfinished registration is now paid for on the account's home domain, whichever one it logs in on. If that domain no
+longer sells the tier chosen, the payment is refused; the domain's own tier used to be charged in its place.
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

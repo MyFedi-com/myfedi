@@ -4,6 +4,7 @@ import random
 import string
 import secrets
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 from unicodedata import normalize
 
@@ -21,13 +22,14 @@ from wtforms.validators import Length, Optional
 from app import plugins
 from app.extensions import cache, db
 from app.activitypub.util import users_total
-from app.auth.forms import ADDRESS_REFUSED, LoginForm, RegistrationForm, account_with_address
+from app.auth.forms import ADDRESS_REFUSED, LoginForm, RegistrationForm, account_with_address, name_in_use
 from app.constants import NOTIF_REGISTRATION
+from app.domain_config import effective
 from app.email import send_address_taken_email, send_password_reset_email, send_verification_email
 from app.ldap_utils import sync_user_to_ldap, login_with_ldap
 from app.local_names import local_named
 from app.storefront import (DomainInfo, paid_registration, current_storefront, primary_domain, domain_base_url, domain_for_host, home_storefront,
-                            instance_id_of, signup_open_to)
+                            instance_id_of, link_host, signup_open_to)
 from app.permission_cache import permissions_changed
 from app.models import Notification, Site, User, UserRegistration, UserTrustedDevice, utcnow, Role, \
     dummy_password_hash, verify_password_hash
@@ -42,7 +44,8 @@ from app.payments.offers import money
 from app.payments.discounts import discounted, find_discount_code, usable as discount_usable
 from app.payments.gifts import GiftUnavailable, checking_codes, find_gift_code, sold_on, start_gift
 from app.payments.registration import registration_checkout, registration_offer, registration_tiers
-from app.payments.tier_choice import ask_in_groups
+from app.payments.signup_domain import account_domain
+from app.payments.tier_choice import ask_in_groups, tier_name
 from app.shared.sign_up_blocks import email_blocked, user_email_blocked
 from app.utils import record_ip_ban, blocked_referrers, captcha_enabled, finalize_user_setup, get_request, \
     get_setting, gibberish, ip_address, is_safe_redirect_target, markdown_to_html, render_template, \
@@ -50,6 +53,7 @@ from app.utils import record_ip_ban, blocked_referrers, captcha_enabled, finaliz
     actor_contains_blocked_words, get_site_as_dict, decode_captcha
 from app.user_names import RESERVED_USER_NAMES, USER_NAME_CHARSET_RE, user_name_is_taken
 from app.shared.tasks import task_selector
+from app.tables.payments import Offer
 
 
 ALPHABET = string.ascii_letters + string.digits
@@ -183,7 +187,10 @@ def handle_abandoned_open_instance():
 def register_on_paid_domain(form):
     """/register where it costs a first fee, for any of the domain's tiers. Only the site's Closed mode closes it:
     payment is the gate, so no application question applies, and money isn't taken for an application an admin may
-    refuse. It does not reach OAuth, LDAP or a directory's password. An admin's gift code admits for free on any
+    refuse. The account belongs to the tier's sign-up domain (account_domain), where its name must be free; with a code,
+    which may give another tier than the one chosen, that is asked once the code is known.
+
+    It does not reach OAuth, LDAP or a directory's password. An admin's gift code admits for free on any
     domain that sells its tier, a discount code takes money off, and with referral codes on, a referral code admits
     with what it gives there; an empty one means paying.
     """
@@ -209,52 +216,65 @@ def register_on_paid_domain(form):
         if request.method == 'GET':
             form.tier.data = form.tier.data or offer.id
             form.question.data = normalise(request.args.get('ref') or request.args.get('code'))
+        page = partial(render_registration_form, form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
+        chosen = registration_offer(form.tier.data) if form.tier.data else offer
+        form.name_domain, form.check_name = account_domain(chosen, here), not (form.question.data or '').strip()
         if request.method == 'POST' and not onion_proof_refused(form, 'register') and form.validate_on_submit():
-            if (form.question.data or '').strip():
+            if not form.check_name:
                 with checking_codes():
                     gift = find_gift_code(form.question.data)
                 discount = find_discount_code(form.question.data) if gift is None else None
                 if gift is not None and sold_on(gift, here):
-                    return process_registration_form(form, gift=gift)
+                    return _join(form, page, account_domain(db.session.get(Offer, gift.offer_id), here), gift=gift)
                 if gift is not None:
                     form.question.errors = list(form.question.errors) + [_('That code cannot be used on this site.')]
-                    return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
+                    return page()
                 if discount is not None:
-                    chosen = registration_offer(form.tier.data) if form.tier.data else offer
                     if chosen.id == (form.tier.data or offer.id) and discounted(discount, chosen) is not None:
-                        return process_registration_form(form, paid=True, tier=chosen, discount=discount)
+                        return _join(form, page, form.name_domain, paid=True, tier=chosen, discount=discount)
                     form.question.errors = list(form.question.errors) + [_('That code cannot be used for this tier.')]
-                    return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
+                    return page()
                 if referral:
                     # A referral code that gives a discount admits a paying account with it held; any other goes the
                     # referral path: free, with its gift, or refused if the code is wrong
                     referrer = referrer_for(form.question.data, here)
                     discount = referral_discount(referrer, here) if referrer is not None else None
                     if discount is not None:
-                        chosen = registration_offer(form.tier.data) if form.tier.data else offer
                         if chosen.id == (form.tier.data or offer.id) and discount_usable(discount) \
+                                and form.name_domain.id == here.id \
                                 and not referral_discount_refused(referrer, here) \
                                 and discounted(discount, chosen) is not None:
-                            return process_registration_form(form, paid=True, tier=chosen, discount=discount,
-                                                             referrer=referrer)
+                            return _join(form, page, here, paid=True, tier=chosen, discount=discount, referrer=referrer)
                         db.session.rollback()   # ends referrer_for's row lock
                         form.question.errors = list(form.question.errors) + [_('That code cannot be used for this tier.')]
-                        return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
-                    return process_registration_form(form)
+                        return page()
+                    return _join(form, page, here)
                 form.question.errors = list(form.question.errors) + [_('Invalid code')]
-                return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
-            chosen = registration_offer(form.tier.data) if form.tier.data else offer
+                return page()
             if chosen.id != (form.tier.data or offer.id):
                 if tier_groups:
                     form.tier_name.errors = [_('That tier is not sold for that period with that payment method.')]
                 else:
                     form.tier.errors = list(form.tier.errors) + [_('Choose one of the tiers.')]
             else:
-                return process_registration_form(form, paid=True, tier=chosen)
+                return process_registration_form(form, paid=True, tier=chosen, home=form.name_domain)
     return render_registration_form(form, paid_offer=offer, tiers=tiers, tier_groups=tier_groups)
 
 
-def process_registration_form(form, paid=False, tier=None, gift=None, discount=None, referrer=None):
+def _join(form, page, home: DomainInfo, **admitted):
+    """Register with a code, on `home`, the domain it turned out to make the account on: back to `page` with the reason
+    when the name is taken there, else on with what the code `admitted` (process_registration_form)."""
+    if (taken := name_in_use(form.user_name.data, home)) is not None:
+        db.session.rollback()   # ends the code's row lock
+        form.user_name.errors = [*form.user_name.errors, taken]
+        return page()
+    return process_registration_form(form, home=home, **admitted)
+
+
+def process_registration_form(form, paid=False, tier=None, gift=None, discount=None, referrer=None, home=None):
+    """Make the account a valid `form` asks for, or refuse it: a reserved or blocked name, a blocked address, referrer or
+    country. `home` is the domain it will belong to, the one registered on without it; both domains' blocked countries
+    count."""
     # One reserved-name list, shared with the OAuth signup path
     disallowed_usernames = RESERVED_USER_NAMES
     ip = ip_address()
@@ -271,7 +291,7 @@ def process_registration_form(form, paid=False, tier=None, gift=None, discount=N
     if is_restricted_by_referrer():
         return redirect_with_session_cookie("auth.please_wait")
 
-    if is_country_blocked(country):
+    if is_country_blocked(country, home):
         return render_template("generic_message.html", title=_("Application declined"),
                                message=_("Sorry, we are not accepting registrations from your country."))
 
@@ -279,10 +299,11 @@ def process_registration_form(form, paid=False, tier=None, gift=None, discount=N
         if user_ip_banned() or user_cookie_banned():   # an account that could never log in shouldn't be charged for
             return render_template("generic_message.html", title=_("Application declined"),
                                    message=_("Sorry, we are not accepting registrations from you."))
-        return register_new_user(form, ip, country, referrer=referrer, paid=True, tier=tier, discount=discount)
+        return register_new_user(form, ip, country, referrer=referrer, paid=True, tier=tier, discount=discount,
+                                 home=home)
 
     if gift is not None:
-        return register_new_user(form, ip, country, gift=gift)
+        return register_new_user(form, ip, country, gift=gift, home=home)
 
     referrer = None
     if referral_mode_on(g.site):
@@ -335,24 +356,27 @@ def is_restricted_by_referrer():
     return False
 
 
-def is_country_blocked(country):
+def is_country_blocked(country, home=None):
+    """Whether this domain, or `home`, the one the account will belong to, declines registrations from `country`."""
     if not country:
         return False
 
     blocked_countries = get_setting("auto_decline_countries", "").split("\n")
+    if home is not None:
+        blocked_countries += (effective(home)["auto_decline_countries"] or "").split("\n")
     return any(
         country_code.strip().upper() == country.upper()
         for country_code in blocked_countries
     )
 
 
-def register_new_user(form, ip, country, referrer=None, paid=False, tier=None, gift=None, discount=None):
+def register_new_user(form, ip, country, referrer=None, paid=False, tier=None, gift=None, discount=None, home=None):
     verification_token = random_token(16)
     form.user_name.data = form.user_name.data.strip()
     normalize_username(form)
 
     try:
-        user = create_new_user(form, ip, country, verification_token, referrer, pending=paid, gift=gift)
+        user = create_new_user(form, ip, country, verification_token, referrer, pending=paid, gift=gift, home=home)
     except GiftUnavailable:
         flash(_('Invalid code'), 'error')
         return redirect(url_for('auth.register'))
@@ -362,6 +386,9 @@ def register_new_user(form, ip, country, referrer=None, paid=False, tier=None, g
         user.pending_promo_code_id = discount.id if discount else None
         db.session.commit()
         return registration_checkout(user)
+
+    if home is not None and home.id != current_storefront().id:
+        flash(_('Your account is %(account)s. Use that name to log in here.', account=user.lemmy_link()))
 
     if requires_email_verification(user):
         mail_new_account(user, form.real_email.data)
@@ -392,12 +419,14 @@ def normalize_username(form):
         )
 
 
-def create_new_user(form, ip, country, verification_token, referrer=None, pending=False, gift=None):
-    """The account `form` asks for. Where its address already has an account (and the form did not say so:
+def create_new_user(form, ip, country, verification_token, referrer=None, pending=False, gift=None, home=None):
+    """The account `form` asks for, on `home` or, without it, on the domain registered on.
+
+    Where its address already has an account (and the form did not say so:
     forms.tells_taken_address), it is made without an address. It can then never be verified, so never used, but its
     name is taken and its password answers "check your email", as any unverified account's, so whoever signed up can't
     tell that the address was taken."""
-    storefront = current_storefront()
+    storefront = home or current_storefront()
     address_taken = account_with_address(form.real_email.data) is not None
     user = User(
         user_name=form.user_name.data,
@@ -633,7 +662,16 @@ def oauth_client_id(provider):
     return current_app.config[f"{provider.upper()}_OAUTH_CLIENT_ID"]
 
 
+def tiers_elsewhere(tiers, tier_groups: bool) -> dict[str, str]:
+    """Each tier, called what the form calls it, whose accounts belong to another domain than this: that domain's
+    host."""
+    here = current_storefront()
+    homes = [(tier_name(tier) if tier_groups else tier.title, account_domain(tier, here)) for tier in tiers]
+    return {name: link_host(home) for name, home in homes if home.id != here.id}
+
+
 def render_registration_form(form, paid_offer=None, tiers=(), tier_groups=False):
+    """The registration page: open, by application or code, paid for with `tiers`, or closed."""
     paid = paid_registration(current_storefront())
     registration_open = paid_offer is not None if paid \
         else signup_open_to(current_storefront(), referral_mode_on(g.site))
@@ -644,7 +682,7 @@ def render_registration_form(form, paid_offer=None, tiers=(), tier_groups=False)
 
     return render_template("auth/register.html", title=_("Register"), form=form, site=g.site,
                            registration_open=registration_open, paid_offer=paid_offer, tiers=tiers,
-                           tier_groups=tier_groups,
+                           tier_groups=tier_groups, elsewhere=tiers_elsewhere(tiers, tier_groups),
                            paid_price=money(paid_offer.amount_minor, paid_offer.currency) if paid_offer else None,
                            onion_proof=prepare_onion_proof(form, 'register'),
                            instance_chooser_enabled=get_setting('enable_instance_chooser', False),
