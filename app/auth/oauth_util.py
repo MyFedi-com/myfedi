@@ -248,9 +248,10 @@ def handle_oauth_authorize(provider, user_info_endpoint, oauth_id_key, form_clas
 
 
 def finalize_user_login(user, token, ip, country):
-    """
-    Performs final steps of logging in a user once verified.
-    """
+    """Log an existing account in once its provider has vouched for it, unless its application still waits for an admin,
+    which the password form refuses too."""
+    if user.waiting_for_approval():
+        return redirect(url_for('auth.please_wait'))
     stamp_activity(user)
     apply_audit(user, 'ip_address', audit_ip(user, ip))
     apply_audit(user, 'ip_address_country', audit_country(user, country))

@@ -1182,6 +1182,8 @@ longer sells the tier chosen, the payment is refused; the domain's own tier used
 Whether a member must prove their email address, and whether an admin accepts a new account, now follow the member's own
 domain (`checks_addresses` in `app/domain_config.py`). They used to follow the domain a request came in on, so where one
 domain asks and another does not, logging in, changing an address or joining with a code on the other skipped the check.
+The pages only an accepted account may use (`approval_required` in `app/utils.py`) follow it too. Somebody waiting for an
+admin's approval is no longer logged in by an OAuth provider, as the password form never did.
 
 ### 2.4 API contract changes (for client developers)
 

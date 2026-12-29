@@ -2501,12 +2501,14 @@ def validation_required(func):
 
 
 def approval_required(func):
+    """For a view only an accepted account may use. An account has no key until it is accepted, and its home domain says
+    whether an admin has to: asked of the domain the request is on, another domain would be a way round it."""
     @wraps(func)
     def decorated_view(*args, **kwargs):
-        if not (current_user.private_key is None and (g.site.registration_mode == 'RequireApplication' or g.site.registration_mode == 'Closed')):
-            return func(*args, **kwargs)
-        else:
+        if current_user.private_key is None and \
+                domain_config.effective(current_user.home_domain())['registration_mode'] in ('RequireApplication', 'Closed'):
             return redirect(url_for('auth.please_wait'))
+        return func(*args, **kwargs)
 
     return decorated_view
 

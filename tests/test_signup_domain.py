@@ -13,6 +13,7 @@ from flask_wtf.csrf import generate_csrf
 from sqlalchemy import inspect
 
 from app import db
+from app.auth.oauth_util import finalize_user_login
 from app.auth.util import is_country_blocked
 from app.models import Site, SiteDomain, User, UserRegistration
 from app.payments.core import apply_event
@@ -23,7 +24,7 @@ from app.payments.signup_domain import account_domain, signup_domain, signup_fau
 from app.referral import GENERATORS_SETTING, generate_code
 from app.storefront import clear_domain_cache, domain_by_id
 from app.tables.payments import MemberSubscription, Offer, OfferDomain, PromoCode
-from app.utils import set_setting
+from app.utils import approval_required, set_setting
 from tests.factories import make_community, make_user, pay_link
 from tests.test_modern_ui import configure
 from tests.two_domains import FIRST, request_on
@@ -404,6 +405,40 @@ class TestTheHomeDomainsRules:
         save(env.club, registration_mode='RequireApplication', application_question='Why?')
         self.gift(env)
         assert UserRegistration.query.filter_by(user_id=joiner().id).count() == 1
+
+
+class TestWaitingForAnAdmin:
+    """An account whose application waits is let in by no provider's login, nor by a domain that asks for none."""
+
+    @pytest.fixture
+    def applicant(self, env):
+        save(env.first, registration_mode='Open')
+        save(env.club, registration_mode='RequireApplication', application_question='Why?')
+        user = make_user(env.baseline.instance_local, 'applicant', local=True)
+        user.site_domain_id = env.club.id
+        db.session.add(UserRegistration(user_id=user.id, answer='because', status=0))
+        db.session.commit()
+        return user
+
+    def test_a_providers_login_waits_too(self, env, applicant):
+        with env.app.test_request_context(base_url=f'https://{FIRST}'), patch('app.auth.oauth_util.login_user') as login:
+            assert finalize_user_login(applicant, 'token', '127.0.0.1', '').location == '/auth/please_wait'
+            assert not login.called
+            UserRegistration.query.filter_by(user_id=applicant.id).delete()
+            assert finalize_user_login(applicant, 'token', '127.0.0.1', '').location != '/auth/please_wait'
+            assert login.called
+
+    @pytest.mark.parametrize('host, mode, accepted, reached', [
+        (FIRST, 'RequireApplication', False, False), (CLUB, 'RequireApplication', False, False),
+        (FIRST, 'Closed', False, False), (FIRST, 'Open', False, True), (FIRST, 'RequireApplication', True, True)])
+    def test_a_view_for_accepted_accounts_asks_the_home_domain(self, env, applicant, host, mode, accepted, reached):
+        save(env.club, registration_mode=mode)
+        applicant.private_key = 'a key' if accepted else None
+        view = approval_required(lambda: 'reached')
+        with request_on(env.app, domain_by_id((env.first if host == FIRST else env.club).id)), \
+                patch('app.utils.current_user', applicant):
+            answer = view()
+        assert (answer == 'reached') if reached else (answer.location == '/auth/please_wait')
 
 
 def test_a_country_either_domain_declines_is_declined(env):
