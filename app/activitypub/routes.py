@@ -3451,10 +3451,16 @@ def user_community_settings(actor, community_id):
 @bp.route('/u/<actor>/communities/<int:community_id>/<any(moderators, owners):collection>', methods=['GET'])
 def user_community_moderators(actor, community_id, collection):
     """A community's moderators, or only its owners, for an owner who may see its Moderators page (C2S stage 34, R4),
-    with what they may do to each."""
+    with what they may do to each; with `q` on the moderators, the people the owner may add as one, for an owner who
+    may add them."""
     user, community, refused = _running_reader_refused(actor.strip(), community_id)
     if refused is not None:
         return refused
+    if collection == 'moderators' and 'q' in request.args:
+        found = c2s_communities.moderator_candidates(user, community, request.args['q'], OUTBOX_PAGE_SIZE)
+        if found is None:
+            return _run_refused(c2s_communities.NOT_MODERATORS_MANAGER)
+        return _owner_collection({"@context": default_context() + [c2s_terms(user)], **found})
     if not c2s_communities.may_see_moderators(community, user):
         return _run_refused(c2s_communities.NOT_A_MODERATOR)
     return _owner_collection({"@context": default_context() + [c2s_terms(user)],

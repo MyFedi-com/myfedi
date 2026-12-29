@@ -23,6 +23,7 @@ import app.shared.community as shared_community
 # The module, not the names: app.shared.feed reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.feed)
 import app.shared.feed as shared_feed
+from app.shared.community_bans import may_ban as may_ban_from_community
 from app.shared.tasks import task_selector
 from app.visibility import can_view
 from app.utils import user_banned_from_community, authorise_api_user, communities_banned_from_all_users, moderating_communities_ids, \
@@ -501,6 +502,8 @@ def post_community_moderate_ban(auth, data):
     # validate that the user is a mod or owner of the community, or an instance admin
     if not (community.is_owner(blocker) or community.is_moderator(blocker) or user_access('moderate all communities', blocker.id, on=community)):
         raise Exception('incorrect_login')
+    if not may_ban_from_community(community, blocker, blocked):
+        raise Exception('A moderator of this community cannot be banned from it')
     if not community.is_local():
         raise Exception('Community not local to this instance.')
 
