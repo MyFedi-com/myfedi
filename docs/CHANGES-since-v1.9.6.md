@@ -1165,6 +1165,10 @@ told (`app/shared/switch_notices.py`).
 Admin > Misc (downvotes, comment filters, NSFW and NSFL, who may create communities, feeds, language, the public modlog)
 and opens or closes registration. The page shows somebody with this permission alone nothing else, and it never reaches the default domain. No existing role is given it (`DOMAIN_SETTINGS` in `app/admin/routes.py`).
 
+A moderation log entry is public only when the domain it is about publishes its log, or the default domain does for an
+entry about none of ours. It used to follow the domain the moderator was on, so one domain's setting could publish what
+was done on another (`add_to_modlog` in `app/utils.py`). Entries already written keep what they have.
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

@@ -4376,6 +4376,14 @@ MODERATION_NOTICE_ACTIONS = frozenset({'delete_post', 'restore_post', 'lock_post
                                        'unlock_post_reply'})
 
 
+def _publishes_modlog(site_domain_id: int | None) -> bool:
+    """Whether a modlog entry about domain `site_domain_id` may be public: that domain's own `public_modlog`, and the
+    default domain's for one about no domain of ours. Never the setting of the domain the moderator happens to be on,
+    since a public entry is read on every domain."""
+    domain = default_domain() if site_domain_id is None else domain_by_id(site_domain_id)
+    return bool(domain_config.effective(domain)['public_modlog'])
+
+
 def add_to_modlog(action: str, actor: User, target_user: User = None, reason: str = '',
                   community: Community = None, post: Post = None, reply: PostReply = None,
                   link: str = '', link_text: str = '', site_domain_id: int | None = None, public: bool = True,
@@ -4400,7 +4408,7 @@ def add_to_modlog(action: str, actor: User, target_user: User = None, reason: st
     post_id = post.id if post else None
     reply_id = reply.id if reply else None
     reason = shorten_string(reason, 512)
-    public = public and get_setting('public_modlog', False) and action not in ModLog.admin_only_actions
+    public = public and _publishes_modlog(site_domain_id) and action not in ModLog.admin_only_actions
     modlog_item = ModLog(user_id=actor.id, type=action_type, action=action, target_user_id=target_user_id,
                          community_id=community_id, post_id=post_id, reply_id=reply_id,
                          reason=reason, link=link, link_text=link_text, public=public,
