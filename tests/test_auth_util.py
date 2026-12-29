@@ -362,7 +362,7 @@ def test_an_application_waits_for_the_email_to_be_verified(app, env):
     applicant.verified = False
     db.session.commit()
 
-    with patch('app.auth.util.get_setting', return_value=True):
+    with patch('app.auth.util.checks_addresses', return_value=True):
         application = create_registration_application(applicant, 'because')
     db.session.commit()
 
@@ -634,10 +634,8 @@ def no_captcha():
 
 
 def verification(on):
-    """Set whether the site verifies email addresses, leaving every other setting at its default."""
-    def setting(name, default=None):
-        return on if name == 'email_verification' else default
-    return patch('app.auth.util.get_setting', side_effect=setting)
+    """Set whether the site verifies email addresses."""
+    return patch('app.auth.util.checks_addresses', return_value=on)
 
 
 def test_an_instance_that_verifies_addresses_sends_you_to_your_inbox(app, env):

@@ -6,8 +6,9 @@ from wtforms.validators import ValidationError, DataRequired, Email, EqualTo, Le
 from flask_babel import _, lazy_gettext as _l
 
 from app.auth.forms import ADDRESS_REFUSED
+from app.domain_config import checks_addresses
 from app.shared.sign_up_blocks import email_blocked
-from app.utils import MultiCheckboxField, get_setting, get_timezones
+from app.utils import MultiCheckboxField, get_timezones
 from app.form_choices import select_choices
 
 
@@ -57,7 +58,7 @@ class ProfileForm(FlaskForm):
     def validate_email(self, field):
         # An address another account has is refused only where addresses are not checked by email: elsewhere the page
         # answers as for any other, and that account's holder is told (app.auth.util.request_new_address)
-        taken = not get_setting('email_verification', True) and current_user.another_account_using_email(field.data)
+        taken = not checks_addresses(current_user.home_domain()) and current_user.another_account_using_email(field.data)
         if taken or (field.data != current_user.email and email_blocked(field.data)):
             raise ValidationError(ADDRESS_REFUSED)
 

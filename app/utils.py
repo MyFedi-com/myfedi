@@ -2492,7 +2492,7 @@ def is_activitypub_request():
 def validation_required(func):
     @wraps(func)
     def decorated_view(*args, **kwargs):
-        if current_user.verified or not get_setting('email_verification', True):
+        if current_user.verified or not domain_config.checks_addresses(current_user.home_domain()):
             return func(*args, **kwargs)
         else:
             return redirect(url_for('auth.validation_required'))

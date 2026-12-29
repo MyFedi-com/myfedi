@@ -69,6 +69,12 @@ def effective(domain) -> dict:
     return _effective(domain.id, domain.is_default)
 
 
+def checks_addresses(domain) -> bool:
+    """Whether members of `domain` must prove their email address. Ask it of a member's home domain, never of the one the
+    request is on, or using a laxer domain would be a way round it."""
+    return effective(domain)['email_verification'] is not False
+
+
 def clear() -> None:
     """Forget every domain's memoised configuration. `storefront.clear_domain_cache` calls it; use that instead."""
     cache.delete_memoized(_effective)

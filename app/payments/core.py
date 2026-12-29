@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.extensions import db
 from app.complimentary import complimentary_of
+from app.domain_config import checks_addresses
 from app.tier_roles import sync_tier_roles
 from app.constants import DONOR_WHILE_SUBSCRIBED
 from app.email import send_prepaid_reminder, send_verification_email
@@ -30,7 +31,7 @@ from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, 
 from app.payments.reward_notices import reward_follows, tell, withdraw_rewards
 from app.payments.tasks import cancel_at_provider, stop_renewal_again
 from app.storefront import domain_by_id, paid_registration
-from app.utils import finalize_user_setup, get_setting
+from app.utils import finalize_user_setup
 
 LEGACY_GROUP = 'legacy'
 _MAX_ID = 2**31 - 1
@@ -313,7 +314,7 @@ def _customer_known(event: CustomerKnown) -> None:
 def _welcome(user: User) -> None:
     """The fee is paid. Mail failing leaves an account that can ask for it again at /auth/resend_email: the webhook
     has been applied, and a retry would do nothing."""
-    if not get_setting('email_verification', True):
+    if not checks_addresses(user.home_domain()):
         finalize_user_setup(user)
         return
     try:

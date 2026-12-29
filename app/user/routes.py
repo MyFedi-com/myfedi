@@ -14,6 +14,7 @@ from markupsafe import Markup
 from sqlalchemy import desc, or_, text, asc
 
 from app.community_access import in_readable_community_clause
+from app.domain_config import checks_addresses
 from app.extensions import db, cache, celery, limiter
 from app.connections.bluesky_hosted import profile_changed as bluesky_profile_changed
 from app.profiles import style_of, with_style
@@ -449,7 +450,7 @@ def edit_profile(actor):
     if form.validate_on_submit() and not current_user.banned:
         current_user.title = form.title.data.strip()
         new_address = form.email.data.strip()
-        address_to_check = new_address != old_email and get_setting('email_verification', True)
+        address_to_check = new_address != old_email and checks_addresses(current_user.home_domain())
         if address_to_check:
             with limiter.limit('300 per day;10 per 5 minutes'):   # it sends mail to any address: as the password reset
                 pass

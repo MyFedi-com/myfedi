@@ -417,7 +417,7 @@ class TestActivation:
 
     def test_a_verified_payment_activates_and_sends_the_mail(self, env, pending):
         with patch('app.payments.core.send_verification_email') as mail, \
-                patch('app.payments.core.get_setting', return_value=True):
+                patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, pending)
 
         db.session.refresh(pending)
@@ -425,7 +425,7 @@ class TestActivation:
         mail.assert_called_once()
 
     def test_with_verification_off_the_account_is_ready(self, env, pending):
-        with patch('app.payments.core.get_setting', return_value=False), \
+        with patch('app.payments.core.checks_addresses', return_value=False), \
                 patch('app.payments.core.finalize_user_setup') as finish:
             pay(env, pending)
 
@@ -433,7 +433,7 @@ class TestActivation:
 
     def test_mail_failing_still_activates(self, env, pending):
         with patch('app.payments.core.send_verification_email', side_effect=OSError('down')), \
-                patch('app.payments.core.get_setting', return_value=True):
+                patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, pending)
 
         db.session.refresh(pending)
@@ -441,7 +441,7 @@ class TestActivation:
 
     def test_a_retried_webhook_does_not_mail_twice(self, env, pending):
         with patch('app.payments.core.send_verification_email') as mail, \
-                patch('app.payments.core.get_setting', return_value=True):
+                patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, pending)
             pay(env, pending)
 
@@ -524,7 +524,7 @@ class TestLapsing:
     @pytest.fixture
     def member(self, env, cancelled):
         member = a_member(env)
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member)
         return member
 
@@ -603,7 +603,7 @@ class TestLapsing:
     def test_renewing_restores_access_at_once_and_nothing_was_lost(self, env, member):
         self.end(env, member, days_ago=8)
         login(env.client, member)
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member, event='evt_2', reference='sub_2')
 
         db.session.refresh(member)
@@ -611,7 +611,7 @@ class TestLapsing:
         assert env.client.get('/communities', base_url=PAID).status_code == 200
 
     def test_a_plan_change_in_the_group_never_lapses(self, env, member, cancelled):
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member, event='evt_2', reference='sub_2')   # ends sub_1, which is in the same group
 
         db.session.refresh(member)
@@ -634,7 +634,7 @@ class TestLapsing:
         elsewhere = make_user(env.baseline.instance_local, 'elsewhere', local=True)
         elsewhere.site_domain_id = env.public.id
         db.session.commit()
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, elsewhere)
         apply_event('stripe', 'evt_end', [SubscriptionEnded(reference='sub_1')])
 
@@ -655,7 +655,7 @@ class TestCancelling:
         """The charging stops at once. Access lasts to the end of the month, or to the renewal date if that is sooner.
         """
         member = a_member(env)
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member)
         row = MemberSubscription.query.filter_by(provider_reference='sub_1').one()
         row.renews_at = utcnow() + timedelta(days=20)
@@ -669,7 +669,7 @@ class TestCancelling:
 
     def test_the_page_shows_the_date_and_no_second_cancel(self, env, cancelled):
         member = a_member(env)
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member)
         row = MemberSubscription.query.filter_by(provider_reference='sub_1').one()
         row.ends_at = utcnow() + timedelta(days=20)
@@ -698,7 +698,7 @@ class TestCancelling:
 
     def test_the_period_ending_lapses_them(self, env, cancelled):
         member = a_member(env)
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member)
         row = MemberSubscription.query.filter_by(provider_reference='sub_1').one()
         row.ends_at = utcnow()
@@ -713,7 +713,7 @@ class TestCancelling:
         member = make_user(env.baseline.instance_local, 'elsewhere', local=True)
         member.site_domain_id = env.public.id
         db.session.commit()
-        with patch('app.payments.core.get_setting', return_value=True):
+        with patch('app.payments.core.checks_addresses', return_value=True):
             pay(env, member)
         row = MemberSubscription.query.filter_by(provider_reference='sub_1').one()
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel') as cancel:

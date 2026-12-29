@@ -1179,6 +1179,10 @@ the offer is not offered elsewhere and Admin > Payments says why (`app/payments/
 An unfinished registration is now paid for on the account's home domain, whichever one it logs in on. If that domain no
 longer sells the tier chosen, the payment is refused; the domain's own tier used to be charged in its place.
 
+Whether a member must prove their email address, and whether an admin accepts a new account, now follow the member's own
+domain (`checks_addresses` in `app/domain_config.py`). They used to follow the domain a request came in on, so where one
+domain asks and another does not, logging in, changing an address or joining with a code on the other skipped the check.
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

@@ -379,7 +379,7 @@ def test_verification_can_be_turned_off_instance_wide(app, env):
     db.session.commit()
     token = csrf(app, client)
 
-    with patch('app.user.routes.get_setting', return_value=False):
+    with patch('app.user.routes.checks_addresses', return_value=False):
         with patch('app.auth.util.send_verification_email') as verify:
             client.post('/u/viewer/profile',
                         data=profile_payload(token, email='new@example.com'),

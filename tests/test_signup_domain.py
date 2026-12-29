@@ -14,7 +14,7 @@ from sqlalchemy import inspect
 
 from app import db
 from app.auth.util import is_country_blocked
-from app.models import Site, SiteDomain, User
+from app.models import Site, SiteDomain, User, UserRegistration
 from app.payments.core import apply_event
 from app.payments.events import Paid, SubscriptionEnded, SubscriptionStarted
 from app.payments.gifts import REFERRAL_BENEFIT_SETTING, default_referral_benefit, sold_on
@@ -342,6 +342,68 @@ class TestResumingAPayment:
         with patch('app.payments.registration.is_onion_request', return_value=True), \
                 env.app.test_request_context(base_url='http://abc.onion'):
             assert CLUB not in _result_url(joiner(), 'success')
+
+
+class TestTheHomeDomainsRules:
+    """Whether an address must be proved, or an admin accept the account, is what the account's own domain asks: a laxer
+    domain it signs up or logs in on is no way round it."""
+
+    @pytest.fixture
+    def club_asks(self, env):
+        save(env.first, email_verification=False)
+        save(env.club, email_verification=True)
+
+    def gift(self, env):
+        db.session.add(PromoCode(code='gift-gold', kind='gift', offer_id=env.gold.id, periods=1))
+        db.session.commit()
+        with patch('app.auth.util.send_email_verification') as mail:
+            response = register(env, question='gift-gold')
+        return response, mail
+
+    def test_an_account_joined_with_a_code_proves_its_address(self, env, club_asks):
+        response, mail = self.gift(env)
+        assert joiner().verified is False and mail.called and response.location.endswith('/auth/check_email')
+
+    def test_logging_in_on_the_laxer_domain_does_not_skip_it(self, env, club_asks):
+        self.gift(env)
+        response = log_in(env, f'joiner@{CLUB}')
+        assert response.location.endswith('/auth/check_email')
+        with env.client.session_transaction(base_url=f'https://{FIRST}') as session:
+            assert '_user_id' not in session
+
+    def test_the_fee_paid_sends_the_check_whichever_domain_hears_of_it(self, env, club_asks, provider):
+        register(env, tier=env.gold.id)
+        paid = [Paid(reference='in_1', amount_minor=5000, currency='usd', user_id=joiner().id, offer_id=env.gold.id),
+                SubscriptionStarted(reference='sub_1', user_id=joiner().id, offer_id=env.gold.id)]
+        with patch('app.payments.core.send_verification_email') as mail, request_on(env.app, domain_by_id(env.first.id)):
+            apply_event('stripe', 'evt_1', paid)
+        assert mail.called and joiner().verified is False
+
+    def test_a_home_domain_that_asks_nothing_admits_at_once(self, env):
+        save(env.club, email_verification=False)
+        _response, mail = self.gift(env)
+        assert joiner().verified is True and not mail.called
+
+    def test_changing_the_address_on_the_laxer_domain_still_checks_it(self, env, club_asks):
+        user = make_user(env.baseline.instance_local, 'member', local=True)
+        user.site_domain_id = env.club.id
+        db.session.commit()
+        client = env.app.test_client()
+        with client.session_transaction(base_url=f'https://{FIRST}') as session:
+            session['_user_id'], session['_fresh'] = str(user.id), True
+        blank = {f'extra_{part}_{number}': '' for part in ('label', 'text') for number in range(1, 5)}
+        with patch('app.auth.util.send_verification_email'), patch('app.auth.util.request_new_address') as asked:
+            post(env, client, f'/u/member@{CLUB}/profile', FIRST,
+                 {**blank, 'title': 'Member', 'email': 'new@example.com', 'password': '', 'about': '', 'matrixuserid': '',
+                  'timezone': 'Europe/London', 'submit': 'Save'})
+        assert asked.called
+        db.session.expire_all()
+        assert user.title == 'Member' and user.email == 'member@example.com'
+
+    def test_an_application_is_asked_for_by_the_home_domain(self, env):
+        save(env.club, registration_mode='RequireApplication', application_question='Why?')
+        self.gift(env)
+        assert UserRegistration.query.filter_by(user_id=joiner().id).count() == 1
 
 
 def test_a_country_either_domain_declines_is_declined(env):

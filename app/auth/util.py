@@ -24,7 +24,7 @@ from app.extensions import cache, db
 from app.activitypub.util import users_total
 from app.auth.forms import ADDRESS_REFUSED, LoginForm, RegistrationForm, account_with_address, name_in_use
 from app.constants import NOTIF_REGISTRATION
-from app.domain_config import effective
+from app.domain_config import checks_addresses, effective
 from app.email import send_address_taken_email, send_password_reset_email, send_verification_email
 from app.ldap_utils import sync_user_to_ldap, login_with_ldap
 from app.local_names import local_named
@@ -153,7 +153,7 @@ def notify_admins_of_registration(application):
 def create_registration_application(user, answer):
     """Create a UserRegistration application with proper status based on email verification"""
     # Set status to -1 if email verification needed, 0 if not
-    status = -1 if get_setting('email_verification', True) and not user.verified else 0
+    status = -1 if requires_email_verification(user) else 0
     application = UserRegistration(user_id=user.id, answer=answer, status=status)
     db.session.add(application)
 
@@ -433,7 +433,7 @@ def create_new_user(form, ip, country, verification_token, referrer=None, pendin
         title=form.user_name.data,
         email=None if address_taken else form.real_email.data,
         verification_token=verification_token,
-        verified=not pending and not get_setting("email_verification", True),
+        verified=not pending and not checks_addresses(storefront),
         registration_pending_since=utcnow() if pending else None,
         instance_id=instance_id_of(storefront),
         site_domain_id=storefront.id,
@@ -508,7 +508,8 @@ def get_font_preference():
 
 
 def requires_email_verification(user):
-    return get_setting("email_verification", True) and not user.verified
+    """Whether `user` must still prove their address, as their home domain asks, whichever domain they are on."""
+    return checks_addresses(user.home_domain()) and not user.verified
 
 
 def mail_new_account(user, address: str) -> None:
@@ -529,7 +530,9 @@ def send_email_verification(user):
 
 
 def requires_approval(user):
-    return g.site.registration_mode == "RequireApplication" and g.site.application_question
+    """Whether an admin has to accept the new account `user`, as its home domain asks."""
+    rules = effective(user.home_domain())
+    return rules["registration_mode"] == "RequireApplication" and rules["application_question"]
 
 
 def handle_user_application(user, form):
