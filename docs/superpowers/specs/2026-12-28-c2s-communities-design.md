@@ -384,3 +384,34 @@ Built: R1–R4 and W1–W7. W1 and W3–W7 came first; W2 (an `Update` of a `Gro
     shared code had closed a cycle of forms, community.util and shared.community. The website route's
     `_forget_sidebar_new_communities` became `app.shared.community.forget_sidebar_new_communities`, called by
     `add_remote` and `create_local_community`, so its one kept function-level import (app.main.util) serves both.
+16. **R4's moderator search** (the Owner's choice, 2026-12-29: the app's Add moderator finds people as the website's
+    Add moderator page does, not through the people search, which leaves out accounts that are not searchable). R4's
+    moderators document names `search`, `{actor}/communities/<id>/moderators?q={query}`, as stage 33's
+    `reactionEmoji` names its search: the existing `search` term, so no new term and no change to the actor document.
+    It is there only for a reader who may add moderators, W4's check (an owner or `moderate all communities`, as
+    `add_mod_to_community` asks), and not on the `owners` document, whose address ignores `q`. A `GET` with `q` on the
+    moderators address answers an `OrderedCollection`, one page, of the people the website's
+    `find_potential_moderators` finds (its query, now `potential_moderators_query` in `app/community/util.py`, shared
+    with the website's page, unchanged): any account, neither banned nor deleted, whose user name contains the query,
+    or for one with `@` the remote account with that address, in any case; best reputation first. Each is a person
+    item as R4 gives one, with `management` `["add"]` unless they moderate it already (the website's "Already a
+    moderator"). Left out are the people W4 would refuse: accounts hidden here (`without_local_only_actors`, as signed
+    in, as W4's `_person` asks `hidden_here`), and for a community that is not local-only the local-only accounts
+    (`federating_clause`; W4 refuses them with `local_only_moderator`); a local-only community is offered them. A
+    blank query (empty or only spaces) finds nobody, as the website's form requires a name, and so does one with a
+    NUL, which PostgreSQL refuses. A reader who may not add moderators is refused 403 "You are not allowed to change
+    this community's moderators." (W4's words), before the Moderators page's own check. No result cap and no rate
+    limit: the website's page has neither and returns every match. The route rule and endpoint are R4's, already in
+    every guard list, so no list changes and no new fuzz seed.
+17. **Co-owners may not remove each other** (the Owner's decision, 2026-12-29). `remove_mod_from_community`, which
+    the website's Moderators page, the alpha API's `community/mod` and W4's `Remove` all call, removes a moderator
+    who is an owner only for that owner themselves (stepping down) or a holder of `moderate all communities` (a site
+    admin); another owner is refused, nothing changed, logged or federated. The last-owner rule still comes after it
+    (`LAST_OWNER`, its words). The website had no words for this, so the refusal is new, `OWNER_REMOVAL` in
+    `app/shared/community.py`: "Only a site admin, or the owner themselves, can remove an owner of this community."
+    (for the Owner to confirm). Each path refuses in its own form: the website flashes it as an error and redirects
+    to the Moderators page, as for the last owner; the API answers 400 with it as `message`; W4 answers 403 with the
+    words. An owner who removes themselves as a moderator still drops both roles, as before: the Moderators page
+    offers an owner no Remove, only Remove owner (`remove_owner`), which keeps them moderating, so the two acts stay
+    distinct (stop owning; stop moderating altogether). R4's `remove` was already offered only for a moderator who is
+    not an owner (amendment 5), so it does not change.

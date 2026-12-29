@@ -17,7 +17,7 @@ from app import db
 from app.activitypub import c2s, c2s_communities, c2s_media
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_FIELDS
 from app.models import ActivityPubLog, Blocklist, Community, CommunityFlair, CommunityFlairBlock, CommunityMember, \
-    File, Language, ModLog, Notification, Post, Role, RolePermission, Site, User, role_grant, utcnow
+    File, Instance, Language, ModLog, Notification, Post, Role, RolePermission, Site, User, role_grant, utcnow
 from app.oauth_server import tokens
 from tests.factories import admin_role, grant_role, make_community, make_community_member, make_local_feed, \
     make_post, make_user
@@ -424,6 +424,131 @@ def test_the_runs_reads_are_the_owners_alone(world):
         assert _get(world, path, 'stranger').status_code == 403
         assert _get(world, path, token=_token(world, 'me', 'read:statuses')).status_code == 403
         assert _get(world, path, accept='text/html', token=False).status_code == 302
+
+
+# R4's moderator search -------------------------------------------------------------------------------------------------
+
+def _candidates(world, query, who='me', community=None):
+    community = community or world['club']
+    return world['client'].get(f"/u/{world[who].user_name}/communities/{community.id}/moderators",
+                               query_string={'q': query},
+                               headers={'Accept': AS, 'Authorization': f"Bearer {world['tokens'][who]}"})
+
+
+def _found(world, query, who='me') -> list[str]:
+    response = _candidates(world, query, who)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return [item['id'] for item in response.get_json()['orderedItems']]
+
+
+def _candidate(name, reputation=0, instance=None) -> User:
+    person = make_user(instance, name, local=instance is None)
+    if instance is None:
+        person.ap_profile_id = f'{BASE}/u/{name}'
+    person.reputation = reputation
+    db.session.commit()
+    return person
+
+
+def test_the_search_is_offered_to_who_may_add_moderators_as_a_template(world):
+    me, club = world['me'].user_name, world['club'].id
+    assert _moderators(world).get_json()['search'] == f'{BASE}/u/{me}/communities/{club}/moderators?q={{query}}'
+    assert 'search' not in _moderators(world, collection='owners').get_json()
+    assert 'search' not in _moderators(world, 'mod').get_json()
+
+
+def test_it_finds_by_name_an_account_the_people_search_leaves_out(world):
+    hermit = _candidate('cand34hermit')
+    hermit.searchable = False
+    db.session.commit()
+    response = _candidates(world, 'D34HERM')
+    assert response.headers['Cache-Control'] == 'private, no-store'
+    document = response.get_json()
+    me, club = world['me'].user_name, world['club'].id
+    assert document['type'] == 'OrderedCollection'
+    assert document['id'] == f'{BASE}/u/{me}/communities/{club}/moderators?q=D34HERM'
+    assert document['totalItems'] == 1
+    (item,) = document['orderedItems']
+    assert (item['id'], item['preferredUsername'], item['management']) == \
+        (hermit.public_url(), 'cand34hermit', ['add'])
+    assert item['posts'].startswith(f'{BASE}/u/{me}/')
+
+
+def test_the_best_reputation_comes_first_and_a_moderator_is_not_offered_again(world):
+    low, high = _candidate('cand34low', 1), _candidate('cand34high', 50)
+    assert _found(world, 'cand34') == [high.public_url(), low.public_url()]
+    items = _candidates(world, 'run34mod').get_json()['orderedItems']
+    assert [(item['id'], item.get('management')) for item in items] == [(world['mod'].public_url(), None)]
+
+
+def test_banned_and_deleted_accounts_are_not_found(world):
+    banned, deleted, kept = _candidate('cand34banned'), _candidate('cand34deleted'), _candidate('cand34kept')
+    banned.banned = True
+    deleted.deleted = True
+    db.session.commit()
+    assert _found(world, 'cand34') == [kept.public_url()]
+
+
+def test_an_address_finds_the_remote_account_as_the_websites_does(world):
+    instance = Instance.query.filter_by(domain='remote.piefed.test').one()
+    far = _candidate('cand34far', instance=instance)
+    assert _found(world, 'Cand34Far@Remote.Piefed.Test') == [far.public_url()]
+    assert _found(world, 'nobody34@remote.piefed.test') == []
+
+
+@pytest.mark.parametrize('query', ['', '   '])
+def test_a_blank_query_finds_nobody(world, query):
+    _candidate('cand34blank')
+    document = _candidates(world, query).get_json()
+    assert (document['totalItems'], document['orderedItems']) == (0, [])
+
+
+def test_the_search_is_refused_to_who_may_not_add_moderators(world):
+    for who in ('mod', 'member', 'stranger'):
+        _refused(_candidates(world, 'run34', who), 403, "You are not allowed to change this community's moderators.")
+    _with_permission(world['stranger'], 'moderate all communities')
+    assert world['member'].public_url() in _found(world, 'run34', 'stranger')
+
+
+def test_the_owners_address_ignores_a_query(world):
+    response = world['client'].get(f"/u/{world['me'].user_name}/communities/{world['club'].id}/owners",
+                                   query_string={'q': 'run34'},
+                                   headers={'Accept': AS, 'Authorization': f"Bearer {world['tokens']['me']}"})
+    assert [item['id'] for item in response.get_json()['orderedItems']] == [world['me'].public_url()]
+
+
+def test_an_account_hidden_here_is_not_found(world, monkeypatch):
+    hidden = _candidate('cand34hidden')
+    kept = _candidate('cand34shown')
+    real = c2s_communities.without_local_only_actors
+    seen = []
+
+    def hiding(query, model, visible=None):
+        seen.append(visible)
+        return real(query, model, visible).filter(User.id != hidden.id)
+    monkeypatch.setattr(c2s_communities, 'without_local_only_actors', hiding)
+    assert _found(world, 'cand34') == [kept.public_url()]
+    assert seen == [True], "W4 asks hidden_here for a signed-in owner"
+
+
+def test_a_local_only_account_is_offered_only_for_a_local_only_community(world, monkeypatch):
+    closed, open_ = _candidate('cand34closed'), _candidate('cand34open')
+    monkeypatch.setattr(c2s_communities, 'federating_clause', lambda model: model.id != closed.id)
+    monkeypatch.setattr(shared_community, 'user_local_only', lambda person: person.id == closed.id)
+    assert _found(world, 'cand34') == [open_.public_url()]
+    _refused(_send(world, {'type': 'Add', 'object': closed.public_url(), 'target': _moderators_target(world)}), 400,
+             'That account is not visible to other servers, so it cannot moderate a community they follow.')
+    monkeypatch.setattr(c2s_communities, 'community_local_only', lambda community: True)
+    monkeypatch.setattr(shared_community, 'community_local_only', lambda community: True)
+    assert sorted(_found(world, 'cand34')) == sorted([closed.public_url(), open_.public_url()])
+    _ok(_send(world, {'type': 'Add', 'object': closed.public_url(), 'target': _moderators_target(world)}))
+
+
+def test_a_query_with_a_nul_finds_nobody(world):
+    _candidate('cand34nul')
+    response = _candidates(world, 'cand\x0034')
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()['orderedItems'] == []
 
 
 # W1 -------------------------------------------------------------------------------------------------------------------
@@ -994,6 +1119,23 @@ def test_an_owner_removes_a_moderator(world):
 def test_what_the_websites_moderator_changes_refuse(world, kind, person, status, words):
     _refused(_change(world, kind, person, _moderators_target(world)), status, words)
     assert world['tasks'] == []
+
+
+def test_an_owner_may_not_remove_a_co_owner_but_may_step_down(world):
+    _owner(world['mod'], world['club'])
+    _refused(_change(world, 'Remove', 'mod', _moderators_target(world)), 403,
+             'Only a site admin, or the owner themselves, can remove an owner of this community.')
+    assert (_membership(world, 'mod').is_moderator, _membership(world, 'mod').is_owner) == (True, True)
+    assert world['tasks'] == []
+    _ok(_change(world, 'Remove', 'mod', _moderators_target(world), 'mod'))
+    assert (_membership(world, 'mod').is_moderator, _membership(world, 'mod').is_owner) == (False, False)
+
+
+def test_an_instance_moderator_removes_an_owner(world):
+    _owner(world['mod'], world['club'])
+    _with_permission(world['stranger'], 'moderate all communities')
+    _ok(_change(world, 'Remove', 'mod', _moderators_target(world), 'stranger'))
+    assert _membership(world, 'mod').is_owner is False
 
 
 def test_a_moderator_or_member_may_not_change_the_moderators(world):

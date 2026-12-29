@@ -472,9 +472,8 @@ def test_add_mod_to_community_remote_moderator_reuses_an_existing_conversation(
 
 
 
-def test_remove_mod_from_community_api_owner_alone_removes_and_returns_user_id(
-        app, db_session, monkeypatch):
-    """The target is a co-owner as well as a moderator, so both flags change."""
+def _co_owners():
+    """`s.user` and `bob` both own the community; `bob` moderates it too."""
     s = _seed()
     owner = make_community_member(s.user, s.community, is_moderator=False)
     owner.is_owner = True
@@ -483,52 +482,84 @@ def test_remove_mod_from_community_api_owner_alone_removes_and_returns_user_id(
     target_member = make_community_member(target, s.community, is_moderator=True)
     target_member.is_owner = True
     db.session.commit()
+    return s, owner, target, target_member
+
+
+def test_remove_mod_from_community_api_an_owner_may_not_remove_a_co_owner(app, db_session, monkeypatch):
+    """The Owner, 2026-12-29: co-owners may not remove each other. Nothing changes, logs or federates."""
+    s, _owner, target, target_member = _co_owners()
     calls = []
     monkeypatch.setattr('app.shared.community.task_selector',
-                         lambda task_key, **kw: calls.append((task_key, kw)))
+                        lambda task_key, **kw: calls.append((task_key, kw)))
 
-    returned = remove_mod_from_community(s.community.id, target.id, SRC_API, bearer(s.user))
+    with pytest.raises(Exception, match='^Only a site admin, or the owner themselves, can remove an owner of this '
+                                        'community.$'):
+        remove_mod_from_community(s.community.id, target.id, SRC_API, bearer(s.user))
 
-    assert returned == s.user.id
-    assert target_member.is_moderator is False
-    assert target_member.is_owner is False
-    modlog_row = db.session.query(ModLog).filter_by(action='remove_mod').one()
-    assert modlog_row.user_id == s.user.id
-    assert modlog_row.target_user_id == target.id
-    assert modlog_row.community_id == s.community.id
-    assert calls == [('remove_mod', {'user_id': s.user.id, 'mod_id': target.id,
-                                     'community_id': s.community.id})]
+    db.session.expire_all()
+    assert (target_member.is_moderator, target_member.is_owner) == (True, True)
+    assert db.session.query(ModLog).filter_by(action='remove_mod').count() == 0
+    assert calls == []
 
 
-def test_remove_mod_from_community_web_owner_alone_removes_when_two_owners_remain(
-        app, db_session, monkeypatch):
-    """The last-owner rule counts owners: with a second one left, removing an owner is allowed."""
+def test_remove_mod_from_community_web_an_owner_may_not_remove_a_co_owner(app, db_session, monkeypatch):
     from flask import get_flashed_messages
 
-    s = _seed()
-    owner = make_community_member(s.user, s.community, is_moderator=False)
-    owner.is_owner = True
-    db.session.commit()
-    target = make_user(s.instance, 'bob', local=True)
-    target_member = make_community_member(target, s.community, is_moderator=True)
-    target_member.is_owner = True
-    db.session.commit()
+    s, _owner, target, target_member = _co_owners()
+    calls = []
+    monkeypatch.setattr('app.shared.community.task_selector',
+                        lambda task_key, **kw: calls.append((task_key, kw)))
+
+    with web_ctx(app, s.user):
+        returned = remove_mod_from_community(s.community.id, target.id, SRC_WEB)
+        flashed = get_flashed_messages(with_categories=True)
+
+    assert returned is None
+    assert flashed == [('error', 'Only a site admin, or the owner themselves, can remove an owner of this community.')]
+    db.session.expire_all()
+    assert (target_member.is_moderator, target_member.is_owner) == (True, True)
+    assert calls == []
+
+
+def test_remove_mod_from_community_api_an_owner_steps_down_from_both_roles(app, db_session, monkeypatch):
+    """Removing oneself as a moderator ends one's ownership too, as before: the Remove owner button
+    (remove_owner) is the way to stop owning but keep moderating."""
+    s, _owner, target, target_member = _co_owners()
+    calls = []
+    monkeypatch.setattr('app.shared.community.task_selector',
+                        lambda task_key, **kw: calls.append((task_key, kw)))
+
+    returned = remove_mod_from_community(s.community.id, target.id, SRC_API, bearer(target))
+
+    assert returned == target.id
+    assert (target_member.is_moderator, target_member.is_owner) == (False, False)
+    modlog_row = db.session.query(ModLog).filter_by(action='remove_mod').one()
+    assert (modlog_row.user_id, modlog_row.target_user_id) == (target.id, target.id)
+    assert calls == [('remove_mod', {'user_id': target.id, 'mod_id': target.id, 'community_id': s.community.id})]
+
+
+def test_remove_mod_from_community_web_a_site_admin_removes_an_owner_when_two_owners_remain(
+        app, db_session, monkeypatch):
+    """The last-owner rule counts owners: with a second one left, a site admin may remove an owner."""
+    from flask import get_flashed_messages
+
+    s, _owner, target, target_member = _co_owners()
+    admin = make_user(s.instance, 'carol', local=True)
+    _make_site_admin(admin)
     assert s.community.num_owners() == 2
     calls = []
     monkeypatch.setattr('app.shared.community.task_selector',
-                         lambda task_key, **kw: calls.append((task_key, kw)))
+                        lambda task_key, **kw: calls.append((task_key, kw)))
 
-    with web_ctx(app, s.user):
+    with web_ctx(app, admin):
         returned = remove_mod_from_community(s.community.id, target.id, SRC_WEB)
         flashed = get_flashed_messages()
 
     assert returned is None
     assert flashed == ['Moderator removed']
-    assert target_member.is_moderator is False
-    assert target_member.is_owner is False
+    assert (target_member.is_moderator, target_member.is_owner) == (False, False)
     assert s.community.num_owners() == 1
-    assert calls == [('remove_mod', {'user_id': s.user.id, 'mod_id': target.id,
-                                     'community_id': s.community.id})]
+    assert calls == [('remove_mod', {'user_id': admin.id, 'mod_id': target.id, 'community_id': s.community.id})]
 
 
 def test_remove_mod_from_community_admin_who_is_not_owner_may_remove_and_flashes(

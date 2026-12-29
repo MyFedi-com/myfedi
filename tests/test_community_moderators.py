@@ -826,6 +826,36 @@ def test_an_owner_can_stand_down_when_someone_else_owns_it_too(app, env):
     assert owner_of(member, first)
 
 
+def test_an_owner_cannot_remove_a_co_owner(app, env):
+    """The Owner, 2026-12-29: co-owners may not remove each other. The shared function flashes the refusal and the
+    route redirects, as for the last owner."""
+    client, first, second, owner, member = env
+    make_owner(member, first)
+    token = csrf(app, client)
+
+    with patch('app.shared.community.flash') as flashed:
+        response = client.post(f'/community/community/{first.id}/moderators/remove/{member.id}',
+                               data={'csrf_token': token})
+
+    assert response.status_code == 302
+    assert moderates(member, first) and owner_of(member, first)
+    assert [call.args for call in flashed.call_args_list] == \
+        [('Only a site admin, or the owner themselves, can remove an owner of this community.', 'error')]
+
+
+def test_an_owner_steps_down_as_a_moderator_while_another_owns_it(app, env):
+    client, first, second, owner, member = env
+    make_owner(member, first)
+    token = csrf(app, client)
+
+    response = client.post(f'/community/community/{first.id}/moderators/remove/{owner.id}',
+                           data={'csrf_token': token})
+
+    assert response.status_code == 302
+    assert not moderates(owner, first) and not owner_of(owner, first)
+    assert owner_of(member, first)
+
+
 def test_the_last_owner_cannot_stand_down(app, env):
     """A community with no owner has nobody who can appoint one."""
     client, first, second, owner, member = env

@@ -3,7 +3,7 @@ docs/superpowers/specs/2026-12-28-c2s-communities-design.md).
 
 The reads: what making a community takes (R1, the owner's `communityForm`), what the owner may do to each community
 an owner read lists (R2, `management` on the community item), a community's editable settings (R3) and its moderators
-and owners (R4). The acts, each the activity this server federates for the same act and carried out by the code the
+and owners (R4), with the search for people to add as moderators. The acts, each the activity this server federates for the same act and carried out by the code the
 website's page runs: a `Create` of a `Group` makes one (W1, `create_local_community`); a `Delete` of one deletes it for
 good (W3, `delete_community_task`); `Add` and `Remove` with its moderators collection as `target` add and remove a
 moderator (W4), and with the owner's `owners` address of it make and unmake an owner (W5); `Create`, `Update` and
@@ -15,6 +15,7 @@ reads. c2s imports this module, so this one imports nothing of c2s.
 """
 import re
 from contextlib import contextmanager
+from urllib.parse import quote
 
 from flask import current_app, g
 from sqlalchemy import or_
@@ -26,11 +27,13 @@ from app.activitypub.c2s_reading import _PG_INT_MAX, known_actor, person_item, s
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import community_form_url, community_posts_url
 from app.community.forms import AddCommunityForm, refuse_community_address
-from app.community.util import delete_community_task, publicize_community, save_banner_file, save_icon_file
+from app.community.util import delete_community_task, potential_moderators_query, publicize_community, \
+    save_banner_file, save_icon_file
 from app.constants import COMMUNITY_KIND_DISCUSSION, SRC_API
 from app.extensions import cache, db
 from app.federation_urls import community_target, object_base
-from app.local_only import found_here, hidden_here, without_local_only_actors
+from app.local_only import community_local_only, federating_clause, found_here, hidden_here, \
+    without_local_only_actors
 from app.models import Community, CommunityFlair, CommunityMember, File, Site, User
 from app.permissions import user_access
 from app.shared import community as shared_community
@@ -194,6 +197,12 @@ def moderators_url(user: User, community: Community) -> str:
     return f'{user.public_url()}/communities/{community.id}/moderators'
 
 
+def candidates_url(user: User, community: Community) -> str:
+    """The template of R4's moderator search, the address of `community`'s moderators with `q`, as stage 33's
+    `reactionEmoji` gives its search: a client puts the name or address it looks for in place of `{query}`."""
+    return f'{moderators_url(user, community)}?q={{query}}'
+
+
 def owners_url(user: User, community: Community) -> str:
     """The owner's read of `community`'s owners (R4), which an Add or Remove names as `target` to make or unmake one
     (W5)."""
@@ -311,8 +320,38 @@ def moderators_document(user: User, community: Community, owners_only: bool = Fa
         if acts := _person_management(community, user, person, bool(owns)):
             item['management'] = acts
         items.append(item)
-    return {'type': 'OrderedCollection', 'id': address, 'totalItems': len(items), 'orderedItems': items,
-            'owners': owners_url(user, community)}
+    document = {'type': 'OrderedCollection', 'id': address, 'totalItems': len(items), 'orderedItems': items,
+                'owners': owners_url(user, community)}
+    if not owners_only and _runs_moderators(community, user):
+        document['search'] = candidates_url(user, community)
+    return document
+
+
+def moderator_candidates(user: User, community: Community, query: str) -> dict | None:
+    """R4's search: the people the website's Add moderator page finds for `query` (potential_moderators_query: any
+    account by name, or a remote one by its address, neither banned nor deleted), without those W4 would refuse to add:
+    the accounts hidden here (as `_person` asks) and, for a community that is not local-only, the local-only ones
+    (add_mod_to_community's `local_only_moderator`). Each a person as the people reads give one, with `management`
+    `add` unless they moderate it already, as the website shows "Already a moderator". A blank query finds nobody, as
+    the website's form requires a name, and so does one with a NUL, which no name or address holds and PostgreSQL
+    refuses in a query. None for a `user` who may not add moderators (W4's check)."""
+    if not _runs_moderators(community, user):
+        return None
+    people = []
+    if query.strip() and '\x00' not in query:
+        found = without_local_only_actors(potential_moderators_query(query), User, True)
+        if not community_local_only(community):
+            found = found.filter(federating_clause(User))
+        people = found.all()
+    moderating = {member.user_id for member in community.moderators()}
+    items = []
+    for person in people:
+        item = person_item(user, person)
+        if person.id not in moderating:
+            item['management'] = ['add']
+        items.append(item)
+    return {'type': 'OrderedCollection', 'id': f"{moderators_url(user, community)}?q={quote(query, safe='')}",
+            'totalItems': len(items), 'orderedItems': items}
 
 
 def _flag(obj: dict, key: str) -> bool:
@@ -669,7 +708,7 @@ def _person(url, community: Community) -> User:
 def _change_moderator(community: Community, person: User, add: bool, user: User, auth: Authorised) -> None:
     """W4: `person` added to or removed from `community`'s moderators through the website's shared functions, with
     their notification, mod log, caches and federated Add or Remove. Adding one who moderates already changes
-    nothing."""
+    nothing. An owner is removed only by themselves or a holder of 'moderate all communities' (OWNER_REMOVAL, 403)."""
     if not _runs_moderators(community, user):
         raise Refused(NOT_MODERATORS_MANAGER, 403)
     try:
@@ -681,6 +720,8 @@ def _change_moderator(community: Community, person: User, add: bool, user: User,
     except NoResultFound:
         raise _unknown()
     except Exception as error:
+        if str(error) == shared_community.OWNER_REMOVAL:
+            raise Refused(shared_community.OWNER_REMOVAL, 403)
         words = {'local_only_moderator': LOCAL_ONLY_MODERATOR, NOT_MODERATING: NOT_MODERATING,
                  shared_community.LAST_OWNER: shared_community.LAST_OWNER}.get(str(error))
         if words is None:

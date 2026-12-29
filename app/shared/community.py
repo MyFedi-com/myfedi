@@ -894,6 +894,11 @@ def add_mod_to_community(community_id: int, person_id: int, src, auth=None):
         return user.id
 
 
+# The words for an owner removed from the moderators by someone other than themselves or a holder of 'moderate all
+# communities' (the Owner, 2026-12-29: co-owners may not remove each other)
+OWNER_REMOVAL = 'Only a site admin, or the owner themselves, can remove an owner of this community.'
+
+
 def remove_mod_from_community(community_id: int, person_id: int, src, auth=None):
     if src == SRC_API:
         user = authorise_api_user(auth, return_type='model')
@@ -912,6 +917,13 @@ def remove_mod_from_community(community_id: int, person_id: int, src, auth=None)
         or_(CommunityMember.is_moderator == True,
             CommunityMember.is_owner == True)).first()
     if existing_member:
+        if existing_member.is_owner and old_moderator.id != user.id and \
+                not user_access('moderate all communities', user.id, on=community):
+            if src == SRC_API:
+                raise Exception(OWNER_REMOVAL)
+            else:
+                flash(_(OWNER_REMOVAL), 'error')
+                return
         if existing_member.is_owner and community.num_owners() == 1:
             msg = ('A community must have one or more owners. Make someone '
                    'else an owner before removing this owner.')

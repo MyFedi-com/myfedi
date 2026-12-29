@@ -276,6 +276,21 @@ class TestModerating:
             assert response.status_code == 200
             assert 'moderators' in response.get_json()
 
+    def test_an_owner_may_not_remove_a_co_owner(self, env):
+        """The Owner, 2026-12-29: co-owners may not remove each other."""
+        membership = make_community_member(env.stranger, env.community, is_moderator=True)
+        membership.is_owner = True
+        db.session.commit()
+        response = env.client.post('/api/alpha/community/mod', headers=auth(env.moderator),
+                                   json={'community_id': env.community.id, 'person_id': env.stranger.id,
+                                         'added': False})
+        assert response.status_code == 400
+        assert response.get_json()['message'] == \
+            'Only a site admin, or the owner themselves, can remove an owner of this community.'
+        db.session.expire_all()
+        membership = CommunityMember.query.filter_by(community_id=env.community.id, user_id=env.stranger.id).one()
+        assert (membership.is_moderator, membership.is_owner) == (True, True)
+
     def test_banning_someone(self, env):
         response = env.client.post('/api/alpha/community/moderate/ban',
                                    headers=auth(env.moderator),

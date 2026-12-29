@@ -1455,8 +1455,16 @@ admin's approval is no longer logged in by an OAuth provider, as the password fo
   `remove_owner`, `save_flair`, `delete_flair`), unchanged. An `Update` of a `Group` edits a community through the
   website's `edit_community`: what it names changes and the rest stays; an NSFW or NSFL mark can be cleared but not
   set while the site's switch is off, as on the website (and a `Create` never sets one then); the title and
-  description are its moderators' alone; pictures as on Create, `null` removing one; the answer is the settings read
-  (spec `2026-12-28-c2s-communities-design.md`).
+  description are its moderators' alone; pictures as on Create, `null` removing one; the answer is the settings read.
+  For an owner who may add moderators, the moderators read names `search`, `<moderators>?q={query}`, which finds the
+  people to add as the website's Add moderator page does (`potential_moderators_query`, now shared with that page,
+  unchanged): any account by name, unsearchable ones included, or a remote one by its address, never a banned or
+  deleted one, an account hidden here, nor a local-only one for a community that is not; each offered `add` unless
+  they moderate it already; a blank query finds nobody. **Co-owners may not remove each other** (the Owner,
+  2026-12-29): removing a moderator who owns the community is now only for that owner themselves or a site admin
+  (`moderate all communities`), on the website, in the alpha API and through C2S alike, all through
+  `remove_mod_from_community`; another owner is told "Only a site admin, or the owner themselves, can remove an owner
+  of this community." The last owner still cannot go (spec `2026-12-28-c2s-communities-design.md`).
 - **A banned author may not restore their content.** An author banned from a community may no longer restore a post
   or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
   deleted already instead of overwriting who deleted it. Over federation, an author's Undo no longer restores a
