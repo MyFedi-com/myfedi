@@ -8,7 +8,7 @@ from flask import current_app, g
 
 from app import db
 from app.constants import NOTIF_COMMUNITY
-from app.models import (Community, CommunityBlock, CommunityFlair, CommunityMember, Feed,
+from app.models import (Community, CommunityBan, CommunityBlock, CommunityFlair, CommunityMember, Feed,
                         FeedMember, InstanceBan, Language, NotificationSubscription, Site,
                         utcnow)
 from tests.factories import (a_keypair, make_community, make_community_ban,
@@ -299,6 +299,19 @@ class TestModerating:
                                          'reason': 'spam'})
         assert response.status_code == 200
         assert response.get_json()['banned_user']['id'] == env.target.id
+
+    def test_a_moderator_of_the_community_cannot_be_banned_from_it(self, env):
+        """As on the website and in C2S (community_bans.may_ban): no co-owner or fellow moderator banned through the
+        API, which would undo the Owner's rule that co-owners may not remove each other (2026-12-29)."""
+        membership = make_community_member(env.stranger, env.community, is_moderator=True)
+        membership.is_owner = True
+        db.session.commit()
+        response = env.client.post('/api/alpha/community/moderate/ban', headers=auth(env.moderator),
+                                   json={'community_id': env.community.id, 'user_id': env.stranger.id,
+                                         'reason': 'spam'})
+        assert response.status_code == 400
+        assert response.get_json()['message'] == 'A moderator of this community cannot be banned from it'
+        assert CommunityBan.query.filter_by(community_id=env.community.id, user_id=env.stranger.id).first() is None
 
     def test_banning_someone_nobody_holds(self, env):
         response = env.client.post('/api/alpha/community/moderate/ban',

@@ -392,7 +392,9 @@ Built: R1–R4 and W1–W7. W1 and W3–W7 came first; W2 (an `Update` of a `Gro
     `add_mod_to_community` asks), and not on the `owners` document, whose address ignores `q`. A `GET` with `q` on the
     moderators address answers an `OrderedCollection`, one page, of the people the website's
     `find_potential_moderators` finds (its query, now `potential_moderators_query` in `app/community/util.py`, shared
-    with the website's page, unchanged): any account, neither banned nor deleted, whose user name contains the query,
+    with the website's page): any account, neither banned nor deleted, whose user name contains the query (taken
+    literally: the query had been an unescaped `ilike`, so `%` listed every account, the unsearchable ones too, and
+    `_` matched any letter; it is `icontains` with `autoescape` now, for the website's page as well),
     or for one with `@` the remote account with that address, in any case; best reputation first. Each is a person
     item as R4 gives one, with `management` `["add"]` unless they moderate it already (the website's "Already a
     moderator"). Left out are the people W4 would refuse: accounts hidden here (`without_local_only_actors`, as signed
@@ -414,4 +416,11 @@ Built: R1–R4 and W1–W7. W1 and W3–W7 came first; W2 (an `Update` of a `Gro
     words. An owner who removes themselves as a moderator still drops both roles, as before: the Moderators page
     offers an owner no Remove, only Remove owner (`remove_owner`), which keeps them moderating, so the two acts stay
     distinct (stop owning; stop moderating altogether). R4's `remove` was already offered only for a moderator who is
-    not an owner (amendment 5), so it does not change.
+    not an owner (amendment 5), so it does not change. The alpha API's `community/moderate/ban` now asks the shared
+    `community_bans.may_ban`, as the website and C2S already did, so no moderator of a community, an owner least of
+    all, can be banned from it there either ("A moderator of this community cannot be banned from it", C2S's words);
+    before, an owner could ban a co-owner through the API, undoing this rule.
+18. **The make check asks the member's home domain** (2026-12-29, following the per-domain sign-up rules of
+    `bf34b8316`). `creation_refusal`'s email-verification and approval checks are those of the member's home domain
+    (`domain_config.checks_addresses(user.home_domain())` and its effective `registration_mode`), never of the one
+    the request is on, as the website's own checks now are.

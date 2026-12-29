@@ -210,6 +210,29 @@ def test_an_unverified_account_may_not_make_one_unless_the_site_skips_verificati
         assert c2s_communities.creation_refusal(world['me']) is None
 
 
+def test_the_email_and_approval_checks_are_the_members_home_domains(app, world, monkeypatch):
+    """Asked of the domain the request is on, a laxer one would be a way round its members' own sign-up rules."""
+    asked = []
+    monkeypatch.setattr(c2s_communities.domain_config, 'checks_addresses',
+                        lambda domain: asked.append(('email', domain)) or True)
+    monkeypatch.setattr(c2s_communities.domain_config, 'effective',
+                        lambda domain: asked.append(('mode', domain)) or {'registration_mode': 'RequireApplication'})
+    world['me'].verified = True
+    world['me'].private_key = None
+    db.session.commit()
+    with app.test_request_context():
+        assert c2s_communities.creation_refusal(world['me']) == \
+            "You can't create a community until your account is verified."
+        home = world['me'].home_domain()
+    assert asked == [('mode', home)]
+    world['me'].verified = False
+    db.session.commit()
+    asked.clear()
+    with app.test_request_context():
+        c2s_communities.creation_refusal(world['me'])
+    assert asked == [('email', home)]
+
+
 def test_an_address_banned_member_may_not_make_one(world, monkeypatch):
     monkeypatch.setattr(c2s_communities, 'user_ip_banned', lambda: True)
     assert _form(world).get_json()['notice'] == 'You have been banned.'
@@ -494,6 +517,19 @@ def test_an_address_finds_the_remote_account_as_the_websites_does(world):
     far = _candidate('cand34far', instance=instance)
     assert _found(world, 'Cand34Far@Remote.Piefed.Test') == [far.public_url()]
     assert _found(world, 'nobody34@remote.piefed.test') == []
+
+
+@pytest.mark.parametrize('query', ['%', '_', 'cand34%', 'cand_4'])
+def test_a_wildcard_in_the_query_is_taken_literally(world, query):
+    """Unescaped, `%` would list every account on the server, the unsearchable ones too."""
+    _candidate('cand34plain')
+    assert _found(world, query) == []
+
+
+def test_a_name_with_an_underscore_is_still_found(world):
+    named = _candidate('cand34_under')
+    _candidate('cand34xunder')
+    assert _found(world, '34_under') == [named.public_url()]
 
 
 @pytest.mark.parametrize('query', ['', '   '])

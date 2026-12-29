@@ -678,10 +678,12 @@ def find_local_users(search: str) -> List[User]:
 
 def potential_moderators_query(search: str):
     """The query behind the website's Add moderator page: the accounts, neither banned nor deleted, whose user name
-    contains `search`, or, for an address with `@`, the remote account it names; best reputation first. The website
-    page runs it as it is (find_potential_moderators); C2S's moderator search (R4) narrows it by who may be added."""
+    contains `search` (taken literally: `%` and `_` are not wildcards), or, for an address with `@`, the remote
+    account it names; best reputation first. The website page runs it as it is (find_potential_moderators); C2S's
+    moderator search (R4) narrows it by who may be added."""
     if not '@' in search:
-        return User.query.filter(User.banned == False, User.deleted == False, User.user_name.ilike(f"%{search}%")).\
+        return User.query.filter(User.banned == False, User.deleted == False,
+                                 User.user_name.icontains(search, autoescape=True)).\
           order_by(desc(User.reputation))
     else:
         return User.query.filter(User.banned == False, User.deleted == False, User.ap_id == search.lower()).\

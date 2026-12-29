@@ -22,6 +22,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm.exc import NoResultFound
 from werkzeug.exceptions import HTTPException
 
+from app import domain_config
 from app.activitypub import c2s_flair_events, c2s_media, c2s_moderation, reader_media
 from app.activitypub.c2s_reading import _PG_INT_MAX, known_actor, person_item, seen_community
 from app.activitypub.c2s_refusal import Refused
@@ -42,7 +43,7 @@ from app.shared.tasks import task_selector
 from app.shared.upload import process_file_delete
 from app.storefront import domain_base_url, primary_domain
 from app.storefront_links import canonicalise_text
-from app.utils import Authorised, can_moderate, get_setting, is_hex_color, languages_for_form, user_ip_banned
+from app.utils import Authorised, can_moderate, is_hex_color, languages_for_form, user_ip_banned
 
 FORM_TYPE = 'CommunityForm'
 GROUP_TYPE = 'Group'
@@ -108,10 +109,12 @@ def _site() -> Site:
 def creation_refusal(user: User) -> str | None:
     """Why `user` may not make a community now, in the website's words, or None when they may: the create page's checks
     in its order (email verified, approved, a day old unless exempt from account limits, not banned, then the site's
-    "creation by admins only" without 'create local communities')."""
+    "creation by admins only" without 'create local communities'). The email and approval checks are those of the
+    member's home domain, never of the one the request is on, as the website's since the per-domain sign-up rules."""
     site = _site()
-    if not (user.verified or not get_setting('email_verification', True)) or \
-            (user.private_key is None and site.registration_mode in ('RequireApplication', 'Closed')):
+    home = user.home_domain()
+    if not (user.verified or not domain_config.checks_addresses(home)) or \
+            (user.private_key is None and domain_config.effective(home)['registration_mode'] in ('RequireApplication', 'Closed')):
         return UNVERIFIED
     if not user_access('exempt from account limits', user.id) and user.created_very_recently():
         return TOO_NEW
