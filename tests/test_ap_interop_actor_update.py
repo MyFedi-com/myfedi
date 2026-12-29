@@ -620,10 +620,11 @@ def test_a_remote_community_document_without_a_key_keeps_the_old_key(app, db_ses
     assert community.public_key == OLD_KEY
 
 
-@pytest.mark.parametrize('enabled', [True, False])
-def test_a_local_communitys_nsfw_and_nsfl_obey_the_site_settings(app, db_session, enabled):
-    """As when edited here: the site's switch wins over a moderator's choice, and a pushed document is a
-    moderator's choice too.
+@pytest.mark.parametrize('enabled, stored, pushed, expected', [
+    (True, False, True, True), (True, True, False, False), (False, False, True, False), (False, True, False, True)])
+def test_a_local_communitys_nsfw_and_nsfl_obey_the_site_settings(app, db_session, enabled, stored, pushed, expected):
+    """As when edited here, and a pushed document is a moderator's choice too: where the site's switch is off a mark is
+    neither set nor cleared, since clearing one would show what the switch hides. (A document never clears NSFL.)
     """
     seed_community_owner(PEER)
     site = make_site()
@@ -631,16 +632,17 @@ def test_a_local_communitys_nsfw_and_nsfl_obey_the_site_settings(app, db_session
     site.enable_nsfl = enabled
     community = make_community(host=app.config['SERVER_NAME'])
     community.ap_followers_url = None
+    community.nsfw = community.nsfl = stored
     db.session.commit()
     community_id = community.id
 
     refresh_community_profile_task(community_id, {'type': 'Group', 'id': community.ap_profile_id,
-                                                  'name': 'microblogs', 'sensitive': True, 'nsfl': True})
+                                                  'name': 'microblogs', 'sensitive': pushed, 'nsfl': pushed})
 
     db.session.expire_all()
     community = db.session.get(Community, community_id)
-    assert community.nsfw is enabled
-    assert community.nsfl is enabled
+    assert community.nsfw is expected
+    assert community.nsfl is (stored or expected)
 
 
 def _local_community_with_uploads(app, tmp_path):

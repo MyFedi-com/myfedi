@@ -80,6 +80,7 @@
 {# A field of a per-domain settings page, from the page's own `tenant`, `editable`, `inherited`, `instance_wide` and
     `needs`. It is disabled for someone who may not change it, and its hint says what a blank inherits. -#}
 {% macro tenant_field(f, hint='', more={}, label='') -%}
+{% if f -%}{# a field the page leaves out for this reader is None -#}
 {% set texts = ('StringField', 'TextAreaField', 'EmailField') -%}
 {% set wide = f.name in (instance_wide or ()) -%}
 {% set options = dict(more) -%}
@@ -90,4 +91,5 @@
 {%- elif not tenant.is_default and f.type in texts %}{% set _unused = hints.append(_("Left blank, this is the default domain's.")) %}{% endif -%}
 {% if f.name not in editable %}{% set _unused = hints.append(_('Changing this needs the %(permission)s permission.', permission=(needs or {}).get(f.name, 'change instance settings'))) %}{% endif -%}
 {{ field(f, hint=hints|join(' ') if hints else '', label=label, **options) }}
+{%- endif %}
 {%- endmacro %}

@@ -32,6 +32,7 @@ def _either(*tests):
 SETTINGS = _may('change instance settings')
 BRANDING = _may('edit domain branding', anywhere=True)
 DOMAINS = _may('manage domains')
+DOMAIN_SETTINGS = _may('edit domain settings', anywhere=True)
 COMMUNITIES = _may('administer communities pages', anywhere=True)
 USERS = _may('administer all users', anywhere=True)
 
@@ -97,7 +98,7 @@ SECTIONS = (
         Page(_l('Themes'), 'admin.admin_themes', _either(SETTINGS, BRANDING), ('admin_themes',),
              ('/admin/theme-preview/',)),
         Page(_l('Domains'), 'admin.admin_domains', _either(DOMAINS, BRANDING), ('admin_domains',)),
-        Page(_l('Misc settings'), 'admin.admin_misc', _either(SETTINGS, DOMAINS), ('admin_misc',),
+        Page(_l('Misc settings'), 'admin.admin_misc', _either(SETTINGS, DOMAINS, DOMAIN_SETTINGS), ('admin_misc',),
              ('/admin/sidebar', '/admin/video_hls')),
         Page(_l('Instance chooser'), 'admin.admin_instance_chooser', SETTINGS, ('admin_instance_chooser',)),
         Page(_l('Connected accounts'), 'admin.admin_connections', SETTINGS, ('admin_connections',)),

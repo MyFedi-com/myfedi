@@ -61,7 +61,7 @@
                             {%- if row.id in theme_rows %}{% set links = links + [(url_for('admin.admin_domain_themes', domain_id=row.id), _('Themes'), None)] %}{% endif %}
                             {%- if row.id != default_id %}{% set links = links + [(url_for('admin.admin_site', domain=row.id), _('Branding'), None), (url_for('admin.admin_sidebar', domain=row.id), _('Sidebar'), None)] %}{% endif %}
                             {%- if not row.is_primary %}{% set links = links + [(url_for('admin.admin_domain_connections', domain_id=row.id), _('Connected accounts'), None)] %}{% endif %}
-                            {%- if can_manage and row.id != default_id %}{% set links = links + [(url_for('admin.admin_misc', domain=row.id), _('Settings'), None)] %}{% endif %}
+                            {%- if row.id in settings_rows %}{% set links = links + [(url_for('admin.admin_misc', domain=row.id), _('Settings'), None)] %}{% endif %}
                             {%- if can_manage and row.id != default_id and not row.is_primary %}{% set links = links + [(url_for('admin.admin_domains_delete', domain_id=row.id), _('Delete'), _('Delete the domain %(domain)s? This cannot be undone.', domain=row.domain))] %}{% endif %}
                             {%- for href, label, confirm in links %}
                             {%- if not loop.first %} | {% endif %}

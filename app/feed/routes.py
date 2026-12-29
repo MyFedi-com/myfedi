@@ -207,11 +207,12 @@ def feed_edit(feed_id: int):
     edit_feed_form.communities.data = feed_communities_for_edit(feed_to_edit.id)
     edit_feed_form.show_child_posts.data = feed_to_edit.show_posts_in_children
     edit_feed_form.parent_feed_id.data = feed_to_edit.parent_feed_id
-    if g.site.enable_nsfw is False:
+    # As on a community's edit form, a mark from before the switch went off is cleared only by unticking it
+    if g.site.enable_nsfw is False and not feed_to_edit.nsfw:
         edit_feed_form.nsfw.render_kw = {'disabled': True}
     else:
         edit_feed_form.nsfw.data = feed_to_edit.nsfw
-    if g.site.enable_nsfl is False:
+    if g.site.enable_nsfl is False and not feed_to_edit.nsfl:
         edit_feed_form.nsfl.render_kw = {'disabled': True}
     else:
         edit_feed_form.nsfl.data = feed_to_edit.nsfl

@@ -472,7 +472,7 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         description_html = markdown_to_html(input.description.data, anchors_new_tab=False, link_base=link_base)
         rules = community.rules
         icon_url = banner_url = None
-        nsfw = input.nsfw.data
+        nsfw = bool(input.nsfw.data and (g.site.enable_nsfw is not False or community.nsfw))
         restricted_to_mods = input.restricted_to_mods.data
         local_only = input.local_only.data
         discussion_languages = input.languages.data
@@ -590,8 +590,8 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         community.topic_id = topic_id if topic_id and topic_id > 0 else None
     if 'posting_warning' in settings:
         community.posting_warning = sanitise_posting_warning(settings['posting_warning'])
-    if 'nsfl' in settings:
-        community.nsfl = settings['nsfl'] and g.site.enable_nsfl is not False  # the site's switch wins
+    if 'nsfl' in settings and (g.site.enable_nsfl is not False or not settings['nsfl']):   # as in edit_feed
+        community.nsfl = settings['nsfl']
     for key in ('theme', 'ai_generated', 'new_mods_wanted', 'default_layout', 'default_post_type',
                 'downvote_accept_mode', 'post_url_type', 'default_hashtag'):
         if key in settings:

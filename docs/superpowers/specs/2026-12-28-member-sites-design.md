@@ -137,19 +137,23 @@ when it is resolved, not what was found out about the account. Banning stays whe
 
 ## 7. `edit domain settings`
 
-A new permission that can be limited to a domain. It opens the Misc page for that domain with these fields editable and
-the rest shown only: `enable_downvotes`, `enable_gif_reply_rep_decrease`, `enable_chan_image_filter`,
+A new permission that can be limited to a domain. It opens the Misc page for that domain with these fields and
+no others (owner 2026-12-28: the rest would show a customer the spam defences and the instance's roles): `enable_downvotes`, `enable_gif_reply_rep_decrease`, `enable_chan_image_filter`,
 `enable_this_comment_filter`, `allow_local_image_posts`, `community_creation_admin_only`, `show_inoculation_block`,
 `default_filter`, `local_feed_all_domains`, `language_id`, `meme_comms_low_quality`, `public_modlog`, `choose_topics`,
-`filter_selection`, `redirect_policy`, `enable_nsfw`, `enable_nsfl` (once §7a is built), and `registration_mode`, as Open or Closed only.
+`filter_selection`, `enable_nsfw`, `enable_nsfl` (once §7a is built), and `registration_mode`, as Open or Closed only.
 
 Deliberately not in it:
 
 - `additional_js` runs in every visitor's browser, the instance's admins included.
 - Upload permissions and limits, and `allow_default_user_add_remote_community`: they spend shared storage and traffic.
+- `redirect_policy`: its loosest choice lets a link that starts on the site land anywhere (owner 2026-12-28).
 - `private_instance`, email verification, captcha, and everything about payment and referrals.
 
 The allowed list is checked when saving, not only in the form: a posted field outside it changes nothing.
+
+It never reaches the default domain, even when held on every domain, because the others inherit that one's settings. A
+registration mode other than Open or Closed that staff have set stays until the holder picks one of those two.
 
 ## 7a. NSFW as each domain's own setting (MS10)
 
@@ -172,8 +176,9 @@ and never drops: a dropped post cannot be had back, and would leave gaps for a d
 **Turning it off** hides what is there and deletes nothing. Local NSFW communities on
 that domain cannot be opened there; their owners are told. Domains that inherit the setting follow the default domain's.
 
-**Unchanged:** the country restriction, the content warning page, and the rule that a local community's own flag is held
-to its domain's switch.
+**Unchanged:** the country restriction, the content warning page, and the rule that a local community cannot be marked
+where its domain's switch is off. A mark it already has stays until somebody unticks it on the edit form, whose box
+still works then; no other save, and no edit by a moderator elsewhere, clears it, which would show what the switch hides.
 
 `enable_nsfl` is treated the same way in every point.
 

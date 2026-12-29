@@ -1607,9 +1607,10 @@ def community_edit(community_id: int):
         if ui.is_modern():
             del form.theme
         form.languages.choices = select_choices(languages_for_form(all_languages=True))
-        if g.site.enable_nsfw is False:
+        # A disabled box posts nothing, which would clear a mark from before the switch went off and show the community
+        if g.site.enable_nsfw is False and not community.nsfw:
             form.nsfw.render_kw = {'disabled': True}
-        if g.site.enable_nsfl is False:
+        if g.site.enable_nsfl is False and not community.nsfl:
             form.nsfl.render_kw = {'disabled': True}
         # The kind changes only while the community has no posts, and the microblogs community never changes it. A
         # disabled select is not submitted, so the POST below keeps the stored kind.

@@ -1155,6 +1155,16 @@ domain's two switches on Admin > Misc before upgrading:** both are off on a new 
 answers a 404 that says why. Authors still open their own posts and find them on their profile; moderation, federation and
 what is stored are unchanged (`app.local_only.switched_off`).
 
+While a switch is off no mark can be set, and one set before is cleared only by unticking it. Saving any other change
+to a community or feed, or an edit by a moderator on another server, used to drop it (the form's box was disabled, so
+it posted nothing), which would have shown what the switch hides. When a switch goes
+off, on a domain's own page or through the default domain it inherits from, the owners of each community it hides are
+told (`app/shared/switch_notices.py`).
+
+**`edit domain settings`**, a permission that can be limited to a domain: its holder changes how that domain behaves on
+Admin > Misc (downvotes, comment filters, NSFW and NSFL, who may create communities, feeds, language, the public modlog)
+and opens or closes registration. The page shows somebody with this permission alone nothing else, and it never reaches the default domain. No existing role is given it (`DOMAIN_SETTINGS` in `app/admin/routes.py`).
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

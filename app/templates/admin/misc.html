@@ -24,11 +24,11 @@
             <input type="hidden" name="domain" value="{{ tenant.id }}">{# a save writes this domain, whatever is picked since #}
             <h3>{{ _('Content settings') }}</h3>
             {{ f(form.additional_js) }}
-            <p class="small field_hint">{{ _('JavaScript in this field will be added to every page. Do not include &lt;script&gt; tags.') }}</p>
+            {% if form.additional_js %}<p class="small field_hint">{{ _('JavaScript in this field will be added to every page. Do not include &lt;script&gt; tags.') }}</p>{% endif %}
             {{ f(form.default_filter) }}
-            <p class="small field_hint">{{ _('This is for anonymous users. Logged-in users always default to Subscribed') }}</p>
+            {% if form.default_filter %}<p class="small field_hint">{{ _('This is for anonymous users. Logged-in users always default to Subscribed') }}</p>{% endif %}
             {{ f(form.local_feed_all_domains) }}
-            <p class="small field_hint">{{ _('Off: the Local feeds on this domain (posts, comments, microblogs, videos, their RSS and the apps\' Local) list only this domain\'s own communities and people. On: they list those of every domain this server hosts. A local-only domain\'s content is still shown only on that domain.') }}</p>
+            {% if form.local_feed_all_domains %}<p class="small field_hint">{{ _('Off: the Local feeds on this domain (posts, comments, microblogs, videos, their RSS and the apps\' Local) list only this domain\'s own communities and people. On: they list those of every domain this server hosts. A local-only domain\'s content is still shown only on that domain.') }}</p>{% endif %}
             {{ f(form.oauth_admin_role) }}
             {{ f(form.enable_downvotes) }}
             {{ f(form.enable_gif_reply_rep_decrease) }}
@@ -39,15 +39,17 @@
             {{ f(form.max_album_images) }}
             {{ f(form.allow_video_file_uploads) }}
             {{ f(form.max_video_upload_mb) }}
+            {% if user_access('change instance settings', current_user.get_id()) -%}
             <p class="small field_hint"><a href="{{ url_for('admin.admin_video_hls') }}">{{ _('Offer videos as HLS streams too') }}</a></p>
+            {% endif -%}
             {{ f(form.allow_audio_file_uploads) }}
             {{ f(form.max_audio_upload_mb) }}
             {{ f(form.redirect_policy) }}
-            <p class="small field_hint">{{ _('Controls which servers a "go back" link, a Referer header or a ?next= parameter may send someone to. "Any server at all" is DANGEROUS: it lets anyone craft a link that starts on this site and silently lands the visitor on a phishing page, which is exactly what the safe options prevent. Leave it on "This server only" unless you have a specific reason not to.') }}</p>
+            {% if form.redirect_policy %}<p class="small field_hint">{{ _('Controls which servers a "go back" link, a Referer header or a ?next= parameter may send someone to. "Any server at all" is DANGEROUS: it lets anyone craft a link that starts on this site and silently lands the visitor on a phishing page, which is exactly what the safe options prevent. Leave it on "This server only" unless you have a specific reason not to.') }}</p>{% endif %}
             {{ f(form.enable_nsfw) }}
             {{ f(form.enable_nsfl) }}
             {{ f(form.nsfw_country_restriction) }}
-            <p class="small field_hint">{{ _('Use 2-letter country codes, one per line, e.g. GB. Probably not necessary if NSFW communities is off.') }}</p>
+            {% if form.nsfw_country_restriction %}<p class="small field_hint">{{ _('Use 2-letter country codes, one per line, e.g. GB. Probably not necessary if NSFW communities is off.') }}</p>{% endif %}
             {{ f(form.community_creation_admin_only) }}
             {{ f(form.allow_default_user_add_remote_community) }}
             {{ f(form.reports_email_admins) }}
@@ -66,36 +68,38 @@
             {{ f(form.lapse_grace_days) }}
             {% endif %}
             {{ f(form.application_question) }}
-            <p class="small field_hint">{{ _('You can use markdown here.') }}</p>
+            {% if form.application_question %}<p class="small field_hint">{{ _('You can use markdown here.') }}</p>{% endif %}
             {{ f(form.referral_generators) }}
             {{ f(form.referral_max_per_code) }}
             {{ f(form.referral_max_per_user) }}
-            <p class="small field_hint">{{ _('Used when the registration mode is "Referral code". Admins are exempt from both limits.') }}</p>
+            {% if form.referral_max_per_user %}<p class="small field_hint">{{ _('Used when the registration mode is "Referral code". Admins are exempt from both limits.') }}</p>{% endif %}
             <script type="module" src="{{ url_for('static', filename='js/admin_misc_referral.js', changed=getmtime('js/admin_misc_referral.js')) }}" nonce="{{ nonce }}"></script>
             {{ f(form.email_verification) }}
             {{ f(form.captcha_enabled) }}
             {{ f(form.captcha_kind) }}
-            <p class="small field_hint">{{ _('The image fails people who can neither read nor hear it. The proof-of-work asks nothing of them, though a bot that waits gets past it too. Apps registering through the API are always given the image.') }}</p>
+            {% if form.captcha_kind %}<p class="small field_hint">{{ _('The image fails people who can neither read nor hear it. The proof-of-work asks nothing of them, though a bot that waits gets past it too. Apps registering through the API are always given the image.') }}</p>{% endif %}
             {{ f(form.choose_topics) }}
             {{ f(form.filter_selection) }}
             {{ f(form.auto_decline_countries) }}
-            <p class="small field_hint">{{ _('Use 2-letter country codes, one per line. Requires IPinfo API or a Country information header set.') }}</p>
+            {% if form.auto_decline_countries %}<p class="small field_hint">{{ _('Use 2-letter country codes, one per line. Requires IPinfo API or a Country information header set.') }}</p>{% endif %}
             {{ f(form.auto_decline_referrers) }}
             {{ f(form.ban_check_servers) }}
-            <p class="small field_hint">{{ _('PieFed instances only. One per line, no https:// on the front.') }}</p>
+            {% if form.ban_check_servers %}<p class="small field_hint">{{ _('PieFed instances only. One per line, no https:// on the front.') }}</p>{% endif %}
             {{ f(form.registration_approved_email) }}
-            <p class="small field_hint">{{ _('This will be sent after their application is approved. Use markdown.') }}</p>
+            {% if form.registration_approved_email %}<p class="small field_hint">{{ _('This will be sent after their application is approved. Use markdown.') }}</p>{% endif %}
             {{ f(form.ban_posts) }}
             <hr>
             <h3>{{ _('Other random stuff') }}</h3>
             {{ f(form.cache_remote_images_locally) }}
-            <p class="small field_hint">{{ _('Turn this off to save storage and reduce server load. Increases load on clients.') }}</p>
+            {% if form.cache_remote_images_locally %}<p class="small field_hint">{{ _('Turn this off to save storage and reduce server load. Increases load on clients.') }}</p>{% endif %}
             {{ f(form.enable_report_em_dash_replies) }}
+            {% if form.limit_one_em_report_per_user %}
             <ul>
                 <li>
                     {{ f(form.limit_one_em_report_per_user) }}
                 </li>
             </ul>
+            {% endif %}
             {{ f(form.read_posts_cutoff) }}
             {{ f(form.onion_pow_difficulty) }}
             {{ f(form.remote_image_cache_days) }}

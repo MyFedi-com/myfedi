@@ -77,11 +77,10 @@ def _capture_form():
     return captured, fake_render
 
 
-@pytest.mark.parametrize('site_nsfl, expected_nsfl', [(True, True), (False, False)])
-def test_edit_form_prefills_nsfl_from_the_nsfl_column(app, db_session, site_nsfl,
-                                                      expected_nsfl):
-    """The feed's two flags differ, so a mixed-up column shows. With the site's switch off the box is disabled and keeps
-    its default, False, so only the case with it on proves where the value came from.
+@pytest.mark.parametrize('site_nsfl', [True, False])
+def test_edit_form_prefills_nsfl_from_the_nsfl_column(app, db_session, site_nsfl):
+    """The feed's two flags differ, so a mixed-up column shows. A mark already set is ticked whatever the site's switch
+    says: an empty box would clear it on the next save.
     """
     instance, owner, stranger = _seed()
     feed = _feed(owner, nsfw=False, nsfl=True)
@@ -100,7 +99,7 @@ def test_edit_form_prefills_nsfl_from_the_nsfl_column(app, db_session, site_nsfl
     assert response.status_code == 200
     form = captured['form']
     assert form.nsfw.data is False
-    assert form.nsfl.data is expected_nsfl
+    assert form.nsfl.data is True
 
 
 def _create_payload(app, client, **overrides):

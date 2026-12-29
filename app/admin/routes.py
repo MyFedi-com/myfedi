@@ -65,7 +65,7 @@ from app.admin.dashboard import pending_registrations, work_cards
 from app.maintenance_log import maintenance_page_24h
 from app.usage_stats import anonymous_usage_24h, users_seen_24h
 from app.admin.navigation import admin_sections
-from app.admin.settings_form import NO, YES, Setting, load, offer_inheritance, save, sister_form
+from app.admin.settings_form import INHERIT, NO, YES, Setting, load, offer_inheritance, save, sister_form
 from app.admin.audit import allowlist_text, blocklist_text, log_settings_changes, row_changes, row_snapshot, \
     settings_snapshot, sync_allowlist, sync_blocklist
 from app.admin.tenant import may_edit_branding, tenant_for
@@ -73,6 +73,7 @@ from app.roles import grant_role
 import app.shared.admin as shared_admin   # a module import: app.shared.admin reaches this package while mid-import
 from app.shared import account_state, sign_up_blocks, site_hidden, watched_words
 from app.shared.site import delete_emoji, save_emoji
+from app.shared.switch_notices import switches, tell_owners
 from app.oauth_server import admin_scopes
 from app.permissions import domains_for, holds_any_grant, home_domain_id, may_act_on_user, may_ban
 from app.federation_urls import object_base
@@ -382,7 +383,8 @@ def admin_domains():
                            implicit_primary=implicit_primary, default_id=default_domain().id,
                            may_choose_default=can_manage and user_access('change instance settings', current_user.get_id()),
                            registration_modes={row.id: registration_mode_of(row) for row in shown},
-                           theme_rows={row.id for row in rows if may_manage_themes(row)})
+                           theme_rows={row.id for row in rows if may_manage_themes(row)},
+                           settings_rows={row.id for row in rows if not row.is_default and may_edit_misc(row)})
 
 
 @bp.route('/domains/<int:domain_id>/default', methods=['GET', 'POST'])
@@ -402,11 +404,12 @@ def admin_domains_default(domain_id):
         if change.refusal is not None:
             flash(change.refusal, 'error')
             return redirect(url_for('admin.admin_domains'))
-        before = settings_snapshot()
+        before, shown_before = settings_snapshot(), switches()
         make_default(row)
         db.session.commit()
         cache.delete_memoized(get_site_as_dict)
         log_settings_changes(current_user, _('Domains'), 'admin/domains', before)
+        tell_owners(shown_before, current_user)
         flash(_('%(domain)s is the default domain now.', domain=row.domain))
         return redirect(url_for('admin.admin_domains'))
     return render_template('admin/domain_default.html', title=_('Make %(domain)s the default domain', domain=row.domain),
@@ -509,6 +512,8 @@ def admin_domain_branding(domain_id):
 
 # MISC_SETTINGS and JOINING_SETTINGS are each domain's; on a sister JOINING_SETTINGS and DOMAIN_JOINING need `manage
 # domains`. INSTANCE_WIDE apply to every domain: shown on a sister's page, changed on the default domain's.
+# DOMAIN_SETTINGS are the MISC_SETTINGS that `edit domain settings` changes on a sister, beside OWNER_MODES; to somebody
+# with that permission alone the page shows nothing else.
 MISC_SETTINGS = [Setting(name) for name in (
     'enable_downvotes', 'enable_gif_reply_rep_decrease', 'enable_chan_image_filter', 'enable_this_comment_filter',
     'allow_local_image_posts', 'enable_nsfw', 'enable_nsfl', 'community_creation_admin_only', 'reports_email_admins',
@@ -527,23 +532,41 @@ JOINING = tuple(setting.field for setting in JOINING_SETTINGS)
 INSTANCE_WIDE = ('oauth_admin_role', 'log_activitypub_json', 'honeypot', 'ban_check_servers',
                  'cache_remote_images_locally', 'read_posts_cutoff', 'onion_pow_difficulty', 'remote_image_cache_days',
                  'remote_community_themes', 'onion_media_cache_mb', 'onion_media_image_max_mb', 'onion_media_av_max_mb')
+# Its holder may be a customer, so nothing here runs code, spends shared storage, or concerns payment or who may read
+DOMAIN_SETTINGS = frozenset((
+    'enable_downvotes', 'enable_gif_reply_rep_decrease', 'enable_chan_image_filter', 'enable_this_comment_filter',
+    'allow_local_image_posts', 'community_creation_admin_only', 'show_inoculation_block', 'default_filter',
+    'local_feed_all_domains', 'language_id', 'meme_comms_low_quality', 'public_modlog', 'choose_topics',
+    'filter_selection', 'enable_nsfw', 'enable_nsfl'))
+OWNER_MODES = ('Open', 'Closed')   # the registration modes it may choose; one already set stays until it is changed
 DOMAIN_JOINING = ('paid_membership', 'referral_codes', 'registration_offer_id', 'lapse_grace_days')
 
 
 def may_edit_misc(domain) -> bool:
     """Whether the current user may change something on `domain`'s Misc page: its settings, or, on a sister, who may
-    join it and read it."""
+    join it and read it, or what `edit domain settings` there covers."""
     user_id = current_user.get_id()
     return user_access('change instance settings', user_id) or \
-        (not domain.is_default and user_access('manage domains', user_id))
+        (not domain.is_default and (user_access('manage domains', user_id) or
+                                    user_access('edit domain settings', user_id, on=domain)))
 
 
-def _sister_misc_form(joins: bool) -> type:
+def _sister_misc_form(joins: bool, opens: bool) -> type:
     """A sister's Misc form: its settings able to be the default domain's, the instance-wide ones shown only, and who may
-    join it and read it, which only `manage domains` changes (shown only to anyone else)."""
-    return sister_form(SiteMiscForm, MISC_SETTINGS + JOINING_SETTINGS,
-                       shown_only=INSTANCE_WIDE + (() if joins else DOMAIN_JOINING + JOINING),
+    join it and read it, which only `manage domains` changes (shown only to anyone else). `opens` is whether the
+    user may still choose one of OWNER_MODES."""
+    shown = () if joins else DOMAIN_JOINING + tuple(name for name in JOINING if not (opens and name == 'registration_mode'))
+    return sister_form(SiteMiscForm, MISC_SETTINGS + JOINING_SETTINGS, shown_only=INSTANCE_WIDE + shown,
                        added={name: getattr(DomainSettingsForm, name) for name in DOMAIN_JOINING})
+
+
+def _owner_misc_form() -> type:
+    """A sister's Misc form for somebody who holds `edit domain settings` there and no more: only what they may change.
+    The rest is left out, not disabled, because it tells of spam defences and of the instance's roles."""
+    kept = DOMAIN_SETTINGS | {'registration_mode'}
+    return sister_form(SiteMiscForm, [setting for setting in MISC_SETTINGS + JOINING_SETTINGS if setting.field in kept],
+                       removed=INSTANCE_WIDE + tuple(setting.field for setting in MISC_SETTINGS + JOINING_SETTINGS
+                                                     if setting.field not in kept))
 
 
 def _load_instance_wide(form, site) -> None:
@@ -597,27 +620,39 @@ def admin_misc():
     whole = user_access('change instance settings', user_id)
     sister = not tenant.is_default
     joins = sister and user_access('manage domains', user_id)
-    form_class = _sister_misc_form(joins) if sister else SiteMiscForm
+    owns = sister and user_access('edit domain settings', user_id, on=tenant.domain)
+    opens = owns and not joins
+    alone = opens and not whole
+    form_class = _owner_misc_form() if alone else _sister_misc_form(joins, opens) if sister else SiteMiscForm
     row = db.session.get(SiteDomain, tenant.domain.id) if sister else None
     form = form_class(data={name: getattr(row, name) for name in DOMAIN_JOINING} if sister else None)
     close_form = CloseInstanceForm()
     site = db.session.get(Site, 1)
     if site is None:
         site = Site()
-    settings = MISC_SETTINGS if whole else []
+    settings = MISC_SETTINGS if whole else [setting for setting in MISC_SETTINGS if owns and setting.field in DOMAIN_SETTINGS]
     editable = {setting.field for setting in settings} | \
-        (set(JOINING + INSTANCE_WIDE) if whole and not sister else set()) | (set(DOMAIN_JOINING + JOINING) if joins else set())
+        (set(JOINING + INSTANCE_WIDE) if whole and not sister else set()) | (set(DOMAIN_JOINING + JOINING) if joins else set()) | \
+        ({'registration_mode'} if opens else set())
     form.language_id.choices = select_choices(languages_for_form(all_languages=True))
-    form.oauth_admin_role.choices = select_choices([(0, ADMIN_SCOPE_ROLE_DEFAULT)] +
-                                                   [(role.id, role.name) for role in Role.query.order_by(Role.name)])
+    if not alone:
+        form.oauth_admin_role.choices = select_choices([(0, ADMIN_SCOPE_ROLE_DEFAULT)] +
+                                                       [(role.id, role.name) for role in Role.query.order_by(Role.name)])
+    offered = [setting for setting in MISC_SETTINGS + (JOINING_SETTINGS if sister else [])
+               if not alone or setting.field in editable]
     usable = []
-    if sister:
+    if sister and not alone:
         usable = [offer for offer in offers_on(row.id, row.is_onion) if offer.kind == 'subscription']
         form.registration_offer_id.choices = select_choices([(0, _('None'))] + [(offer.id, offer.title) for offer in usable])
         if form.registration_offer_id.data is None:   # none, as the row's NULL; a post that leaves it out keeps it
             form.registration_offer_id.data = 0
-        offer_inheritance(form, form_class, MISC_SETTINGS + JOINING_SETTINGS, effective(default_domain()))
+    if sister:
+        offer_inheritance(form, form_class, offered, effective(default_domain()))
     stored = tenant.stored()
+    if opens:
+        kept = getattr(stored, 'registration_mode', None) or INHERIT
+        form.registration_mode.choices = [choice for choice in form.registration_mode.choices
+                                          if choice.value in (kept, *OWNER_MODES)]
     if not sister and close_form.close_submit.data and close_form.validate():
         before = settings_snapshot()
         # Keyed by SECRET_KEY, so two instances sharing one Redis do not close each other
@@ -630,7 +665,7 @@ def admin_misc():
                              tenant.domain.id)
         flash(_('The instance is closed: registration is closed, federation is paused and the announcement is shown.'))
     elif form.validate_on_submit():
-        before = settings_snapshot()
+        before, shown_before = settings_snapshot(), switches()
         refusal = domain_settings_refusal(row, form, {offer.id for offer in usable},
                                           user_access('manage monetization', user_id)) if joins else None
         if refusal is not None:
@@ -640,6 +675,8 @@ def admin_misc():
                      form.referral_generators.data in GENERATOR_CHOICES or (sister and not form.referral_generators.data)]
             if joins:
                 saved += JOINING_SETTINGS
+            elif opens:
+                saved += [setting for setting in JOINING_SETTINGS if setting.field == 'registration_mode']
             if saved:
                 save(form, form_class, saved, tenant.target(), sister)
             if whole and not sister:
@@ -658,10 +695,12 @@ def admin_misc():
             cache.delete_memoized(get_site_as_dict)
             log_settings_changes(current_user, _('Misc settings'), f'admin/misc?domain={tenant.id}', before,
                                  tenant.domain.id)
+            tell_owners(shown_before, current_user)
             flash(_('Settings saved.'))
     elif request.method == 'GET':
-        load(form, form_class, MISC_SETTINGS + (JOINING_SETTINGS if sister else []), stored, sister, DEFAULT_DOMAIN_VALUES)
-        _load_instance_wide(form, site)
+        load(form, form_class, offered, stored, sister, DEFAULT_DOMAIN_VALUES)
+        if not alone:
+            _load_instance_wide(form, site)
         if not sister:
             form.registration_mode.data = site.registration_mode
             form.private_instance.data = site.private_instance

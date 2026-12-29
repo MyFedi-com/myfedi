@@ -10,7 +10,7 @@ import pytest
 
 import app.shared.feed as shared_feed
 from app import db
-from app.models import FeedItem
+from app.models import FeedItem, Site
 from tests.test_feed_lifecycle_routes import _capture_form
 from tests.test_feed_local_only_contents import public_site  # noqa: F401
 from tests.test_per_domain_html_routes import Visitor
@@ -61,3 +61,23 @@ def test_saving_the_edit_form_unchanged_changes_nothing(app, three_domains, monk
     assert _holds(feed) == {held.id}
     assert not {c.id for c in namesakes} & _holds(feed)
     assert not announce.called and not announce.delay.called and not subscribe.called and not subscribe.delay.called
+
+
+@pytest.mark.parametrize('switch, stored, ticked, usable', [
+    (True, True, True, True), (True, False, False, True), (False, True, True, True), (False, False, False, False)])
+def test_a_feeds_mark_stays_ticked_where_the_switch_is_off(app, three_domains, monkeypatch, switch, stored, ticked, usable):
+    """A disabled box posts nothing, so saving another change would clear the mark and show a feed the switch hides."""
+    d = three_domains
+    owner = d.account('editor', d.first)
+    feed = d.local_feed('mine', d.first, owner)
+    feed.nsfw = feed.nsfl = stored
+    site = db.session.get(Site, 1)
+    site.enable_nsfw = site.enable_nsfl = switch
+    db.session.commit()
+    captured, fake_render = _capture_form()
+    monkeypatch.setattr('app.feed.routes.render_template', fake_render)
+
+    Visitor(app, owner, FIRST).get(f'/feed/{feed.id}/edit')
+
+    for box in (captured['form'].nsfw, captured['form'].nsfl):
+        assert bool(box.data) is ticked and ('disabled' not in (box.render_kw or {})) is usable

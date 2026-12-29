@@ -389,26 +389,33 @@ def _edit(app, client, token, community, english, **overrides):
     return response, render
 
 
-@pytest.mark.parametrize('enable_nsfl, submitted, expected', [
-    (True, 'y', True), (True, None, False), (False, 'y', False)])
-def test_the_edit_form_sets_and_clears_nsfl(app, owned_community, owner_client,
-                                            enable_nsfl, submitted, expected):
-    """The site's switch wins, and a GET shows what was stored."""
+@pytest.mark.parametrize('mark', ['nsfw', 'nsfl'])
+@pytest.mark.parametrize('switch, stored, submitted, expected', [
+    (True, False, 'y', True), (True, True, None, False),
+    (False, False, 'y', False), (False, True, None, False), (False, True, 'y', True)])
+def test_the_edit_form_sets_and_clears_a_mark(app, owned_community, owner_client, mark, switch, stored, submitted,
+                                              expected):
+    """Where the site's switch is off a mark cannot be set. One set before stays ticked in a box that still works, so
+    that saving anything else keeps it: a disabled box posts nothing, which would show a community the switch hides."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
     site = db.session.get(Site, 1)
-    site.enable_nsfl = enable_nsfl
-    community.nsfl = not expected
+    setattr(site, f'enable_{mark}', switch)
+    setattr(community, mark, stored)
     db.session.commit()
+    with patch('app.community.routes.render_template', return_value='rendered') as render:
+        client.get(url(app, 'community.community_edit', community_id=community.id))
+    box = render.call_args.kwargs['form'][mark]
+    assert box.data is stored and bool((box.render_kw or {}).get('disabled')) is not (switch or stored)
 
-    overrides = {'nsfl': submitted} if submitted else {}
+    overrides = {mark: submitted} if submitted else {}
     _edit(app, client, token, community, english, **overrides)
 
     db.session.expire_all()
-    assert db.session.get(Community, community.id).nsfl is expected
+    assert getattr(db.session.get(Community, community.id), mark) is expected
     with patch('app.community.routes.render_template', return_value='rendered') as render:
         client.get(url(app, 'community.community_edit', community_id=community.id))
-    assert render.call_args.kwargs['form'].nsfl.data is expected
+    assert render.call_args.kwargs['form'][mark].data is expected
 
 
 def test_a_refused_edit_keeps_what_the_owner_typed(app, owned_community,
@@ -451,6 +458,7 @@ def test_the_edit_form_is_prefilled_on_a_get(app, owned_community,
     assert (form.nsfw.data, form.restricted_to_mods.data) == (True, True)
 
 
+@pytest.mark.usefixtures('nsfw_shown')
 def test_an_edit_saves_the_settings(app, owned_community, owner_client):
     community, owner, ordinary, english = owned_community
     client, token = owner_client

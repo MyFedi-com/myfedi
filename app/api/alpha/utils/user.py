@@ -768,8 +768,9 @@ def _process_notification_item(item):
         notification_json = {'notif_id': item.id, 'notif_type': NOTIF_MODERATION, 'notif_subtype': item.subtype,
                              'author': user_view(user=item.user_id, variant=1, user_id=item.user_id),
                              'notif_body': item.title, 'reason': item.targets.get('reason') or '',
-                             'post_id': item.targets['post_id'],
                              'status': 'Read' if item.read else 'Unread'}
+        if 'post_id' in item.targets:   # a notice about a community has none
+            notification_json['post_id'] = item.targets['post_id']
         if 'comment_id' in item.targets:
             notification_json['comment_id'] = item.targets['comment_id']
         return notification_json

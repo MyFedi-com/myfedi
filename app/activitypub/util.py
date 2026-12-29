@@ -1119,13 +1119,14 @@ def refresh_community_profile_task(community_id, activity_json=None):
                     else:
                         mods_url = None
 
+                    stored_nsfw, stored_nsfl = community.nsfw, community.nsfl
                     community.nsfw = activity_json['sensitive'] if 'sensitive' in activity_json else False
                     if 'nsfl' in activity_json and activity_json['nsfl']:
                         community.nsfl = activity_json['nsfl']
-                    if not remote:   # its domain's switch wins, as on the local edit path (app/shared/community.py)
+                    if not remote:   # where its domain's switch is off a mark is neither set nor cleared, as on the edit form
                         own = effective(domain_by_id(community.site_domain_id))
-                        community.nsfw = bool(community.nsfw) and own['enable_nsfw'] is not False
-                        community.nsfl = bool(community.nsfl) and own['enable_nsfl'] is not False
+                        community.nsfw = bool(stored_nsfw if own['enable_nsfw'] is False else community.nsfw)
+                        community.nsfl = bool(stored_nsfl if own['enable_nsfl'] is False else community.nsfl)
                     # A document with no usable name leaves the title this instance holds
                     refreshed_title = actor_name_from_ap(activity_json, 'name', limit=256)
                     if refreshed_title:

@@ -44,6 +44,9 @@ CATALOGUE = (
     Permission('manage domains', 'domains', False, False, 'Add and delete domains, and whether each federates'),
     Permission('edit domain branding', 'domains', True, False,
                "A domain's name, description, logos and registration mode"),
+    Permission('edit domain settings', 'domains', True, False,
+               "How a domain other than the default one behaves: downvotes, comment filters, NSFW and NSFL, who may "
+               'create communities, its feeds, language and public modlog, and whether registration is open or closed'),
     Permission('manage theme code', 'domains', True, False,
                "Import and edit theme templates and scripts. Templates run on the server with all of its secrets, and "
                "scripts run in every visitor's browser, admins included: on any domain, this is as much as full "

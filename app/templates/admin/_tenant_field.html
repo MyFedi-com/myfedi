@@ -3,6 +3,7 @@
    field says it applies to every domain, and is changed on the default domain's page only. #}
 {% from 'bootstrap5/form.html' import render_field %}
 {% macro tenant_field(field, tenant, editable, inherited, instance_wide=(), needs={}, attributes={}) -%}
+{% if field -%}{# a field the page leaves out for this reader is None -#}
 {% set texts = ('StringField', 'TextAreaField', 'EmailField') -%}
 {% set options = dict(attributes) -%}
 {% if field.name not in editable %}{% set _unused = options.update({'disabled': true}) %}{% endif -%}
@@ -18,6 +19,7 @@
 {% endif -%}
 {% if field.name not in editable -%}
 <p class="small field_hint">{{ _('Changing this needs the %(permission)s permission.', permission=needs.get(field.name, 'change instance settings')) }}</p>
+{% endif -%}
 {% endif -%}
 {% endif -%}
 {%- endmacro %}
