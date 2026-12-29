@@ -261,7 +261,7 @@ refuses today.
 - [x] A new module `app/activitypub/c2s_communities.py` (100% coverage) for R1–R4 and W1–W6.
 - [x] `app/shared/community.py` (`create_local_community`, `refuse_community_address`, `remove_owner`) and
   `app/shared/community_flair.py` (`save_flair`, `delete_flair`), the website routes and `AddCommunityForm` calling
-  them, their existing tests unchanged. W2's `edit_community` path waits (section 10).
+  them, their existing tests unchanged.
 - [x] `app/activitypub/routes.py`: `community_item` (`management`, `communitySettings`, `moderatorList`); the routes
   `user_community_form`, `user_community_settings`, `user_community_moderators`, `user_community_owners`.
 - [x] `app/activitypub/person.py`: `communityForm` in `person_document`; `c2s_terms`: `communityForm`,
@@ -315,9 +315,8 @@ offered as the website offers it; the owners shape and the new words approved. S
 
 ## 10. Amendments while building (2026-12-28)
 
-Built: R1–R4, W1, W3–W7. **W2 (an `Update` of a `Group`) is not built yet**: it waits for the pending `edit_community`
-change (section 8); until then such an `Update` is refused as before ("an Update needs a Note, Article, Page or
-Event").
+Built: R1–R4 and W1–W7. W1 and W3–W7 came first; W2 (an `Update` of a `Group`) followed on the `edit_community` fix
+(b9fda6cb9, "NSFW marks that a save keeps").
 
 1. **`isOwner`, not `owner`** (R4, terms). `owner` is the security vocabulary's term (`publicKey.owner`, in every
    actor document's context); a boolean `owner` in the C2S terms would redefine it there. The term is `isOwner`.
@@ -345,16 +344,37 @@ Event").
 9. **The words of field refusals** the website has none for (types, blanks, lengths) are the outbox's own:
    "Validation failed: Name can't be blank", "… is longer than N characters", "… must be true or false",
    "joiningProcess must be one of 0, 2, 3, 4", "languages must name languages the form offers" (the form's own
-   choices, `und` not among them), "icon must be an Image". NSFW and NSFL where the site's switch is off are stored
-   false, as the website's disabled box submits nothing, not refused.
+   choices, `und` not among them), "icon must be an Image". **A Create never sets NSFW or NSFL while that mark's
+   switch is off**: the mark is stored false, not refused, each switch on its own. That is the website's create page
+   exactly: its box is disabled then and posts nothing, and `create_local_community` (from `add_local`) stores NSFL
+   only `and site.enable_nsfl is not False`. The edit fix (b9fda6cb9) likewise ignores the mark rather than refusing
+   it, and has no words for a refusal to reuse. R1's `nsfwAllowed` and `nsflAllowed` tell a client beforehand. Two
+   tests pin each switch on its own.
 10. **A new flair's colours**, when the `Create` names none, are the website's form's first values (`#000000` text,
     `#deddda` background), blur off.
 11. **An Undo of a community's Delete** answers 422 `unknown object` (the outbox's Undo of a Delete is a moderator's
     restore, which finds no post or comment by that address).
 12. **Tests** are in `tests/test_c2s_running_communities.py`; `tests/test_c2s_communities.py` keeps the community
     reads' (K1–K7).
-13. **NSFW and NSFL marks and the site's switches** (from the pending `edit_community` fix, 2026-12-28): R3 gives the
+13. **NSFW and NSFL marks and the site's switches** (from the `edit_community` fix, b9fda6cb9): R3 gives the
     stored `sensitive` and `nsfl` whatever the site's switches say, so an owner sees a mark set before a switch went
-    off. W2, when built: a sent `false` clears the mark even with the switch off; a sent `true` while the switch is off
-    is refused in the website's words from that fix; a field left out keeps the stored value. The app's B-RUN-003
-    shows a stored mark for clearing on Edit even where setting one is not allowed.
+    off. W2: a sent `false` clears the mark even with the switch off; a field left out keeps the stored value; a sent
+    `true` while the switch is off sets nothing, the stored value staying. A refusal "in the words b9fda6cb9 uses" was
+    asked for, but that fix refuses nothing and has no such words: its edit form ignores the box
+    (`nsfw = bool(data and (switch on or stored))`, NSFL set only when the switch is on or the box is clear), so W2
+    does the same, as W1 does (amendment 9), and its answer, R3's document, shows what was stored. A refusal with new
+    words would be a policy choice for the Owner. The app's B-RUN-003 shows a stored mark for clearing on Edit even
+    where setting one is not allowed.
+14. **W2 goes through `edit_community`'s API path** (`SRC_API`, as the alpha API's `put_community` calls it): every
+    field the Update leaves out is filled from the stored community, and the settings it does not name are not
+    passed, so they stay. That path does not apply the NSFW switch (it stores `input['nsfw']`), so W2 applies the web
+    form's rule before the call. The text hold is asked before anything is stored, by `hold_community_text`'s rule as
+    `edit_community` compares it: 403 "Only this community's moderators can change this.". A changed
+    `preferredUsername` is 400 "Validation failed: a community's address cannot be changed" (the same one is
+    accepted); any `publicize` is 400 "Validation failed: publicize is only for a new community". Pictures come from
+    the owner's uploads through the website's savers, as in W1, and replace the stored ones as the web edit does (the
+    new ones stored first, the old rows and then files after); `null` removes one, as the Remove buttons do. Both
+    happen before `edit_community`, which is given the pictures as they then are, so the `Update` it queues for
+    followers (`task_selector('edit_community')`, on every save, as the website's) carries them. Every save adds
+    `und` to the languages, as the website's does; R3 does not show it. The log keeps the activity unaddressed, with
+    R3's document.

@@ -492,6 +492,24 @@ def test_nsfw_and_nsfl_where_the_site_allows_them(world):
     assert (community.nsfw, community.nsfl) == (False, False)
 
 
+def test_nsfl_is_never_set_while_its_switch_is_off_as_the_websites_create_page(world):
+    """The create page's NSFL box is disabled then, so it posts nothing; NSFW, whose switch is on, is set."""
+    world['site'].enable_nsfl = False
+    db.session.commit()
+    assert _form(world).get_json()['nsflAllowed'] is False
+    _ok(_make(world, sensitive=True, nsfl=True))
+    community = Community.query.filter_by(name='bakers34').one()
+    assert (community.nsfw, community.nsfl) == (True, False)
+
+
+def test_nsfw_is_never_set_while_its_switch_is_off_and_nsfl_still_is(world):
+    world['site'].enable_nsfw = False
+    db.session.commit()
+    _ok(_make(world, sensitive=True, nsfl=True))
+    community = Community.query.filter_by(name='bakers34').one()
+    assert (community.nsfw, community.nsfl) == (False, True)
+
+
 def test_a_meme_name_is_low_quality_where_the_site_says(world):
     from app.utils import set_setting
     set_setting('meme_comms_low_quality', True)
@@ -676,10 +694,187 @@ def test_making_one_needs_write_statuses(world):
     assert Community.query.filter_by(name='bakers34').first() is None
 
 
-# W2 is not built yet: an Update of a Group is refused as before
-def test_an_update_of_a_group_is_still_refused(world):
-    _refused(_send(world, {'type': 'Update', 'object': {'type': 'Group', 'id': world['club'].public_url()}}), 422,
-             'an Update needs a Note, Article, Page or Event')
+# W2 -------------------------------------------------------------------------------------------------------------------
+
+def _edit(world, who='me', **fields):
+    return _send(world, {'type': 'Update', 'object': {'type': 'Group', 'id': world['club'].public_url(), **fields}},
+                 who)
+
+
+def _stored_picture(name) -> File:
+    file = File(file_path=f'/static/media/communities/{name}.png')
+    db.session.add(file)
+    db.session.commit()
+    return file
+
+
+@pytest.fixture
+def furnished(world):
+    """`club` with every setting the Update can name away from its default, an icon and a banner."""
+    club = world['club']
+    club.title, club.description, club.description_html = 'Club Title', 'About us', '<p>About us</p>'
+    club.posting_warning, club.nsfw, club.nsfl, club.local_only = 'Be kind', True, True, True
+    club.private, club.invitations = True, 3
+    club.question_answer = club.restricted_to_mods = club.new_mods_wanted = True
+    club.languages.append(_language('en'))
+    db.session.commit()
+    club.icon_id, club.image_id = _stored_picture('old-icon').id, _stored_picture('old-banner').id
+    db.session.commit()
+    return club
+
+
+def _state(community_id) -> dict:
+    """What an Update can change, as stored; the languages without `und`, which every save adds, as the website's does."""
+    community = _fresh(Community, community_id)
+    return {'nsfw': community.nsfw, 'nsfl': community.nsfl, 'title': community.title,
+            'description': community.description, 'posting_warning': community.posting_warning,
+            'local_only': community.local_only, 'private': community.private, 'invitations': community.invitations,
+            'question_answer': community.question_answer, 'restricted_to_mods': community.restricted_to_mods,
+            'new_mods_wanted': community.new_mods_wanted,
+            'languages': sorted(language.code for language in community.languages if language.code != 'und'),
+            'icon_id': community.icon_id, 'image_id': community.image_id}
+
+
+@pytest.mark.parametrize('kept', ['nsfw', 'nsfl', 'title', 'description', 'posting_warning', 'local_only', 'private',
+                                  'invitations', 'question_answer', 'restricted_to_mods', 'new_mods_wanted',
+                                  'languages', 'icon_id', 'image_id'])
+def test_leaving_a_field_out_keeps_it(world, furnished, kept):
+    before = _state(furnished.id)
+    other = {'name': 'Renamed'} if kept == 'posting_warning' else {'postingWarning': 'Changed'}
+    _ok(_edit(world, **other))
+    after = _state(furnished.id)
+    assert after[kept] == before[kept]
+    assert after['posting_warning' if kept != 'posting_warning' else 'title'] != \
+        before['posting_warning' if kept != 'posting_warning' else 'title']
+
+
+def test_an_update_changes_what_it_names_through_the_website_and_answers_the_settings(world):
+    french = _language('fr').id
+    done = _ok(_edit(world, name='New Title', source={'content': 'New *words*', 'mediaType': 'text/markdown'},
+                     postingWarning='Mind', sensitive=True, nsfl=True, localOnly=True, questionAnswer=True,
+                     postingRestrictedToMods=True, newModsWanted=True, languages=[french],
+                     preferredUsername='club34'))
+    community = _fresh(Community, world['club'].id)
+    assert (community.title, community.description, community.description_html, community.posting_warning) == \
+        ('New Title', 'New *words*', '<p>New <em>words</em></p>\n', 'Mind')
+    assert (community.nsfw, community.nsfl, community.local_only, community.question_answer,
+            community.restricted_to_mods, community.new_mods_wanted) == (True, True, True, True, True, True)
+    assert sorted(language.code for language in community.languages) == ['fr', 'und']
+    assert done['type'] == 'Update'
+    answer = done['object']
+    assert (answer['type'], answer['id'], answer['name'], answer['languages']) == \
+        ('Group', community.public_url(), 'New Title', [french])
+    assert world['tasks'] == [('edit_community', {'user_id': world['me'].id, 'community_id': community.id})]
+    assert 'to' not in json.loads(ActivityPubLog.query.filter_by(activity_id=done['id']).one().activity_json)
+
+
+def test_making_it_private_makes_it_local_only_and_keeps_its_joining_process(world):
+    _ok(_edit(world, private=True, joiningProcess=4))
+    community = _fresh(Community, world['club'].id)
+    assert (community.private, community.local_only, community.invitations, community.show_all) == \
+        (True, True, 4, False)
+    _ok(_edit(world, private=False))
+    assert _fresh(Community, world['club'].id).invitations == 0
+
+
+def test_with_the_switches_off_a_mark_is_not_set(world):
+    world['site'].enable_nsfw = world['site'].enable_nsfl = False
+    db.session.commit()
+    _ok(_edit(world, sensitive=True, nsfl=True))
+    community = _fresh(Community, world['club'].id)
+    assert (community.nsfw, community.nsfl) == (False, False)
+
+
+def test_with_the_switches_off_a_stored_mark_is_kept_or_cleared_on_purpose(world, furnished):
+    world['site'].enable_nsfw = world['site'].enable_nsfl = False
+    db.session.commit()
+    _ok(_edit(world, sensitive=True, nsfl=True))
+    assert (_state(furnished.id)['nsfw'], _state(furnished.id)['nsfl']) == (True, True)
+    _ok(_edit(world, postingWarning='Changed'))
+    assert (_state(furnished.id)['nsfw'], _state(furnished.id)['nsfl']) == (True, True)
+    _ok(_edit(world, sensitive=False, nsfl=False))
+    assert (_state(furnished.id)['nsfw'], _state(furnished.id)['nsfl']) == (False, False)
+
+
+def test_an_instance_moderator_may_change_the_settings_but_not_the_text(world, furnished):
+    _with_permission(world['stranger'], 'moderate all communities')
+    _refused(_edit(world, 'stranger', name='Taken over'), 403, "Only this community's moderators can change this.")
+    _refused(_edit(world, 'stranger', source={'content': 'Ours now'}), 403,
+             "Only this community's moderators can change this.")
+    _ok(_edit(world, 'stranger', name='Club Title', source={'content': 'About us'}, postingWarning='Changed'))
+    state = _state(furnished.id)
+    assert (state['title'], state['description'], state['posting_warning']) == ('Club Title', 'About us', 'Changed')
+
+
+@pytest.mark.parametrize('fields, status, words', [
+    ({'preferredUsername': 'renamed34'}, 400, "Validation failed: a community's address cannot be changed"),
+    ({'publicize': False}, 400, 'Validation failed: publicize is only for a new community'),
+    ({'name': ''}, 400, "Validation failed: Name can't be blank"),
+    ({'postingWarning': 'x' * 513}, 400, 'Validation failed: Posting warning is longer than 512 characters'),
+    ({'sensitive': 'yes'}, 400, 'Validation failed: sensitive must be true or false'),
+    ({'nsfl': 1}, 400, 'Validation failed: nsfl must be true or false'),
+    ({'joiningProcess': 1}, 400, 'Validation failed: joiningProcess must be one of 0, 2, 3, 4'),
+    ({'languages': [999999]}, 400, 'Validation failed: languages must name languages the form offers'),
+    ({'icon': {'type': 'Document', 'id': 'x'}}, 400, 'Validation failed: icon must be an Image'),
+], ids=['address', 'publicize', 'blank_name', 'long_warning', 'nsfw_not_boolean', 'nsfl_not_boolean',
+        'joining_not_offered', 'language_not_offered', 'icon_not_image'])
+def test_every_update_refusal_changes_nothing(world, furnished, fields, status, words):
+    before = _state(furnished.id)
+    _refused(_edit(world, postingWarning='Changed', **fields) if 'postingWarning' not in fields
+             else _edit(world, **fields), status, words)
+    assert _state(furnished.id) == before
+    assert world['tasks'] == []
+
+
+def test_who_may_edit_and_what_is_unknown(world):
+    _refused(_edit(world, 'member', postingWarning='x'), 403, 'You are not a moderator of this community')
+    _ok(_edit(world, 'mod', postingWarning='x'))
+    _refused(_send(world, {'type': 'Update', 'object': {'type': 'Group', 'id': f'{BASE}/c/nowhere34'}}), 422,
+             'unknown object')
+    _refused(_send(world, {'type': 'Update', 'object': {'type': 'Group'}}), 422, 'unknown object')
+    _refused(_send(world, {'type': 'Update', 'object': {'type': 'Group', 'id': world['member'].public_url()}}), 422,
+             'unknown object')
+
+
+def test_new_pictures_replace_the_old_ones(world, furnished, pictures):
+    old_icon, old_banner = furnished.icon_id, furnished.image_id
+    _ok(_edit(world, icon=pictures['named']['icon'], image=pictures['named']['banner']))
+    community = _fresh(Community, furnished.id)
+    assert community.icon.file_path == '/static/media/communities/icon.png'
+    assert community.image.file_path == '/static/media/communities/banner.png'
+    assert db.session.get(File, old_icon) is None and db.session.get(File, old_banner) is None
+    assert pictures['gone'] == [('/static/media/communities/old-icon.png', True),
+                                ('/static/media/communities/old-banner.png', True)]
+    assert pictures['removed'] == [(f'{BASE}/static/media/posts/icon.png', world['me'].id),
+                                   (f'{BASE}/static/media/posts/banner.png', world['me'].id)]
+
+
+def test_a_new_picture_where_there_was_none(world, pictures):
+    _ok(_edit(world, icon=pictures['named']['icon']))
+    community = _fresh(Community, world['club'].id)
+    assert community.icon.file_path == '/static/media/communities/icon.png' and community.image_id is None
+    assert pictures['gone'] == []
+
+
+def test_null_removes_a_picture(world, furnished, pictures):
+    _ok(_edit(world, icon=None))
+    state = _state(furnished.id)
+    assert state['icon_id'] is None and state['image_id'] is not None
+    _ok(_edit(world, image=None))
+    assert _state(furnished.id)['image_id'] is None
+    assert [path for path, _purge in pictures['gone']] == ['/static/media/communities/old-icon.png',
+                                                          '/static/media/communities/old-banner.png']
+    _ok(_edit(world, icon=None, image=None))
+
+
+def test_a_refused_picture_changes_nothing(world, furnished, pictures):
+    before = _state(furnished.id)
+    world['refuse'] = 'banner'
+    _refused(_edit(world, icon=pictures['named']['icon'], image=pictures['named']['banner'], postingWarning='x'), 400,
+             'Validation failed: the banner could not be stored')
+    assert _state(furnished.id) == before
+    _refused(_edit(world, icon=pictures['named']['theirs']), 400,
+             'Validation failed: a picture is not yours or not there')
 
 
 # W3 -------------------------------------------------------------------------------------------------------------------

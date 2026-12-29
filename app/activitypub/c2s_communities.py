@@ -7,8 +7,8 @@ and owners (R4). The acts, each the activity this server federates for the same 
 website's page runs: a `Create` of a `Group` makes one (W1, `create_local_community`); a `Delete` of one deletes it for
 good (W3, `delete_community_task`); `Add` and `Remove` with its moderators collection as `target` add and remove a
 moderator (W4), and with the owner's `owners` address of it make and unmake an owner (W5); `Create`, `Update` and
-`Delete` of a `lemmy:CommunityTag` make, change and delete a flair (W6). An `Update` of a `Group` (W2) is not here
-yet.
+`Delete` of a `lemmy:CommunityTag` make, change and delete a flair (W6); an `Update` of a `Group` edits one (W2,
+`edit_community`).
 
 app.activitypub.c2s dispatches the acts here and logs what these functions return; app.activitypub.routes serves the
 reads. c2s imports this module, so this one imports nothing of c2s.
@@ -28,8 +28,8 @@ from app.activitypub.person import community_form_url, community_posts_url
 from app.community.forms import AddCommunityForm
 from app.community.util import delete_community_task, publicize_community, save_banner_file, save_icon_file
 from app.constants import COMMUNITY_KIND_DISCUSSION, SRC_API
-from app.extensions import db
-from app.federation_urls import community_target
+from app.extensions import cache, db
+from app.federation_urls import community_target, object_base
 from app.local_only import found_here, hidden_here, without_local_only_actors
 from app.models import Community, CommunityFlair, CommunityMember, File, Site, User
 from app.permissions import user_access
@@ -38,6 +38,7 @@ from app.shared import community_flair as shared_flair
 from app.shared.tasks import task_selector
 from app.shared.upload import process_file_delete
 from app.storefront import domain_base_url, primary_domain
+from app.storefront_links import canonicalise_text
 from app.utils import Authorised, can_moderate, get_setting, is_hex_color, languages_for_form, user_ip_banned
 
 FORM_TYPE = 'CommunityForm'
@@ -64,6 +65,9 @@ TOO_NEW = 'Your account is too new to create a community'
 BANNED = 'You have been banned.'
 RESTRICTED = 'Community creation has been restricted to admins on this site'
 COLOUR = 'Choose a colour.'
+TEXT_HELD = "Only this community's moderators can change this."
+ADDRESS_FIXED = "Validation failed: a community's address cannot be changed"
+PUBLICIZE_NEW = 'Validation failed: publicize is only for a new community'
 
 
 def _unknown() -> Refused:
@@ -434,6 +438,94 @@ def create(obj: dict, user: User) -> dict:
         with acting_as(user):
             publicize_community(community)
     return community_item(user, community, True)
+
+
+def is_group(obj) -> bool:
+    """Whether an Update's object is a community."""
+    return isinstance(obj, dict) and obj.get('type') == GROUP_TYPE
+
+
+def _kept(obj: dict, key: str, stored) -> bool:
+    """A boolean the Update names, or the stored one when it names none."""
+    return _flag(obj, key) if key in obj else bool(stored)
+
+
+def _held_text(community: Community, user: User, title: str, description: str) -> None:
+    """hold_community_text's rule, asked before anything is stored: a community's title and description are its own
+    moderators'. Text sent back as it was read changes nothing, so it is not refused."""
+    if community.is_moderator(user):
+        return
+    if (title or '') != (community.title or '') or \
+            (canonicalise_text(description, object_base(community)) or '') != (community.description or ''):
+        raise Refused(TEXT_HELD, 403)
+
+
+def _swapped_pictures(community: Community, icon: File | None, banner: File | None, remove_icon: bool,
+                      remove_banner: bool) -> None:
+    """The community's icon and banner replaced by the newly stored ones, or removed for a `null`, as the website's edit
+    page and its Remove buttons do: the old files' rows go once the new ones are committed, then their files."""
+    replaced = []
+    for new, remove, key, picture in ((icon, remove_icon, 'icon_id', 'icon'), (banner, remove_banner, 'image_id', 'image')):
+        if (new is not None or remove) and getattr(community, key) is not None:
+            replaced.append(db.session.get(File, getattr(community, key)))
+        if new is not None:
+            setattr(community, picture, new)
+        elif remove:
+            setattr(community, key, None)
+    if banner is not None or remove_banner:
+        cache.delete_memoized(Community.header_image, community)
+    for old_file in replaced:
+        db.session.delete(old_file)
+    db.session.commit()
+    for old_file in replaced:
+        old_file.delete_from_disk()
+
+
+def update(obj: dict, user: User, auth: Authorised) -> dict:
+    """W2: the community the object's `id` names, changed in the fields it names and kept in the rest, through the
+    website's `edit_community` (its API path, which queues the community's Update for its followers); returns its
+    settings (R3). The NSFW and NSFL marks follow the website's edit form: a mark may be cleared whatever the site's
+    switch says, but not set while the switch is off, where the stored value stays. Every refusal changes nothing."""
+    community = known_actor(_url_of(obj.get('id'))) if _url_of(obj.get('id')) is not None else None
+    if _runnable(community, user) is None:
+        raise _unknown()
+    if not can_moderate(community, user):
+        raise Refused(NOT_A_MODERATOR, 403)
+    if 'preferredUsername' in obj and obj['preferredUsername'] != community.name:
+        raise Refused(ADDRESS_FIXED, 400)
+    if 'publicize' in obj:
+        raise Refused(PUBLICIZE_NEW, 400)
+    site = _site()
+    title = _text(obj, 'name', NAME_MAX, 'Name', required=True) if 'name' in obj else community.title
+    description = _description(obj) if 'source' in obj else (community.description or '')
+    settings = {}
+    if 'postingWarning' in obj:
+        settings['posting_warning'] = _text(obj, 'postingWarning', POSTING_WARNING_MAX, 'Posting warning')
+    for key, setting in (('nsfl', 'nsfl'), ('private', 'private'), ('newModsWanted', 'new_mods_wanted')):
+        if key in obj:
+            settings[setting] = _flag(obj, key)
+    if 'joiningProcess' in obj:
+        settings['invitations'] = _joining_process(obj)
+    nsfw = _kept(obj, 'sensitive', community.nsfw)
+    values = {'title': title, 'description': description, 'rules': community.rules,
+              'nsfw': bool(nsfw and (site.enable_nsfw is not False or community.nsfw)),
+              'restricted_to_mods': _kept(obj, 'postingRestrictedToMods', community.restricted_to_mods),
+              'local_only': _kept(obj, 'localOnly', community.local_only),
+              'question_answer': _kept(obj, 'questionAnswer', community.question_answer),
+              'discussion_languages': _languages(obj, user) if 'languages' in obj else community.language_ids()}
+    icon_upload, banner_upload = _upload(obj, 'icon', user), _upload(obj, 'image', user)
+    _held_text(community, user, title, description)
+    icon, banner = _pictures(icon_upload, banner_upload)
+    _swapped_pictures(community, icon, banner, 'icon' in obj and obj['icon'] is None,
+                      'image' in obj and obj['image'] is None)
+    values['icon_url'] = community.icon.medium_url() if community.icon_id is not None else None
+    values['banner_url'] = community.image.medium_url() if community.image_id is not None else None
+    shared_community.edit_community({**values, **settings}, community, SRC_API, auth)
+    for upload in (icon_upload, banner_upload):
+        if upload is not None:
+            process_file_delete(upload.source_url, user.id)
+    db.session.refresh(community)
+    return settings_document(user, community)
 
 
 def delete(url, user: User) -> str | None:

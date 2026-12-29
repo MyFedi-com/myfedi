@@ -1446,8 +1446,11 @@ longer sells the tier chosen, the payment is refused; the domain's own tier used
   with the owner's `owners` address make and unmake an owner; `Create`, `Update` and `Delete` of a
   `lemmy:CommunityTag` make, change and delete a flair. The website's create page, its address checks, its Remove
   owner button and its flair pages now call shared functions (`create_local_community`, `refuse_community_address`,
-  `remove_owner`, `save_flair`, `delete_flair`), unchanged. Editing a community (`Update` of a `Group`) is not here
-  yet (spec `2026-12-28-c2s-communities-design.md`).
+  `remove_owner`, `save_flair`, `delete_flair`), unchanged. An `Update` of a `Group` edits a community through the
+  website's `edit_community`: what it names changes and the rest stays; an NSFW or NSFL mark can be cleared but not
+  set while the site's switch is off, as on the website (and a `Create` never sets one then); the title and
+  description are its moderators' alone; pictures as on Create, `null` removing one; the answer is the settings read
+  (spec `2026-12-28-c2s-communities-design.md`).
 - **A banned author may not restore their content.** An author banned from a community may no longer restore a post
   or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
   deleted already instead of overwriting who deleted it. Over federation, an author's Undo no longer restores a

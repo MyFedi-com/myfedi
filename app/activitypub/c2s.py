@@ -835,7 +835,7 @@ def _own_message(url, owner: User) -> ChatMessage | None:
 
 def _update(activity: dict, owner: User, auth: Authorised) -> dict:
     """The owner edits a post, comment or direct message of theirs, their profile, their settings, a feed, a keyword
-    filter or a flair of a community they moderate. For a post or comment, the fields the object names replace the stored ones, through the shared actions,
+    filter, a flair of a community they moderate, or a community they may edit (`c2s_communities.update`). For a post or comment, the fields the object names replace the stored ones, through the shared actions,
     which federate the edit."""
     obj = activity.get('object')
     if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
@@ -852,6 +852,9 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_mutes.update_filter(obj, owner)})
     if c2s_communities.is_flair(obj):
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_communities.update_flair(obj, owner)})
+    if c2s_communities.is_group(obj):
+        return _logged({'type': 'Update', 'actor': activity['actor'],
+                        'object': c2s_communities.update(obj, owner, auth)})
     if not isinstance(obj, dict) or (obj.get('type') not in OBJECT_TYPES and not c2s_flair_events.is_event(obj)):
         raise Refused('an Update needs a Note, Article, Page or Event')
     _refuse_other_actor(obj, 'attributedTo', owner)
