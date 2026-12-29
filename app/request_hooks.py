@@ -18,7 +18,7 @@ from app.anoobis_gate import challenge_signed_out
 from app.login_gate import refuse_lapsed, refuse_logged_out
 from app.payments.offers import donations_menu_shown, money, money_major, subscription_settings_shown
 from app.payments.shortcodes import checkout_shortcodes
-from app.permissions import holds_any_grant, may_act_on_user, may_ban
+from app.permissions import holds_any_grant, may_act_on_user, may_ban, may_reset_password
 from app.theme_code import install as install_theme_code
 from app.ui import register_template_globals as register_ui_globals
 from app.referral import referral_page_available, referrals_available
@@ -207,6 +207,7 @@ def register_request_hooks(app):
     app.jinja_env.globals['user_access'] = user_access
     app.jinja_env.globals['may_ban'] = may_ban
     app.jinja_env.globals['may_act_on_user'] = may_act_on_user
+    app.jinja_env.globals['may_reset_password'] = may_reset_password
     app.jinja_env.globals['may_silence'] = may_silence
     app.jinja_env.globals['may_report_to_admins'] = may_report_to_admins
     app.jinja_env.globals['holds_any_grant'] = holds_any_grant

@@ -132,6 +132,8 @@ with it. `administer all users` goes on allowing both.
   nobody. For a holder on one domain, a grant made by a tier (`via_tier`) no longer counts, unless it is a member site's
   own role. An admin's grant still does. This also changes what other holders on one domain may do to paying members,
   so the tests cover each caller of `may_act_on_user`.
+  A password reset is the exception (`may_reset_password`): its link signs in as the account, with every role it has,
+  so there a tier's role protects its holder too.
 - **What silence does to a local account:** comments are refused, and posts are held for review. Whoever holds `moderate
   all communities` for a held post may approve it, the owner included, and approving one lifts the hold on posts, as
   today.

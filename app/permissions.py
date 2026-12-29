@@ -340,6 +340,16 @@ def may_act_on_user(actor, target, permission: str) -> bool:
     return not holds_given_grant(target.id)
 
 
+def may_reset_password(actor, target) -> bool:
+    """Whether `actor` may make a link that resets the password of `target`. Whoever has the link can sign in as the
+    account and use every role it holds, so here a role that came with a subscription protects its holder as any other
+    does: an actor who administers accounts on one domain resets nobody who holds a role.
+    """
+    if not may_act_on_user(actor, target, 'administer all users'):
+        return False
+    return user_access('administer all users', actor.id) or not holds_any_grant(target.id)
+
+
 def may_act_on_content(actor, content, permission: str) -> bool:
     """An admin action on a post or comment (hiding it from the site, removing it, marking it): `permission` on its
     community's home domain, and, for a local author other than the actor, `may_act_on_user` over that account (a scoped

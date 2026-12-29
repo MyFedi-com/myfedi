@@ -1193,7 +1193,8 @@ the start. They are told when it is closed, not how or by whom (`app/shared/site
 
 A role that comes with a subscription no longer protects its holder from somebody who holds a permission on one domain;
 a role an admin gave still does (`holds_given_grant` in `app/permissions.py`). Where tiers carry roles, a domain's own
-staff could until now not ban, edit, delete or act on the reports of any paying member there.
+staff could until now not ban, edit, delete or act on the reports of any paying member there. They still cannot reset
+the password of one, as the link would sign them in with the member's roles (`may_reset_password`).
 
 ### 2.4 API contract changes (for client developers)
 

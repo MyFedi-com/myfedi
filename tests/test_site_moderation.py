@@ -14,7 +14,7 @@ from app.constants import NOTIF_MODERATION, NOTIF_REPORT, POST_STATUS_REVIEWING,
 from app.models import AccountWarning, ModLog, Notification, Post, Report, RoleGrant, SiteDomain, User, \
     default_config, utcnow
 from app.permissions import BY_NAME, STAFF_PERMISSIONS, ban_refusal, holds_any_grant, holds_given_grant, \
-    may_act_on_content, may_act_on_user, may_ban, unban_refusal
+    may_act_on_content, may_act_on_user, may_ban, may_reset_password, unban_refusal
 from app.shared import account_state, site_moderation
 from app.shared.admin import may_administer
 from app.shared.report import admin_refusal, delete_report, ignore_report, moderator_refusal, reopen_report, \
@@ -114,6 +114,26 @@ def test_only_a_role_an_admin_gave_is_a_given_one(site_x):
 def test_a_payer_an_admin_also_gave_a_role_is_staff(site_x):
     grant_role(site_x.payer, role_with('Helpers', 'approve registrations'))
     assert not may_act_on_user(site_x.owner, site_x.payer, 'silence users')
+
+
+@UIS
+def test_a_domain_admin_resets_no_password_of_a_role_holder(site_x, ui):
+    """The link signs its holder in as the account, with every role it has, one that came with a subscription too."""
+    use(ui)
+    domain_admin = scoped_holder(site_x.world, 'xadmin', site_x.world.x, 'administer all users')
+    domain_admin.site_domain_id, domain_admin.verified = site_x.world.x.id, True
+    db.session.commit()
+    assert may_act_on_user(domain_admin, site_x.payer, 'administer all users')
+    assert not may_reset_password(domain_admin, site_x.staffer)
+    client = site_x.client(domain_admin)
+    for person, allowed in ((site_x.payer, False), (site_x.member, True)):
+        edit, reset = (f'/admin/user/{person.id}/{page}' for page in ('edit', 'reset_password'))
+        assert (reset in client.get(edit).get_data(as_text=True)) is allowed
+        assert ('permission_denied' in client.post(reset).headers['Location']) is not allowed
+
+
+def test_an_admin_of_every_domain_resets_a_payers_password(site_x):
+    assert may_reset_password(site_x.admin, site_x.payer)
 
 
 def _report_about(person):

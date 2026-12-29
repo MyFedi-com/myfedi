@@ -6,7 +6,7 @@
 {% block heading %}{{ _('Edit %(user_name)s (%(display_name)s)', user_name=user.user_name, display_name=user.display_name()) }}{% endblock %}
 {% block body %}
 <div class="m-row"><a href="/u/{{ user.link() }}">{{ _('Open profile') }}</a>
-  {% if user.is_local() %}{{ send(url_for('admin.admin_user_reset_password', user_id=user.id), _('Reset password')) }}{% else %}<a href="{{ user.public_url() }}">{{ _('View on home server') }}</a>{% endif %}</div>
+  {% if user.is_local() %}{% if may_reset_password(current_user, user) %}{{ send(url_for('admin.admin_user_reset_password', user_id=user.id), _('Reset password')) }}{% endif %}{% else %}<a href="{{ user.public_url() }}">{{ _('View on home server') }}</a>{% endif %}</div>
 {% call section('account', _('Account')) %}
 {% if user.avatar_id %}<img src="{{ user.avatar_image() }}" alt="{{ _('Avatar') }}" width="120" height="120" loading="lazy">{% endif %}
 {% if user.cover_id %}<a href="{{ user.cover_image() }}"><img src="{{ user.cover_image() }}" alt="{{ _('Banner') }}" width="300" loading="lazy"></a>{% endif %}

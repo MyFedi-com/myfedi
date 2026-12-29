@@ -75,7 +75,7 @@ from app.shared import account_state, sign_up_blocks, site_hidden, watched_words
 from app.shared.site import delete_emoji, save_emoji
 from app.shared.switch_notices import switches, tell_owners
 from app.oauth_server import admin_scopes
-from app.permissions import domains_for, holds_any_grant, home_domain_id, may_act_on_user, may_ban
+from app.permissions import domains_for, holds_any_grant, home_domain_id, may_act_on_user, may_ban, may_reset_password
 from app.federation_urls import object_base
 from app.complimentary import complimentary_of
 from app.organizer_reward import free_until_by, paying_referrals_by
@@ -2648,7 +2648,7 @@ REPORTS_PER_PAGE = 50
 @permission_held_anywhere('administer all users')
 def admin_user_reset_password(user_id):
     user = db.session.get(User, user_id) or abort(404)
-    if not may_act_on_user(current_user, user, 'administer all users'):
+    if not may_reset_password(current_user, user):
         return redirect(url_for('auth.permission_denied'))
     if user.is_local():
         with home_storefront(user):   # the link lands on the domain the account logs in on
