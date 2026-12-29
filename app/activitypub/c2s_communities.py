@@ -25,7 +25,7 @@ from app.activitypub import c2s_flair_events, c2s_media, c2s_moderation, reader_
 from app.activitypub.c2s_reading import _PG_INT_MAX, known_actor, person_item, seen_community
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import community_form_url, community_posts_url
-from app.community.forms import AddCommunityForm
+from app.community.forms import AddCommunityForm, refuse_community_address
 from app.community.util import delete_community_task, publicize_community, save_banner_file, save_icon_file
 from app.constants import COMMUNITY_KIND_DISCUSSION, SRC_API
 from app.extensions import cache, db
@@ -418,7 +418,7 @@ def create(obj: dict, user: User) -> dict:
     joining = _joining_process(obj)
     languages = _languages(obj, user)
     icon_upload, banner_upload = _upload(obj, 'icon', user), _upload(obj, 'image', user)
-    name, refusal = shared_community.refuse_community_address(typed)
+    name, refusal = refuse_community_address(typed)
     if refusal is not None:
         raise Refused(str(refusal), 400)
     site = _site()

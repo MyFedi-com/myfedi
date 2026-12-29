@@ -259,9 +259,9 @@ refuses today.
 - [x] `app/activitypub/c2s.py`: `as_activity` wraps `Group`; `_create`, `_update`, `_delete`, `_add`, `_remove`
   branches for `Group`, `lemmy:CommunityTag`, the moderators and owners targets; no `SCOPES` change.
 - [x] A new module `app/activitypub/c2s_communities.py` (100% coverage) for R1–R4 and W1–W6.
-- [x] `app/shared/community.py` (`create_local_community`, `refuse_community_address`, `remove_owner`) and
-  `app/shared/community_flair.py` (`save_flair`, `delete_flair`), the website routes and `AddCommunityForm` calling
-  them, their existing tests unchanged.
+- [x] `app/shared/community.py` (`create_local_community`, `remove_owner`), `app/community/forms.py`
+  (`refuse_community_address`, amendment 15) and `app/shared/community_flair.py` (`save_flair`, `delete_flair`), the
+  website routes and `AddCommunityForm` calling them, their existing tests unchanged.
 - [x] `app/activitypub/routes.py`: `community_item` (`management`, `communitySettings`, `moderatorList`); the routes
   `user_community_form`, `user_community_settings`, `user_community_moderators`, `user_community_owners`.
 - [x] `app/activitypub/person.py`: `communityForm` in `person_document`; `c2s_terms`: `communityForm`,
@@ -378,3 +378,9 @@ Built: R1–R4 and W1–W7. W1 and W3–W7 came first; W2 (an `Update` of a `Gro
     followers (`task_selector('edit_community')`, on every save, as the website's) carries them. Every save adds
     `und` to the languages, as the website's does; R3 does not show it. The log keeps the activity unaddressed, with
     R3's document.
+15. **No new import cycle and no new function-level import** (the Owner's ratchets, tests/test_import_cycles.py and
+    tests/test_no_inline_imports.py). `refuse_community_address` lives in `app/community/forms.py`, beside the form
+    that calls it, not in `app/shared/community.py`, which imports that module (EditCommunityForm): the form calling
+    shared code had closed a cycle of forms, community.util and shared.community. The website route's
+    `_forget_sidebar_new_communities` became `app.shared.community.forget_sidebar_new_communities`, called by
+    `add_remote` and `create_local_community`, so its one kept function-level import (app.main.util) serves both.

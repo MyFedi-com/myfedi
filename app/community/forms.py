@@ -56,6 +56,45 @@ class PodcastCategoryMixin:
                                    description=_l('Used by the RSS feed of a podcast community'))
 
 
+def refuse_community_address(typed: str) -> tuple[str, str | None]:
+    """The address a new local community asks for, checked by the website's create form's rules (AddCommunityForm,
+    which calls this) and the C2S API's Create of a Group alike: a leading `/c/` taken off, letters, numbers and
+    underscores only, slugified and lower-cased, not reserved, and not already the name of a local community,
+    blocklist, person or feed on this domain. Returns the address as it stands when the checks stop, which the form
+    shows again, and the words of the rule it breaks, or None when it is free (the address is then as `add_local`
+    stores it)."""
+    value = typed
+    if value.strip().lower().startswith('/c/'):
+        value = value.strip()[3:]
+    if value.strip() == '':
+        return value, _l('Url is required.')
+    if '-' in value.strip():
+        return value, _l('- cannot be in Url. Use _ instead?')
+    # fullmatch: `$` would match before a trailing newline
+    if not re.fullmatch(r'^[a-zA-Z0-9_]+$', value):
+        return value, _l('Community urls can only contain letters, numbers, and underscores.')
+    # Normalised to the exact value add_local stores: after the character rules, which must see what was typed, and
+    # before the uniqueness checks, as slugify changes names those rules accept ('__general__').
+    value = slugify(value.strip(), separator='_').lower()
+    if value == '':
+        return value, _l('Url is required.')
+    if is_reserved_local_name(value):
+        return value, _l('This name is reserved.')
+    domain = current_storefront()
+    if Community.query.filter(local_named(Community, value.strip(), domain)).first() is not None:
+        return value, _l('A community with this url already exists.')
+    if Blocklist.query.filter(Blocklist.machine_name == value.strip().lower(), Blocklist.ap_id.is_(None)).first() \
+            is not None:
+        return value, _l('A blocklist with this url already exists.')
+    user = User.query.filter(local_named(User, value.strip(), domain)).first()
+    if user is not None:
+        return value, _l('This name was used in the past and cannot be reused.') if user.deleted else \
+            _l('This name is in use already.')
+    if Feed.query.filter(local_named(Feed, value.strip(), domain)).first() is not None:
+        return value, _l('This name is in use already.')
+    return value, None
+
+
 class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
     community_name = StringField(_l('Name'), validators=[DataRequired()])
     url = StringField(_l('Url'), validators=[Length(max=50)])
@@ -88,7 +127,6 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        from app.shared.community import refuse_community_address  # cycle: app.shared.community imports this module
         self.url.data, refusal = refuse_community_address(self.url.data)
         if refusal is not None:
             self.url.errors.append(refusal)

@@ -112,10 +112,6 @@ from app.form_choices import select_choices
 
 from app.permissions import here, user_access
 from app.community_look import default_sort
-def _forget_sidebar_new_communities(user_id):
-    """Drops the user's cached "new communities" side column box; call it after they join or leave a community."""
-    from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
-    cache.delete_memoized(sidebar_new_communities, user_id)
 
 
 # Any other value, which no ordering branch matches, would list the posts in no order at all, so it falls back to the
@@ -236,7 +232,7 @@ def add_remote():
                 flash(_('Community not found. If you are searching for a nsfw community it is blocked by this instance.'),
                       'warning')
         elif new_community is not None:
-            _forget_sidebar_new_communities(current_user.id)
+            shared_community.forget_sidebar_new_communities(current_user.id)
             if new_community.banned:
                 flash(_('That community is banned from %(site)s.', site=current_branding().name), 'warning')
 

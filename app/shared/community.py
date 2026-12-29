@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import re
 from datetime import timedelta
 
 import flask
 from flask import abort, current_app, flash, g
-from flask_babel import _, force_locale, gettext, lazy_gettext as _l
+from flask_babel import _, force_locale, gettext
 from flask_login import current_user
 from slugify import slugify
 from sqlalchemy import text, func, or_
@@ -27,7 +26,7 @@ from app.messaging.render import Value, overridden
 from app.federation_urls import object_base
 from app.local_only import community_local_only, one_here, user_local_only
 from app.local_names import local_named
-from app.models import Blocklist, CommunityBlock, CommunityDeletion, Feed, CommunityMember, Notification, NotificationSubscription, \
+from app.models import CommunityBlock, CommunityDeletion, CommunityMember, Notification, NotificationSubscription, \
     User, Conversation, Community, Language, File, CommunityFlair, utcnow, CommunityInvitation, CommunityFavorite, \
     CommunityFlairBlock, Topic, Post, Report, Site
 from app.shared.tasks import task_selector
@@ -1044,43 +1043,10 @@ def report_community(community: Community, reporter: User, reasons: str, descrip
     return report
 
 
-def refuse_community_address(typed: str) -> tuple[str, str | None]:
-    """The address a new local community asks for, checked by the website's create form's rules (AddCommunityForm,
-    which calls this) and the C2S API's Create of a Group alike: a leading `/c/` taken off, letters, numbers and
-    underscores only, slugified and lower-cased, not reserved, and not already the name of a local community,
-    blocklist, person or feed on this domain. Returns the address as it stands when the checks stop, which the form
-    shows again, and the words of the rule it breaks, or None when it is free (the address is then as `add_local`
-    stores it)."""
-    value = typed
-    if value.strip().lower().startswith('/c/'):
-        value = value.strip()[3:]
-    if value.strip() == '':
-        return value, _l('Url is required.')
-    if '-' in value.strip():
-        return value, _l('- cannot be in Url. Use _ instead?')
-    # fullmatch: `$` would match before a trailing newline
-    if not re.fullmatch(r'^[a-zA-Z0-9_]+$', value):
-        return value, _l('Community urls can only contain letters, numbers, and underscores.')
-    # Normalised to the exact value add_local stores: after the character rules, which must see what was typed, and
-    # before the uniqueness checks, as slugify changes names those rules accept ('__general__').
-    value = slugify(value.strip(), separator='_').lower()
-    if value == '':
-        return value, _l('Url is required.')
-    if is_reserved_local_name(value):
-        return value, _l('This name is reserved.')
-    domain = current_storefront()
-    if Community.query.filter(local_named(Community, value.strip(), domain)).first() is not None:
-        return value, _l('A community with this url already exists.')
-    if Blocklist.query.filter(Blocklist.machine_name == value.strip().lower(), Blocklist.ap_id.is_(None)).first() \
-            is not None:
-        return value, _l('A blocklist with this url already exists.')
-    user = User.query.filter(local_named(User, value.strip(), domain)).first()
-    if user is not None:
-        return value, _l('This name was used in the past and cannot be reused.') if user.deleted else \
-            _l('This name is in use already.')
-    if Feed.query.filter(local_named(Feed, value.strip(), domain)).first() is not None:
-        return value, _l('This name is in use already.')
-    return value, None
+def forget_sidebar_new_communities(user_id):
+    """Drops the user's cached "new communities" side column box; call it after they join, leave or make a community."""
+    from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
+    cache.delete_memoized(sidebar_new_communities, user_id)
 
 
 def create_local_community(values: dict, user: User, site: Site, icon: File | None = None,
@@ -1159,8 +1125,7 @@ def create_local_community(values: dict, user: User, site: Site, icon: File | No
     cache.delete_memoized(joined_communities, user.id)
     cache.delete_memoized(moderating_communities, user.id)
     cache.delete_memoized(community_membership_private, user.id)
-    from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
-    cache.delete_memoized(sidebar_new_communities, user.id)
+    forget_sidebar_new_communities(user.id)
     return community
 
 
