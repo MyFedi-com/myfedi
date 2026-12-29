@@ -17,14 +17,15 @@ import re
 from contextlib import contextmanager
 from urllib.parse import quote
 
-from flask import current_app, g
+from flask import current_app, g, request
 from sqlalchemy import or_
 from sqlalchemy.orm.exc import NoResultFound
 from werkzeug.exceptions import HTTPException
 
 from app import domain_config
 from app.activitypub import c2s_flair_events, c2s_media, c2s_moderation, reader_media
-from app.activitypub.c2s_reading import _PG_INT_MAX, known_actor, person_item, seen_community
+from app.activitypub.c2s_reading import _PG_INT_MAX, _numbered, known_actor, page_number, person_item, \
+    seen_community
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import community_form_url, community_posts_url
 from app.community.forms import AddCommunityForm, refuse_community_address
@@ -330,22 +331,28 @@ def moderators_document(user: User, community: Community, owners_only: bool = Fa
     return document
 
 
-def moderator_candidates(user: User, community: Community, query: str) -> dict | None:
+def moderator_candidates(user: User, community: Community, query: str, size: int) -> dict | None:
     """R4's search: the people the website's Add moderator page finds for `query` (potential_moderators_query: any
     account by name, or a remote one by its address, neither banned nor deleted), without those W4 would refuse to add:
     the accounts hidden here (as `_person` asks) and, for a community that is not local-only, the local-only ones
-    (add_mod_to_community's `local_only_moderator`). Each a person as the people reads give one, with `management`
-    `add` unless they moderate it already, as the website shows "Already a moderator". A blank query finds nobody, as
-    the website's form requires a name, and so does one with a NUL, which no name or address holds and PostgreSQL
-    refuses in a query. None for a `user` who may not add moderators (W4's check)."""
+    (add_mod_to_community's `local_only_moderator`). Paged as the people search is (the Owner, 2026-12-29): without
+    `page`, the collection naming its `first`; with it, that numbered page of `size`, best reputation first, with
+    `next` while more follow. Each a person as the people reads give one, with `management` `add` unless they moderate
+    it already, as the website shows "Already a moderator". A blank query finds nobody, as the website's form requires
+    a name, and so does one with a NUL, which no name or address holds and PostgreSQL refuses in a query. None for a
+    `user` who may not add moderators (W4's check)."""
     if not _runs_moderators(community, user):
         return None
-    people = []
+    address = f"{moderators_url(user, community)}?q={quote(query, safe='')}"
+    if 'page' not in request.args:
+        return {'type': 'OrderedCollection', 'id': address, 'first': f"{address}&page=1"}
     if query.strip() and '\x00' not in query:
         found = without_local_only_actors(potential_moderators_query(query), User, True)
         if not community_local_only(community):
             found = found.filter(federating_clause(User))
-        people = found.all()
+        people, number, more = _numbered(found.order_by(User.id), size)
+    else:
+        people, number, more = [], page_number(), False
     moderating = {member.user_id for member in community.moderators()}
     items = []
     for person in people:
@@ -353,8 +360,11 @@ def moderator_candidates(user: User, community: Community, query: str) -> dict |
         if person.id not in moderating:
             item['management'] = ['add']
         items.append(item)
-    return {'type': 'OrderedCollection', 'id': f"{moderators_url(user, community)}?q={quote(query, safe='')}",
-            'totalItems': len(items), 'orderedItems': items}
+    page = {'type': 'OrderedCollectionPage', 'id': f"{address}&page={number}", 'partOf': address,
+            'orderedItems': items}
+    if more:
+        page['next'] = f"{address}&page={number + 1}"
+    return page
 
 
 def _flag(obj: dict, key: str) -> bool:

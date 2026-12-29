@@ -14,7 +14,7 @@ from werkzeug.exceptions import BadRequest
 import app.activitypub.actor as activitypub_actor
 import app.shared.community as shared_community
 from app import db
-from app.activitypub import c2s, c2s_communities, c2s_media
+from app.activitypub import c2s, c2s_communities, c2s_media, routes
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_FIELDS
 from app.models import ActivityPubLog, Blocklist, Community, CommunityFlair, CommunityFlairBlock, CommunityMember, \
     File, Instance, Language, ModLog, Notification, Post, Role, RolePermission, Site, User, role_grant, utcnow
@@ -451,10 +451,10 @@ def test_the_runs_reads_are_the_owners_alone(world):
 
 # R4's moderator search -------------------------------------------------------------------------------------------------
 
-def _candidates(world, query, who='me', community=None):
+def _candidates(world, query, who='me', community=None, page=1):
     community = community or world['club']
     return world['client'].get(f"/u/{world[who].user_name}/communities/{community.id}/moderators",
-                               query_string={'q': query},
+                               query_string={'q': query} if page is None else {'q': query, 'page': page},
                                headers={'Accept': AS, 'Authorization': f"Bearer {world['tokens'][who]}"})
 
 
@@ -484,13 +484,18 @@ def test_it_finds_by_name_an_account_the_people_search_leaves_out(world):
     hermit = _candidate('cand34hermit')
     hermit.searchable = False
     db.session.commit()
+    me, club = world['me'].user_name, world['club'].id
+    address = f'{BASE}/u/{me}/communities/{club}/moderators?q=D34HERM'
+    collection = _candidates(world, 'D34HERM', page=None)
+    assert collection.headers['Cache-Control'] == 'private, no-store'
+    assert {key: value for key, value in collection.get_json().items() if key != '@context'} == \
+        {'type': 'OrderedCollection', 'id': address, 'first': f'{address}&page=1'}
     response = _candidates(world, 'D34HERM')
     assert response.headers['Cache-Control'] == 'private, no-store'
     document = response.get_json()
-    me, club = world['me'].user_name, world['club'].id
-    assert document['type'] == 'OrderedCollection'
-    assert document['id'] == f'{BASE}/u/{me}/communities/{club}/moderators?q=D34HERM'
-    assert document['totalItems'] == 1
+    assert (document['type'], document['id'], document['partOf']) == \
+        ('OrderedCollectionPage', f'{address}&page=1', address)
+    assert 'next' not in document
     (item,) = document['orderedItems']
     assert (item['id'], item['preferredUsername'], item['management']) == \
         (hermit.public_url(), 'cand34hermit', ['add'])
@@ -519,6 +524,22 @@ def test_an_address_finds_the_remote_account_as_the_websites_does(world):
     assert _found(world, 'nobody34@remote.piefed.test') == []
 
 
+def test_the_search_is_paged_as_the_people_search_is(world, monkeypatch):
+    """The Owner, 2026-12-29: paginated, in the people search's numbered pages of OUTBOX_PAGE_SIZE."""
+    monkeypatch.setattr(routes, 'OUTBOX_PAGE_SIZE', 2)
+    people = [_candidate(f'cand34page{n}', reputation=10 - n) for n in range(5)]
+    me, club = world['me'].user_name, world['club'].id
+    address = f'{BASE}/u/{me}/communities/{club}/moderators?q=cand34page'
+    pages = [_candidates(world, 'cand34page', page=number).get_json() for number in (1, 2, 3)]
+    assert [[item['id'] for item in page['orderedItems']] for page in pages] == \
+        [[people[0].public_url(), people[1].public_url()], [people[2].public_url(), people[3].public_url()],
+         [people[4].public_url()]]
+    assert [page.get('next') for page in pages] == [f'{address}&page=2', f'{address}&page=3', None]
+    assert _candidates(world, 'cand34page', page='nonsense').get_json()['id'] == f'{address}&page=1'
+    assert _candidates(world, '', page=4).get_json()['id'] == \
+        f'{BASE}/u/{me}/communities/{club}/moderators?q=&page=4'
+
+
 @pytest.mark.parametrize('query', ['%', '_', 'cand34%', 'cand_4'])
 def test_a_wildcard_in_the_query_is_taken_literally(world, query):
     """Unescaped, `%` would list every account on the server, the unsearchable ones too."""
@@ -536,7 +557,7 @@ def test_a_name_with_an_underscore_is_still_found(world):
 def test_a_blank_query_finds_nobody(world, query):
     _candidate('cand34blank')
     document = _candidates(world, query).get_json()
-    assert (document['totalItems'], document['orderedItems']) == (0, [])
+    assert (document['orderedItems'], 'next' in document) == ([], False)
 
 
 def test_the_search_is_refused_to_who_may_not_add_moderators(world):

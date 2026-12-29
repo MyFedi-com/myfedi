@@ -3457,7 +3457,7 @@ def user_community_moderators(actor, community_id, collection):
     if refused is not None:
         return refused
     if collection == 'moderators' and 'q' in request.args:
-        found = c2s_communities.moderator_candidates(user, community, request.args['q'])
+        found = c2s_communities.moderator_candidates(user, community, request.args['q'], OUTBOX_PAGE_SIZE)
         if found is None:
             return _run_refused(c2s_communities.NOT_MODERATORS_MANAGER)
         return _owner_collection({"@context": default_context() + [c2s_terms(user)], **found})

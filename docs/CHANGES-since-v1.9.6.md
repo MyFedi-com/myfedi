@@ -1460,7 +1460,7 @@ admin's approval is no longer logged in by an OAuth provider, as the password fo
   people to add as the website's Add moderator page does (`potential_moderators_query`, now shared with that page):
   any account by name (taken literally on both: `%` and `_` are no longer wildcards), unsearchable ones included, or a remote one by its address, never a banned or
   deleted one, an account hidden here, nor a local-only one for a community that is not; each offered `add` unless
-  they moderate it already; a blank query finds nobody. **Co-owners may not remove each other** (the Owner,
+  they moderate it already; a blank query finds nobody; paged as the people search is, 50 a page. **Co-owners may not remove each other** (the Owner,
   2026-12-29): removing a moderator who owns the community is now only for that owner themselves or a site admin
   (`moderate all communities`), on the website, in the alpha API and through C2S alike, all through
   `remove_mod_from_community`; another owner is told "Only a site admin, or the owner themselves, can remove an owner
