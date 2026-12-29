@@ -39,7 +39,8 @@ from app.utils import invitation_needed, authorise_api_user, blocked_communities
     community_membership, joined_communities, moderating_communities, is_image_url, communities_banned_from, \
     piefed_markdown_to_lemmy_markdown, community_moderators, add_to_modlog, get_recipient_language, \
     moderating_communities_ids, moderating_communities_ids_all_users, gibberish, favorite_communities, \
-    render_template, can_moderate, sanitise_posting_warning, community_membership_private, user_banned_from_community
+    render_template, can_moderate, sanitise_posting_warning, community_membership_private, user_banned_from_community, \
+    get_setting
 from app.user_names import is_reserved_local_name
 from app.permissions import here as permission_scope, user_access
 import app.api.alpha.views as alpha_views
@@ -585,6 +586,10 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
             community.invitations = settings.get('invitations', community.invitations)
         else:
             community.invitations = 0
+    if community.private:
+        # An edit that names neither 'private' nor 'invitations' (an API's partial edit) skips the block above,
+        # and must not open a private community to other servers through its local-only flag.
+        local_only = True
     if 'topic_id' in settings:
         topic_id = settings['topic_id']
         community.topic_id = topic_id if topic_id and topic_id > 0 else None
@@ -1036,3 +1041,131 @@ def report_community(community: Community, reporter: User, reasons: str, descrip
             admin.unread_notifications += 1
     db.session.commit()
     return report
+
+
+def forget_sidebar_new_communities(user_id):
+    """Drops the user's cached "new communities" side column box; call it after they join, leave or make a community."""
+    from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
+    cache.delete_memoized(sidebar_new_communities, user_id)
+
+
+def create_local_community(values: dict, user: User, site: Site, icon: File | None = None,
+                           banner: File | None = None) -> Community:
+    """A new local community, made as the website's create page (`add_local`) makes it, which calls this, as does the
+    C2S API's Create of a Group. `values` holds what the create form submits, already checked (the address by
+    refuse_community_address): `title`, `name`, `description` (Markdown), `posting_warning`, `theme`, `nsfw`, `nsfl`,
+    `local_only`, `private`, `invitations`, `ai_generated`, `question_answer`, `kind`, `podcast_category` and
+    `languages` (ids), and, where the caller offers them, `restricted_to_mods` and `new_mods_wanted`. `icon` and
+    `banner` are pictures already stored for it.
+
+    As the website does: a private community is local only and kept off Popular and All; a local-only one has no keys,
+    and one that is not keeps no joining process; NSFL only where `site` allows it; the meme names low quality where
+    the site says so; `user` its owner; the languages plus the undetermined one; the `new_local_community` plugin hook;
+    and the caches of `user`'s memberships cleared. Whether it is then announced is for the caller (`publicized`)."""
+    show_popular = True
+    show_all = True
+    local_only = values['local_only']
+    invitations = values['invitations']
+    if values['private']:
+        local_only = True
+        show_popular = False
+        show_all = False
+        private = True
+    else:
+        private = False
+    if local_only:
+        private_key = None
+        public_key = None
+    else:
+        private_key, public_key = RsaKeys.generate_keypair()
+        invitations = 0
+    home = current_storefront()  # the domain it is created on, not the creator's
+    base_url = domain_base_url(home)
+    name = values['name']
+    community = Community(title=values['title'], name=name,
+                          description=piefed_markdown_to_lemmy_markdown(values['description'], federating_base(home)),
+                          theme=values['theme'], nsfw=values['nsfw'], private_key=private_key,
+                          nsfl=values['nsfl'] and site.enable_nsfl is not False,
+                          public_key=public_key,
+                          description_html=markdown_to_html(values['description'], link_base=federating_base(home)),
+                          local_only=local_only, posting_warning=sanitise_posting_warning(values['posting_warning']),
+                          private=private, invitations=invitations,
+                          show_popular=show_popular, show_all=show_all,
+                          ap_profile_id=base_url + '/c/' + name.lower(),
+                          ap_public_url=base_url + '/c/' + name,
+                          ap_followers_url=base_url + '/c/' + name + '/followers',
+                          ap_moderators_url=base_url + '/c/' + name + '/moderators',
+                          ap_domain=domain_authority(home), site_domain_id=home.id,
+                          subscriptions_count=1, instance_id=instance_id_of(home), ai_generated=values['ai_generated'],
+                          low_quality=('memes' in name or 'shitpost' in name) and
+                                      get_setting('meme_comms_low_quality', False),
+                          question_answer=values['question_answer'], first_federated_at=utcnow(),
+                          kind=values['kind'], user_id=user.id)
+    for column in ('restricted_to_mods', 'new_mods_wanted'):
+        if column in values:
+            setattr(community, column, values[column])
+    apply_podcast_category(community, values['podcast_category'])
+    if icon:
+        community.icon = icon
+    if banner:
+        community.image = banner
+    db.session.add(community)
+    db.session.commit()
+    membership = CommunityMember(user_id=user.id, community_id=community.id, is_moderator=True, is_owner=True)
+    db.session.add(membership)
+    for language_choice in values['languages']:
+        community.languages.append(db.session.get(Language, language_choice))
+    # Always include the undetermined language, so posts with no language will be accepted
+    community.languages.append(Language.query.filter(Language.code == 'und').first())
+    db.session.commit()
+
+    plugins.fire_hook("new_local_community", community)
+
+    cache.delete_memoized(community_membership, user, community)
+    cache.delete_memoized(joined_communities, user.id)
+    cache.delete_memoized(moderating_communities, user.id)
+    cache.delete_memoized(community_membership_private, user.id)
+    forget_sidebar_new_communities(user.id)
+    return community
+
+
+def publicized(community: Community, wanted: bool) -> bool:
+    """Whether a community just made is announced (app.community.util.publicize_community), as the website's create
+    page decides it: only when its maker asked (`wanted`), never for a local-only community or one whose title holds
+    "test"."""
+    return not community.local_only and bool(wanted) and 'test' not in community.title.lower()
+
+
+# The words for a refused removal of a community's last owner, the website's and the API's
+LAST_OWNER = 'A community must have one or more owners. Make someone else an owner before removing this owner.'
+
+
+def may_remove_owner(community: Community, actor: User, user: User) -> bool:
+    """Whether `actor` may take `user`'s ownership of `community` away, in the website's three cases: a holder of
+    'moderate all communities' that reaches it, of an owner; an owner, of a moderator who is not one; an owner, of
+    themselves."""
+    return bool((user_access('moderate all communities', actor.id, on=community) and community.is_owner(user)) or
+                (community.is_owner(actor) and community.is_moderator(user) and not community.is_owner(user)) or
+                (community.is_owner(actor) and user.id == actor.id))
+
+
+def remove_owner(community: Community, actor: User, user: User) -> bool:
+    """`user` no longer owns `community` but still moderates it, as the website's Remove owner button does; the caller
+    has asked may_remove_owner. False, with nothing changed, when the community has only one owner (LAST_OWNER)."""
+    if community.num_owners() == 1:
+        return False
+    membership = CommunityMember.query.filter(CommunityMember.community_id == community.id,
+                                              CommunityMember.user_id == user.id).first()
+    membership.is_owner = False
+    db.session.commit()
+    for person in (actor, user):
+        cache.delete_memoized(moderating_communities, person.id)
+        cache.delete_memoized(moderating_communities_ids, person.id)
+    cache.delete_memoized(moderating_communities_ids_all_users)
+    for person in (actor, user):
+        cache.delete_memoized(joined_communities, person.id)
+    cache.delete_memoized(community_moderators, community.id)
+    cache.delete_memoized(Community.moderators, community)
+    cache.delete_memoized(alpha_views.cached_modlist_for_community)
+    delete_memoized_everywhere(alpha_views.cached_modlist_for_user, user)
+    return True

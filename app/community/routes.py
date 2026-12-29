@@ -112,10 +112,6 @@ from app.form_choices import select_choices
 
 from app.permissions import here, user_access
 from app.community_look import default_sort
-def _forget_sidebar_new_communities(user_id):
-    """Drops the user's cached "new communities" side column box; call it after they join or leave a community."""
-    from app.main.util import sidebar_new_communities  # cycle: importing app.main runs app.main.routes, which reaches app.activitypub.routes, which imports this module
-    cache.delete_memoized(sidebar_new_communities, user_id)
 
 
 # Any other value, which no ordering branch matches, would list the posts in no order at all, so it falls back to the
@@ -160,87 +156,34 @@ def add_local():
         del form.theme
 
     if form.validate_on_submit():
-        pass
-        show_popular = True
-        show_all = True
-        if form.private.data:
-            form.local_only.data = True
-            show_popular = False
-            show_all = False
-            private = True
-        else:
-            private = False
-        if form.local_only.data:
-            private_key = None
-            public_key = None
-        else:
-            private_key, public_key = RsaKeys.generate_keypair()
-            form.invitations.data = 0
-        home = current_storefront()  # the domain it is created on, not the creator's
-        base_url = domain_base_url(home)
-        community = Community(title=form.community_name.data, name=form.url.data,
-                              description=piefed_markdown_to_lemmy_markdown(form.description.data,
-                                                                            federating_base(home)),
-                              theme=form.theme.data if 'theme' in form else '',
-                              nsfw=form.nsfw.data, private_key=private_key,
-                              nsfl=form.nsfl.data and site.enable_nsfl is not False,
-                              public_key=public_key,
-                              description_html=markdown_to_html(form.description.data, link_base=federating_base(home)),
-                              local_only=form.local_only.data, posting_warning=sanitise_posting_warning(form.posting_warning.data),
-                              private=private, invitations=form.invitations.data,
-                              show_popular=show_popular, show_all=show_all,
-                              ap_profile_id=base_url + '/c/' + form.url.data.lower(),
-                              ap_public_url=base_url + '/c/' + form.url.data,
-                              ap_followers_url=base_url + '/c/' + form.url.data + '/followers',
-                              ap_moderators_url=base_url + '/c/' + form.url.data + '/moderators',
-                              ap_domain=domain_authority(home), site_domain_id=home.id,
-                              subscriptions_count=1, instance_id=instance_id_of(home), ai_generated=form.ai_generated.data,
-                              low_quality=('memes' in form.url.data or 'shitpost' in form.url.data) and
-                                           get_setting('meme_comms_low_quality', False),
-                              question_answer=form.question_answer.data, first_federated_at=utcnow(),
-                              kind=form.kind.data, user_id=current_user.id)
-        shared_community.apply_podcast_category(community, form.podcast_category.data)
+        icon = None
         icon_file = request.files.get('icon_file')
         if icon_file and icon_file.filename != '':
-            file = save_icon_file(icon_file)
-            if file:
-                community.icon = file
+            icon = save_icon_file(icon_file)
+        banner = None
         banner_file = request.files.get('banner_file')
         if banner_file and banner_file.filename != '':
             # A banner save_banner_file refuses is its 400, and the community is never made: the icon already stored for
             # it, every size and locally or in S3, is deleted again, as nothing will ever refer to it.
             try:
-                file = save_banner_file(banner_file)
+                banner = save_banner_file(banner_file)
             except Exception:
-                if community.icon:
-                    community.icon.delete_from_disk(purge_cdn=False)
+                if icon:
+                    icon.delete_from_disk(purge_cdn=False)
                 raise
-            if file:
-                community.image = file
-        db.session.add(community)
-        db.session.commit()
-        membership = CommunityMember(user_id=current_user.id, community_id=community.id, is_moderator=True,
-                                     is_owner=True)
-        db.session.add(membership)
-        # Languages of the community
-        for language_choice in form.languages.data:
-            community.languages.append(db.session.get(Language, language_choice))
-        # Always include the undetermined language, so posts with no language will be accepted
-        community.languages.append(Language.query.filter(Language.code == 'und').first())
-        db.session.commit()
+        community = shared_community.create_local_community(
+            {'title': form.community_name.data, 'name': form.url.data, 'description': form.description.data,
+             'posting_warning': form.posting_warning.data, 'theme': form.theme.data if 'theme' in form else '',
+             'nsfw': form.nsfw.data, 'nsfl': form.nsfl.data, 'local_only': form.local_only.data,
+             'private': form.private.data, 'invitations': form.invitations.data,
+             'ai_generated': form.ai_generated.data, 'question_answer': form.question_answer.data,
+             'kind': form.kind.data, 'podcast_category': form.podcast_category.data, 'languages': form.languages.data},
+            current_user, site, icon, banner)
 
-        # Fire the plugin hook for a new local community
-        plugins.fire_hook("new_local_community", community)
-
-        if not form.local_only.data and form.publicize.data and 'test' not in community.title.lower():
+        if shared_community.publicized(community, form.publicize.data):
             publicize_community(community)
 
         flash(_('Your new community has been created.'))
-        cache.delete_memoized(community_membership, current_user, community)
-        cache.delete_memoized(joined_communities, current_user.id)
-        cache.delete_memoized(moderating_communities, current_user.id)
-        cache.delete_memoized(community_membership_private, current_user.id)
-        _forget_sidebar_new_communities(current_user.id)
         return redirect('/c/' + community.link())
     else:
         form.publicize.data = not current_app.debug and not current_app.config['CONTENT_WARNING']
@@ -289,7 +232,7 @@ def add_remote():
                 flash(_('Community not found. If you are searching for a nsfw community it is blocked by this instance.'),
                       'warning')
         elif new_community is not None:
-            _forget_sidebar_new_communities(current_user.id)
+            shared_community.forget_sidebar_new_communities(current_user.id)
             if new_community.banned:
                 flash(_('That community is banned from %(site)s.', site=current_branding().name), 'warning')
 
@@ -1793,36 +1736,9 @@ def community_remove_owner(community_id: int, user_id: int):
     community = db.session.get(Community, community_id) or abort(404)
     user = db.session.get(User, user_id) or abort(404)
 
-    if ((user_access('moderate all communities', current_user.get_id(), on=community) and community.is_owner(user)) or
-        (community.is_owner() and community.is_moderator(user) and not community.is_owner(user)) or
-        (community.is_owner() and user.id == current_user.id)):
-
-        if community.num_owners() == 1:
+    if shared_community.may_remove_owner(community, current_user, user):
+        if not shared_community.remove_owner(community, current_user, user):
             flash(_('A community must have one or more owners. Make someone else an owner before removing this owner.'), 'error')
-        else:
-            new_owner_membership = CommunityMember.query.filter(CommunityMember.community_id == community_id,
-                                                                CommunityMember.user_id == user.id).first()
-            new_owner_membership.is_owner = False
-
-            db.session.commit()
-
-            # Flush cache
-            cache.delete_memoized(moderating_communities, current_user.id)
-            cache.delete_memoized(moderating_communities, user.id)
-
-            cache.delete_memoized(moderating_communities_ids, current_user.id)
-            cache.delete_memoized(moderating_communities_ids, user.id)
-            cache.delete_memoized(moderating_communities_ids_all_users)
-
-            cache.delete_memoized(joined_communities, current_user.id)
-            cache.delete_memoized(joined_communities, user.id)
-
-            cache.delete_memoized(community_moderators, community_id)
-            cache.delete_memoized(Community.moderators, community)
-
-            cache.delete_memoized(alpha_views.cached_modlist_for_community)
-            delete_memoized_everywhere(alpha_views.cached_modlist_for_user, user)
-
     else:
         abort(401)
 
@@ -2774,25 +2690,9 @@ def community_flair_edit(community_id, flair_id):
                  if flair_id else None)
         form = EditCommunityFlairForm()
         if form.validate_on_submit():
-            if flair is None:
-                flair = CommunityFlair(community_id=community.id)
-                db.session.add(flair)
-                # Need to commit here so that an id is generated before we make the ap_id
-                db.session.commit()
-                flair.ap_id = community.local_url() + f"/tag/{flair.id}"
-                db.session.commit()
-                flash(_('Flair added.'))
-            else:
-                flash(_('Flair updated.'))
-            flair.flair = form.flair.data
-            flair.text_color = form.text_color.data
-            flair.background_color = form.background_color.data
-            flair.blur_images = form.blur_images.data
-
-            if not flair.ap_id:
-                flair.ap_id = flair.get_ap_id()
-
-            db.session.commit()
+            flash(_('Flair added.') if flair is None else _('Flair updated.'))
+            shared_flair.save_flair(community, flair, form.flair.data, form.text_color.data,
+                                    form.background_color.data, form.blur_images.data)
 
             task_selector('edit_community', user_id=current_user.id, community_id=community.id)
 
@@ -2826,11 +2726,7 @@ def community_flair_delete(community_id, flair_id):
         if flair is None:
             abort(404)
 
-        db.session.execute(text('DELETE FROM "post_flair" WHERE flair_id = :flair_id'), {'flair_id': flair_id})
-        db.session.execute(text('UPDATE "rss_feed" SET flair_id=null WHERE flair_id = :flair_id'), {'flair_id': flair_id})
-        db.session.query(CommunityFlairBlock).filter(CommunityFlairBlock.community_flair_id == flair_id).delete()
-        db.session.query(CommunityFlair).filter(CommunityFlair.id == flair_id).delete()
-        db.session.commit()
+        shared_flair.delete_flair(flair_id)
 
         task_selector('edit_community', user_id=current_user.id, community_id=community.id)
 

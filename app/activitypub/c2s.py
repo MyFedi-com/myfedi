@@ -16,7 +16,7 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls, c2s_reactions, \
+from app.activitypub import c2s_communities, c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls, c2s_reactions, \
     c2s_settings
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import bookmarks_url, conversations_url, feed_posts_url, notification_url
@@ -128,7 +128,8 @@ def as_activity(body: dict, owner: User) -> dict:
     """The activity the body is: a bare object wrapped in a Create, with its addressing; any `id` or `published` the
     client sent left out, and `actor` the owner."""
     _refuse_other_actor(body, 'actor', owner)
-    if body.get('type') in OBJECT_TYPES or body.get('type') in ('Question', 'Feed', c2s_flair_events.EVENT_TYPE):
+    if body.get('type') in OBJECT_TYPES or \
+            body.get('type') in ('Question', 'Feed', c2s_flair_events.EVENT_TYPE, c2s_communities.GROUP_TYPE):
         _refuse_other_actor(body, 'attributedTo', owner)
         activity = {'type': 'Create', 'object': body}
         for field in _ADDRESS_FIELDS:
@@ -283,9 +284,15 @@ def _draft(obj: dict, owner: User) -> _Draft:
 
 
 def _create(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A filter, feed, poll, event or vote made, by the object's shape; else a reply, a post (addressed to a community,
-    Public or the owner's followers) or a direct message."""
+    """A filter, feed, community, flair, poll, event or vote made, by the object's shape; else a reply, a post
+    (addressed to a community, Public or the owner's followers) or a direct message. A community and a flair are
+    logged with no addressing, so served to no one."""
     obj = activity.get('object')
+    if isinstance(obj, dict) and obj.get('type') == c2s_communities.GROUP_TYPE:
+        return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_communities.create(obj, owner)})
+    if c2s_communities.is_flair(obj):
+        return _logged({'type': 'Create', 'actor': activity['actor'],
+                        'object': c2s_communities.create_flair(activity, obj, owner)})
     if c2s_mutes.is_filter(obj):
         return _logged({'type': 'Create', 'actor': activity['actor'], 'object': c2s_mutes.create_filter(obj, owner)})
     if isinstance(obj, dict) and obj.get('type') == 'Feed':
@@ -544,14 +551,17 @@ def _unvote(undone: dict, owner: User, auth: Authorised) -> str:
 
 
 def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
-    """Deletes the owner's own filter, feed, direct message, post or comment, whichever the object names, or removes
-    someone else's post or comment as a moderator, with the reason in `summary` (`c2s_moderation.remove`). A direct
-    message's Delete is addressed to its recipient alone."""
+    """Deletes the owner's own filter, feed, direct message, post or comment, whichever the object names, a community or
+    a community's flair they may delete (`c2s_communities.delete`), or removes someone else's post or comment as a
+    moderator, with the reason in `summary` (`c2s_moderation.remove`). A direct message's Delete is addressed to its
+    recipient alone."""
     if (row := c2s_mutes.own_filter(owner, activity.get('object'))) is not None:
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': c2s_mutes.delete_filter(row, owner)})
     if (feed := _feed_named(_url(activity.get('object')), owner)) is not None:
         named = feed.public_url()
         c2s_feeds.delete(feed, owner, auth)
+        return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': named})
+    if (named := c2s_communities.delete(_url(activity.get('object')), owner)) is not None:
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': named})
     message = _own_message(_url(activity.get('object')), owner)
     if message is not None:
@@ -824,8 +834,8 @@ def _own_message(url, owner: User) -> ChatMessage | None:
 
 
 def _update(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner edits a post, comment or direct message of theirs, their profile, their settings, a feed or a keyword
-    filter. For a post or comment, the fields the object names replace the stored ones, through the shared actions,
+    """The owner edits a post, comment or direct message of theirs, their profile, their settings, a feed, a keyword
+    filter, a flair of a community they moderate, or a community they may edit (`c2s_communities.update`). For a post or comment, the fields the object names replace the stored ones, through the shared actions,
     which federate the edit."""
     obj = activity.get('object')
     if isinstance(obj, dict) and obj.get('type') in PERSON_TYPES:
@@ -840,6 +850,11 @@ def _update(activity: dict, owner: User, auth: Authorised) -> dict:
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': _feed_result(feed, owner)})
     if c2s_mutes.is_filter(obj):
         return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_mutes.update_filter(obj, owner)})
+    if c2s_communities.is_flair(obj):
+        return _logged({'type': 'Update', 'actor': activity['actor'], 'object': c2s_communities.update_flair(obj, owner)})
+    if c2s_communities.is_group(obj):
+        return _logged({'type': 'Update', 'actor': activity['actor'],
+                        'object': c2s_communities.update(obj, owner, auth)})
     if not isinstance(obj, dict) or (obj.get('type') not in OBJECT_TYPES and not c2s_flair_events.is_event(obj)):
         raise Refused('an Update needs a Note, Article, Page or Event')
     _refuse_other_actor(obj, 'attributedTo', owner)
@@ -1085,11 +1100,24 @@ def _pinned(activity: dict, owner: User, auth: Authorised) -> dict | None:
     return _logged({**_served(activity, named), 'target': _url(activity.get('target'))})
 
 
+def _moderated(activity: dict, owner: User, auth: Authorised) -> dict | None:
+    """An Add or Remove of a person with a community's moderators collection, or one of the owner's `owners` addresses,
+    as `target`: a moderator or owner added or removed (`c2s_communities.change_moderators`), logged with the
+    activity's addressing; None for any other target."""
+    changed = c2s_communities.change_moderators(activity, owner, auth)
+    if changed is None:
+        return None
+    named, target = changed
+    return _logged({**_served(activity, named), 'target': target})
+
+
 def _add(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner saves a post or comment (a second save changes nothing), puts a community into a feed (`_filled`), or
-    pins a post as a moderator (`_pinned`)."""
+    """The owner saves a post or comment (a second save changes nothing), puts a community into a feed (`_filled`),
+    pins a post as a moderator (`_pinned`), or adds a moderator or owner to a community (`_moderated`)."""
     if (pinned := _pinned(activity, owner, auth)) is not None:
         return pinned
+    if (moderated := _moderated(activity, owner, auth)) is not None:
+        return moderated
     if (filled := _filled(activity, owner)) is not None:
         return filled
     row = _saved_row(activity, owner)
@@ -1103,9 +1131,12 @@ def _add(activity: dict, owner: User, auth: Authorised) -> dict:
 
 def _remove(activity: dict, owner: User, auth: Authorised) -> dict:
     """The owner unsaves a post or comment (one not saved changes nothing), takes a community out of a feed
-    (`_filled`), or unpins a post as a moderator (`_pinned`)."""
+    (`_filled`), unpins a post as a moderator (`_pinned`), or removes a moderator or owner from a community
+    (`_moderated`)."""
     if (pinned := _pinned(activity, owner, auth)) is not None:
         return pinned
+    if (moderated := _moderated(activity, owner, auth)) is not None:
+        return moderated
     if (filled := _filled(activity, owner)) is not None:
         return filled
     row = _saved_row(activity, owner)

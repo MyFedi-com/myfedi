@@ -1434,6 +1434,23 @@ longer sells the tier chosen, the payment is refused; the domain's own tier used
   a vote taken back without an emoji left its reaction shown; a custom emoji's reaction went out without its `Emoji`
   tag, so peers without it showed the bare `:token:`; the classic interface never marked the member's own reaction
   (spec `2026-12-28-c2s-reactions-design.md`).
+- **C2S: running a community.** Every actor names `communityForm`, what making a community takes for the owner
+  (under `read:follows`): whether they may now, with the website's words when not, the languages and joining
+  processes to choose from, whether NSFW and NSFL may be chosen, the limits and the announce tick's first value. A
+  community item names `management` (`edit`, `moderators`, `flair`, `delete`, as the website allows each), and with
+  them `communitySettings` (its editable settings) and `moderatorList` (its moderators, each with `isOwner` and what
+  the owner may do to them, and its `owners` address). In the outbox, a `Create` of a `Group` (or a bare `Group`)
+  makes a community through the website's own create code, pictures from the owner's uploads, announced only when
+  `publicize` is true; a `Delete` of one deletes it for good as the website's Delete does; `Add` and `Remove` of a
+  person with its moderators collection as `target` add and remove a moderator (notified, logged, federated), and
+  with the owner's `owners` address make and unmake an owner; `Create`, `Update` and `Delete` of a
+  `lemmy:CommunityTag` make, change and delete a flair. The website's create page, its address checks, its Remove
+  owner button and its flair pages now call shared functions (`create_local_community`, `refuse_community_address`,
+  `remove_owner`, `save_flair`, `delete_flair`), unchanged. An `Update` of a `Group` edits a community through the
+  website's `edit_community`: what it names changes and the rest stays; an NSFW or NSFL mark can be cleared but not
+  set while the site's switch is off, as on the website (and a `Create` never sets one then); the title and
+  description are its moderators' alone; pictures as on Create, `null` removing one; the answer is the settings read
+  (spec `2026-12-28-c2s-communities-design.md`).
 - **A banned author may not restore their content.** An author banned from a community may no longer restore a post
   or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
   deleted already instead of overwriting who deleted it. Over federation, an author's Undo no longer restores a

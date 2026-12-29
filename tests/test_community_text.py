@@ -181,6 +181,20 @@ def test_a_community_with_no_description_is_no_change_of_text(app, s, instance_r
     assert db.session.get(Community, s.community.id).nsfw is True
 
 
+def test_a_private_community_stays_local_only_when_the_api_edit_names_only_local_only(app, s, instance_role):
+    """The alpha API's edit sends no `private`, so it must not open a private community to other servers."""
+    g.site = s.site
+    g.admin_ids = []
+    s.community.private = s.community.local_only = True
+    db.session.commit()
+
+    put_community(bearer(instance_role), {'community_id': s.community.id, 'local_only': False})
+
+    db.session.expire_all()
+    community = db.session.get(Community, s.community.id)
+    assert (community.private, community.local_only) == (True, True)
+
+
 def test_a_moderator_may_change_the_text_on_the_edit_page(app, s):
     make_community_member(s.voter, s.community, is_moderator=True)
     client = logged_in(app, s.voter)
