@@ -587,6 +587,10 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
             community.invitations = settings.get('invitations', community.invitations)
         else:
             community.invitations = 0
+    if community.private:
+        # An edit that names neither 'private' nor 'invitations' (an API's partial edit) skips the block above,
+        # and must not open a private community to other servers through its local-only flag.
+        local_only = True
     if 'topic_id' in settings:
         topic_id = settings['topic_id']
         community.topic_id = topic_id if topic_id and topic_id > 0 else None

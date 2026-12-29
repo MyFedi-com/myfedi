@@ -777,6 +777,14 @@ def test_making_it_private_makes_it_local_only_and_keeps_its_joining_process(wor
     assert _fresh(Community, world['club'].id).invitations == 0
 
 
+def test_a_private_community_stays_local_only_when_an_edit_names_only_local_only(world):
+    """An edit naming neither `private` nor `joiningProcess` must not open a private community to other servers."""
+    _ok(_edit(world, private=True, joiningProcess=4))
+    _ok(_edit(world, localOnly=False))
+    community = _fresh(Community, world['club'].id)
+    assert (community.private, community.local_only) == (True, True)
+
+
 def test_with_the_switches_off_a_mark_is_not_set(world):
     world['site'].enable_nsfw = world['site'].enable_nsfl = False
     db.session.commit()
