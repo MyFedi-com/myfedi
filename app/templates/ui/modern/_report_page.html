@@ -1,5 +1,5 @@
 {#- A report's form: the reasons as a labelled group, more about it, and whether to tell the other server. Extended by
-    a person's and a conversation's report, which set `heading`. -#}
+    a person's and a conversation's report, which set `heading` and may add an `about`. -#}
 {% extends 'ui/modern/base.html' %}
 {% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
 {% from 'ui/modern/_components/settings.html' import radios with context %}
@@ -7,12 +7,13 @@
 <div class="m-page">
   <div class="m-column">
     <h1>{% block heading %}{% endblock %}</h1>
+    {% block about %}{% endblock %}
     {{ errors_summary(form) }}
     <form method="post" class="m-stack">
       {{ form.csrf_token() if form.csrf_token }}
       {{ radios(form.reasons) }}
       {{ field(form.description) }}
-      {{ field(form.report_remote) }}
+      {% if form.report_remote %}{{ field(form.report_remote) }}{% endif %}
       <p>{{ field(form.submit) }}</p>
     </form>
   </div>

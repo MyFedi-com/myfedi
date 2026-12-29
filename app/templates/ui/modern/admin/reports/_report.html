@@ -15,6 +15,9 @@
     <dt>{{ _('Original Post Body') }}</dt><dd>{{ hidden_note() if content_hidden(about, 'suspect_post_id') else about.orig_post_body }}</dd>
     {%- elif kind == 'comment' -%}
     <dt>{{ _('Original Comment Body') }}</dt><dd>{{ content_link(about, 'suspect_comment_id', about.orig_comment_body) }}</dd>
+    {%- elif kind == 'user' -%}
+    {% if about.suspect_post_id %}<dt>{{ _('Original Post Title') }}</dt><dd>{{ content_link(about, 'suspect_post_id', about.orig_post_title) }}</dd>{% endif %}
+    {% if about.suspect_comment_id %}<dt>{{ _('Original Comment Body') }}</dt><dd>{{ content_link(about, 'suspect_comment_id', about.orig_comment_body) }}</dd>{% endif %}
     {%- elif kind == 'community' -%}
     <dt>{{ _('Suspect Community') }}</dt><dd>{% if about.suspect_community_name %}{{ target_link(about, 'suspect_community_name') }}{% else %}{{ _('Community') }} {{ report.suspect_community_id }}{% endif %}</dd>
     {%- elif kind == 'conversation' -%}

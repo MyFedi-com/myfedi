@@ -243,9 +243,16 @@
         <input type="hidden" name="user_id" value="{{ user.id }}">
       </form>
     </section>
-    {% if current_user.is_authenticated and user.id != current_user.id and may_ban(current_user, user) -%}
+    {% set bans = current_user.is_authenticated and user.id != current_user.id and may_ban(current_user, user) -%}
+    {% set silences = current_user.is_authenticated and not user.banned and may_silence(current_user, user) -%}
+    {% if bans or silences -%}
     {% call side_card(_('Moderate user'), 'moderate_user') %}
       <ul class="m-menu-list">
+        {% if silences -%}
+          {% if user.ban_comments %}{{ act(url_for('user.unsilence_profile', actor=user.link()), _('Lift silence'), _('Let %(name)s post and comment again?', name=user.display_name())) }}{% else %}{{ link(url_for('user.silence_profile', actor=user.link()), _('Silence')) }}{% endif %}
+          {% if may_report_to_admins(current_user, user) %}{{ link(url_for('user.report_profile_to_admins', actor=user.link()), _('Report to the admins')) }}{% endif %}
+        {% endif -%}
+        {% if bans -%}
         {% if user.banned -%}
           {{ act('/u/' ~ user.link() ~ '/unban', _('Unban'), _('Unban %(name)s?', name=user.display_name())) }}
         {% else -%}
@@ -257,6 +264,7 @@
           {% elif bot_challenge is not none and bot_challenge.is_a_bot is false -%}
             <li class="m-hint">{{ _('Not a reposter') }}</li>
           {% endif -%}
+        {% endif -%}
         {% endif -%}
       </ul>
     {% endcall %}

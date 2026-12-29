@@ -53,6 +53,7 @@ from app.local_only import user_local_only
 from app.storefront import adopt_host_storefront, check_primary_domain, current_storefront, hosted_instance_ids, \
     is_local_link, resolve_storefront, storefront_host, storefront_link, storefront_url
 from app.storefront_links import rewrite_response_for_storefront
+from app.shared.site_moderation import may_report_to_admins, may_silence
 from app.shared.media import can_upload_media, media_kind_for, media_of, upload_byte_limit
 from app.utils import name_emoji, can_moderate, getmtime, gibberish, shorten_string, shorten_url, digits, user_access, community_membership, joined_server_views, \
     can_upvote, can_downvote, shorten_number, ap_datetime, current_theme, \
@@ -206,6 +207,8 @@ def register_request_hooks(app):
     app.jinja_env.globals['user_access'] = user_access
     app.jinja_env.globals['may_ban'] = may_ban
     app.jinja_env.globals['may_act_on_user'] = may_act_on_user
+    app.jinja_env.globals['may_silence'] = may_silence
+    app.jinja_env.globals['may_report_to_admins'] = may_report_to_admins
     app.jinja_env.globals['holds_any_grant'] = holds_any_grant
     app.jinja_env.globals['can_moderate'] = can_moderate
     app.jinja_env.globals['role_access'] = role_access

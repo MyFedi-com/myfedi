@@ -1185,6 +1185,16 @@ domain asks and another does not, logging in, changing an address or joining wit
 The pages only an accepted account may use (`approval_required` in `app/utils.py`) follow it too. Somebody waiting for an
 admin's approval is no longer logged in by an OAuth provider, as the password form never did.
 
+**`silence users`**, a permission that can be limited to a domain and that no existing role is given: its holder
+silences an account from its profile and lifts it, with the silence that admins and the admin APIs already used. Holders
+of `administer all users` get the same control there. Somebody who holds only the first also gets "Report to the admins",
+on the profile and in the menus of the account's posts and comments: an ordinary report on the account, escalated from
+the start. They are told when it is closed, not how or by whom (`app/shared/site_moderation.py`).
+
+A role that comes with a subscription no longer protects its holder from somebody who holds a permission on one domain;
+a role an admin gave still does (`holds_given_grant` in `app/permissions.py`). Where tiers carry roles, a domain's own
+staff could until now not ban, edit, delete or act on the reports of any paying member there.
+
 ### 2.4 API contract changes (for client developers)
 
 - **The C2S outbox.** `POST /u/<name>/outbox` (`application/activity+json` or `application/ld+json`) with a

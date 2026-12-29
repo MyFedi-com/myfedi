@@ -224,3 +224,11 @@
         {{ _('Report to moderators') }}
     </a>
 </li>
+{% if current_user.is_authenticated and not post_reply.deleted and may_report_to_admins(current_user, post_reply.author) -%}
+<li>
+    <a href="{{ url_for('user.report_profile_to_admins', actor=post_reply.author.link(), comment=post_reply.id) }}" style="white-space: normal" class="dropdown-item no-underline" rel="nofollow noindex">
+        <span class="fe fe-report"></span>
+        {{ _('Report author to the admins') }}
+    </a>
+</li>
+{% endif -%}

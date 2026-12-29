@@ -31,6 +31,7 @@
     {% if post_reply.instance_id and post_reply.instance_id != current_user.instance_id %}{{ act('/post/' ~ post.id ~ '/comment/' ~ post_reply.id ~ '/block_instance', _("Hide content from author's instance: %(name)s", name=post_reply.instance.domain)) }}{% endif %}
   {% endif -%}
   {% if signed_in and not post_reply.deleted %}{{ link(url_for('post.post_reply_report', post_id=post.id, comment_id=post_reply.id), _('Report to moderators')) }}{% endif %}
+  {% if signed_in and not post_reply.deleted and may_report_to_admins(current_user, post_reply.author) %}{{ link(url_for('user.report_profile_to_admins', actor=post_reply.author.link(), comment=post_reply.id), _('Report author to the admins')) }}{% endif %}
 {%- endset %}
 {% set moderation -%}
   {% if signed_in -%}

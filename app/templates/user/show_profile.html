@@ -425,14 +425,30 @@
                 </form>
             </div>
         </div>
-        {% if current_user.is_authenticated and may_ban(current_user, user) and user.id != current_user.id %}
+        {% set bans = current_user.is_authenticated and user.id != current_user.id and may_ban(current_user, user) %}
+        {% set silences = current_user.is_authenticated and not user.banned and may_silence(current_user, user) %}
+        {% if bans or silences %}
             <div class="card mb-3">
                 <div class="card-header">
                      <h2>{{ _('Moderate user') }}</h2>
                 </div>
                 <div class="card-body">
                     <div class="row">
-                        {% if may_ban(current_user, user) %}
+                        {% if silences %}
+                            <div class="col-4">
+                                {% if user.ban_comments %}
+                                    <a class="w-100 btn btn-primary confirm_first send_post" data-confirm="{{ _('Let %(name)s post and comment again?', name=user.display_name()) }}" href="#" data-url="{{ url_for('user.unsilence_profile', actor=user.link()) }}">{{ _('Lift silence') }}</a>
+                                {% else %}
+                                    <a class="w-100 btn btn-primary" href="{{ url_for('user.silence_profile', actor=user.link()) }}">{{ _('Silence') }}</a>
+                                {% endif %}
+                            </div>
+                            {% if may_report_to_admins(current_user, user) %}
+                                <div class="col-8">
+                                    <a class="w-100 btn btn-primary" href="{{ url_for('user.report_profile_to_admins', actor=user.link()) }}">{{ _('Report to the admins') }}</a>
+                                </div>
+                            {% endif %}
+                        {% endif %}
+                        {% if bans %}
                             {% if user.banned %}
                                 <div class="col-4">
                                     <a class="w-100 btn btn-primary confirm_first send_post" data-confirm="{{ _('Unban %(name)s?', name=user.display_name()) }}" href='#' data-url="/u/{{ user.link() }}/unban">{{ _('Unban') }}</a>

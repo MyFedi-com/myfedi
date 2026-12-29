@@ -1,0 +1,17 @@
+{#- Silencing a person (user.silence_profile). -#}
+{% extends 'ui/modern/base.html' %}
+{% from 'ui/modern/_components/form.html' import field, errors_summary with context %}
+{% block app_content %}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Silence %(name)s', name=user.display_name()) }}</h1>
+    <p>{{ _('Their comments are refused and their posts wait for approval, on every domain of this site, until the silence is lifted. They can still sign in and read.') }}</p>
+    {{ errors_summary(form) }}
+    <form method="post" class="m-stack">
+      {{ form.csrf_token() if form.csrf_token }}
+      {{ field(form.text) }}
+      <p>{{ field(form.submit, wrap='m-button-danger') }}</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

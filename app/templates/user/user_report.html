@@ -10,8 +10,9 @@
         <div class="col col-login mx-auto">
             <div class="card mt-5">
                 <div class="card-body p-6">
-                    <h1 class="card-title">{{ _('Report "%(user_name)s"', user_name=user.display_name()) }}</h1>
+                    <h1 class="card-title">{% if to_admins %}{{ _('Report "%(user_name)s" to the admins', user_name=user.display_name()) }}{% else %}{{ _('Report "%(user_name)s"', user_name=user.display_name()) }}{% endif %}</h1>
                     <div class="card-body">
+                        {% if to_admins %}<p>{{ _('This goes to the admins of the whole site, who decide whether to ban the account. You are told when they have dealt with it, but not what they found.') }}</p>{% endif %}
                         {{ render_form(form) }}
                     </div>
                 </div>

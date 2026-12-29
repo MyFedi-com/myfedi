@@ -16,6 +16,26 @@
                         {{ target_link(report.targets, 'suspect_user_user_name', 'text-start') }}
                     </div>
                 </div>
+                {% if report.targets.suspect_post_id %}
+                <div class="d-flex">
+                    <div class="p-start flex-column flex-grow-0">
+                        <p>{{ _('Original Post Title') }}:  </p>
+                    </div>
+                    <div class="flex-column flex-grow-1 pl-1">
+                        {{ content_link(report.targets, 'suspect_post_id', report.targets.orig_post_title, 'text-start') }}
+                    </div>
+                </div>
+                {% endif %}
+                {% if report.targets.suspect_comment_id %}
+                <div class="d-flex">
+                    <div class="p-start flex-column flex-grow-0">
+                        <p>{{ _('Original Comment Body') }}:  </p>
+                    </div>
+                    <div class="flex-column flex-grow-1 pl-1">
+                        {{ content_link(report.targets, 'suspect_comment_id', report.targets.orig_comment_body, 'text-start') }}
+                    </div>
+                </div>
+                {% endif %}
                 {% if report.targets.source_instance_domain %}
                 <div class="d-flex">
                     <div class="p-start flex-column flex-grow-0">

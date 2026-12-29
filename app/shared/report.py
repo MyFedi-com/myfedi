@@ -2,16 +2,18 @@
 
 The community moderation queue, the admin report queue and the client APIs act through these functions, with the same
 modlog entries. For a report about an account their callers ask `moderator_refusal` or `admin_refusal` first. The alpha
-API's report resolve, which Lemmy's calls, is `resolve_or_reopen`.
+API's report resolve, which Lemmy's calls, is `resolve_or_reopen`. Closing a report a domain's own admin made to the
+site's admins (app.shared.site_moderation) tells its reporter.
 """
+from flask_babel import _, force_locale
 from sqlalchemy import text
 
 from app.extensions import db
-from app.constants import NOTIF_REPORT_ESCALATION, REPORT_STATE_DISCARDED, REPORT_STATE_ESCALATED, REPORT_STATE_NEW, \
-    REPORT_STATE_RESOLVED
+from app.constants import NOTIF_MODERATION, NOTIF_REPORT_ESCALATION, REPORT_STATE_DISCARDED, REPORT_STATE_ESCALATED, \
+    REPORT_STATE_NEW, REPORT_STATE_RESOLVED
 from app.models import Community, Notification, Post, PostReply, Report, User, utcnow
 from app.permissions import holds_any_grant, may_act_on_user, user_access
-from app.utils import add_to_modlog
+from app.utils import add_to_modlog, get_recipient_language, shorten_string
 
 
 def _suspect(report: Report):
@@ -47,9 +49,31 @@ def _log(action: str, report: Report, actor: User, note: str):
                   reply=db.session.get(PostReply, report.suspect_post_reply_id) if report.suspect_post_reply_id else None)
 
 
+def _is_open(report: Report) -> bool:
+    """Whether `report` still waits for somebody. Read it before a change of status, for `_tell_escalator`."""
+    return report.status in (REPORT_STATE_NEW, REPORT_STATE_ESCALATED)
+
+
+def _tell_escalator(report: Report, was_open: bool) -> None:
+    """Tell whoever made `report` to the site's admins (`to_admins` in its targets) that they have dealt with it, once
+    for each closing. The notice is the same however it was closed and names nobody: what the admins found out about the
+    account, or did, is not the reporter's to know."""
+    if not was_open or not (report.targets or {}).get('to_admins'):
+        return
+    reporter = db.session.get(User, report.reporter_id)
+    person = db.session.get(User, report.suspect_user_id)
+    with force_locale(get_recipient_language(reporter.id)):
+        title = shorten_string(_('The admins have dealt with your report about %(name)s', name=person.display_name()), 150)
+    db.session.add(Notification(title=title, url=f'/u/{person.link()}', user_id=reporter.id, author_id=None,
+                                notif_type=NOTIF_MODERATION, subtype='report_to_admins_closed', targets={'gen': '0'}))
+    reporter.unread_notifications += 1
+    db.session.commit()
+
+
 def resolve_report(report: Report, also_resolve_others: bool, actor: User, note: str = ''):
     """Close `report` as dealt with and reset the suspect's report counter; with `also_resolve_others`, close every
     other report about the same comment or post too. `actor` and `note` go to the modlog."""
+    was_open = _is_open(report)
     report.status = REPORT_STATE_RESOLVED
     report.updated = utcnow()   # when it was closed: the admin dashboard counts resolutions by it
     suspect = _suspect(report)
@@ -60,6 +84,7 @@ def resolve_report(report: Report, also_resolve_others: bool, actor: User, note:
     if also_resolve_others:
         _mark_others(report, REPORT_STATE_RESOLVED)
         db.session.commit()
+    _tell_escalator(report, was_open)
 
 
 def escalate_report(report: Report, actor: User, reason: str):
@@ -96,6 +121,7 @@ def ignore_report(report: Report, actor: User):
 
     This report is marked first: the sweep only reaches reports that share a comment or post, not one about an account.
     """
+    was_open = _is_open(report)
     report.status = REPORT_STATE_DISCARDED
     report.updated = utcnow()
     suspect = _suspect(report)
@@ -105,6 +131,7 @@ def ignore_report(report: Report, actor: User):
     db.session.commit()
     _mark_others(report, REPORT_STATE_DISCARDED)
     db.session.commit()
+    _tell_escalator(report, was_open)
 
 
 def reopen_report(report: Report, actor: User) -> bool:
@@ -202,3 +229,4 @@ def delete_report(report: Report, actor: User) -> None:
     report.deleted_by = actor.id
     _log('delete_report', report, actor, '')
     db.session.commit()
+    _tell_escalator(report, _is_open(report))

@@ -4,7 +4,8 @@
 - silenced: "Ban posts" and "Ban comments" of the admin's edit page, both on (that page sets each by itself).
 - sensitized (`User.sensitized`): posts it makes here, or that arrive from it, are marked NSFW.
 - warnings (`AccountWarning`): what an admin did and why, shown to a local account with a notification.
-A state is never changed on oneself or the first account. The caller checks that the actor administers the account.
+A state is never changed on oneself or the first account. The caller checks that the actor administers the account,
+or, for the silence, that they may silence it (app.shared.site_moderation).
 """
 from flask_babel import _
 

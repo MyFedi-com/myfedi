@@ -145,6 +145,21 @@ with it. `administer all users` goes on allowing both.
 escalated, with the owner's words. It goes to those holding `administer all users` for the account. The owner is told
 when it is resolved, not what was found out about the account. Banning stays where it is (`ban_refusal`).
 
+**As built** (`app/shared/site_moderation.py`, `app/user/site_moderation_routes.py`, no migration):
+
+- The silence page takes an optional message to the member, who is told either way, as with a silence through the admin
+  APIs. Lifting tells them nothing, also as there.
+- "Lift silence" shows while comments are refused. Approving a held post lifts only the hold on posts, so the rest of
+  the silence can still be lifted; and a new account waiting for its first approval is not a silenced one.
+- An owner can lift a silence that an admin of the instance set, because there is one silence and it does not say who may
+  lift it.
+- "Report to the admins" is offered to whoever may silence the account and does not already administer it. The post or
+  comment it is made from is linked in the admin queue. Where the admins chose to ignore reports on the account, this
+  one is refused too, and says so.
+- The reporter gets the same notice when the report is resolved, ignored or deleted, naming nobody.
+- Until step 5 gives owners a role of their own, an admin gives them one with this permission, and that protects them as
+  it does staff.
+
 ## 7. `edit domain settings`
 
 A new permission that can be limited to a domain. It opens the Misc page for that domain with these fields and

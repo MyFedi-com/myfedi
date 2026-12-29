@@ -266,6 +266,14 @@
         {{ _('Report to moderators') }}
     </a>
 </li>
+{% if current_user.is_authenticated and may_report_to_admins(current_user, post.author) -%}
+<li>
+    <a href="{{ url_for('user.report_profile_to_admins', actor=post.author.link(), post=post.id) }}" style="white-space: normal" class="dropdown-item no-underline" rel="nofollow noindex">
+        <span class="fe fe-report"></span>
+        {{ _('Report author to the admins') }}
+    </a>
+</li>
+{% endif -%}
 <li>
     <a href="{{ url_for('post.post_embed_code', post_id=post.id) }}" style="white-space: normal" class="dropdown-item no-underline" rel="nofollow noindex">
         <span class="fe fe-embed"></span>

@@ -290,6 +290,21 @@ class ReportUserForm(FlaskForm):
         return ', '.join(result)[:255]
 
 
+class ReportToAdminsForm(ReportUserForm):
+    """A domain's own admin reports an account to the site's admins (app.user.site_moderation_routes): the ordinary
+    report's reasons, with words of their own that are required, and no other server to tell."""
+    description = StringField(_l('What should the admins know?'), validators=[DataRequired(), Length(max=255)])
+    report_remote = None
+    submit = SubmitField(_l('Report to the admins'))
+
+
+class SilenceUserForm(FlaskForm):
+    """Silencing an account from its profile, with words for the member."""
+    text = TextAreaField(_l('Message to the member'), validators=[Optional(), Length(max=5000)],
+                         description=_l('Optional. They are told that their posting is limited, and shown this.'))
+    submit = SubmitField(_l('Silence'))
+
+
 class FilterForm(FlaskForm):
     community_keyword_filter = StringField(_l('Hide posts in communities with these words in their name'))
     hide_type_choices = [(0, _l('Show')),

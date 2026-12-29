@@ -65,6 +65,7 @@
     {% if post.instance_id and post.instance_id != current_user.instance_id %}{{ act('/post/' ~ post.id ~ '/block_instance', _("Hide every post from author's instance: %(name)s", name=post.instance.domain)) }}{% endif %}
   {% endif -%}
   {% if not post.deleted %}{{ link(url_for('post.post_report', post_id=post.id), _('Report to moderators')) }}{% endif %}
+  {% if signed_in and not post.deleted and may_report_to_admins(current_user, post.author) %}{{ link(url_for('user.report_profile_to_admins', actor=post.author.link(), post=post.id), _('Report author to the admins')) }}{% endif %}
 {%- endset %}
 {% set moderation -%}
   {% if signed_in -%}

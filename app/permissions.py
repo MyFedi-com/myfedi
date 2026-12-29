@@ -57,6 +57,9 @@ CATALOGUE = (
     Permission('approve registrations', 'users', True, True, 'Approve and refuse registration applications'),
     Permission('administer all users', 'users', True, True,
                'The user list, editing and deleting accounts, adding users, referrals, reports on users'),
+    Permission('silence users', 'users', True, False,
+               'Silence an account from its profile (its comments are refused, its posts wait for approval) and lift '
+               "it, and report an account to the site's admins. Shows no email or IP address"),
     Permission('ban users', 'users', True, True, 'Ban and unban accounts'),
     Permission('manage users', 'users', True, True, 'Delete or purge a profile, and the profile admin panel'),
     Permission('view user details', 'users', True, True,
@@ -282,11 +285,13 @@ def shown_as_admin_ids(domain_id: int | None) -> list[int]:
         {'domain_id': domain_id}).scalars())
 
 
-def _grant_held_sql(user_id_sql: str) -> str:
+def _grant_held_sql(user_id_sql: str, from_tiers: bool = True) -> str:
     """SQL true when the account `user_id_sql` (a column or a bind parameter) holds an unexpired grant of a role that
-    confers something, the test `holds_any_grant` and `holds_any_grant_sql` share."""
+    confers something, the test `holds_any_grant` and `holds_any_grant_sql` share. Without `from_tiers`, a grant that
+    came with a subscription does not count (`holds_given_grant`)."""
     return ('EXISTS (SELECT 1 FROM role_grant rg JOIN role r ON r.id = rg.role_id WHERE rg.user_id = ' + user_id_sql +
             " AND (rg.expires_at IS NULL OR rg.expires_at > timezone('utc', now())) "
+            + ('' if from_tiers else 'AND NOT rg.via_tier ') +
             'AND (r.built_in OR EXISTS (SELECT 1 FROM role_permission rp WHERE rp.role_id = r.id)))')
 
 
@@ -306,10 +311,22 @@ def holds_any_grant(user_id: int) -> bool:
     return db.session.execute(text('SELECT ' + _grant_held_sql(':user_id')), {'user_id': user_id}).scalar()
 
 
+def holds_given_grant(user_id: int) -> bool:
+    """`holds_any_grant` without the roles that come with a subscription (`via_tier`): whether an admin gave the account
+    a role, or it is user 1. It is what protects staff from somebody who holds a permission on one domain; a member who
+    pays for a tier is not staff.
+    """
+    if user_id == 1:
+        return True
+    return db.session.execute(text('SELECT ' + _grant_held_sql(':user_id', from_tiers=False)),
+                              {'user_id': user_id}).scalar()
+
+
 def may_act_on_user(actor, target, permission: str) -> bool:
     """Whether `actor` may take an action on the account `target`. The actor holds `permission` on the target's home
-    domain; and an actor who holds it only through a grant on a domain may not act on anyone who holds any grant at all,
-    nor on user 1 -- only an instance-wide holder may. A remote target belongs to no domain of ours, so only an
+    domain; and an actor who holds it only through a grant on a domain may not act on anyone an admin gave a role, nor
+    on user 1 -- only an instance-wide holder may. A role that comes with a subscription protects nobody
+    (`holds_given_grant`), or a domain's own admin could act on no paying member. A remote target belongs to no domain of ours, so only an
     instance-wide holder may act on one. Nobody but an Admin acts on an Admin.
     """
     if actor is None or target is None or not actor.id:
@@ -320,7 +337,7 @@ def may_act_on_user(actor, target, permission: str) -> bool:
         return True
     if not user_access(permission, actor.id, on=target):
         return False
-    return not holds_any_grant(target.id)
+    return not holds_given_grant(target.id)
 
 
 def may_act_on_content(actor, content, permission: str) -> bool:
@@ -345,7 +362,7 @@ def may_ban(actor, target) -> bool:
 def ban_refusal(actor, person) -> str | None:
     """Why the profile's ban page, and every API's ban, refuses `actor` a ban of `person`, or None: 'forbidden' without
     'ban users' or 'manage users' on the person, 'cannot_ban_self', 'cannot_ban_admin' for user 1 and an admin, and
-    'cannot_ban_role_holder' for anyone holding a role when the actor holds it on a domain only.
+    'cannot_ban_role_holder' for anyone an admin gave a role when the actor holds it on a domain only.
     """
     if not (user_access('ban users', actor.id, on=person) or user_access('manage users', actor.id, on=person)):
         return 'forbidden'

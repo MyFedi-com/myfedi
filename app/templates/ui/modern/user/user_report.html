@@ -1,3 +1,5 @@
-{#- Report a person (user.report_profile): _report_page.html's form. -#}
+{#- Report a person (user.report_profile), or to the site's admins (`to_admins`,
+    user.report_profile_to_admins): _report_page.html's form. -#}
 {% extends 'ui/modern/_report_page.html' %}
-{% block heading %}{{ _('Report "%(user_name)s"', user_name=user.display_name()) }}{% endblock %}
+{% block heading %}{% if to_admins %}{{ _('Report "%(user_name)s" to the admins', user_name=user.display_name()) }}{% else %}{{ _('Report "%(user_name)s"', user_name=user.display_name()) }}{% endif %}{% endblock %}
+{% block about %}{% if to_admins %}<p>{{ _('This goes to the admins of the whole site, who decide whether to ban the account. You are told when they have dealt with it, but not what they found.') }}</p>{% endif %}{% endblock %}
