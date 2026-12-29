@@ -88,54 +88,11 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        if self.url.data.strip().lower().startswith('/c/'):
-            self.url.data = self.url.data.strip()[3:]
-
-        if self.url.data.strip() == '':
-            self.url.errors.append(_l('Url is required.'))
+        from app.shared.community import refuse_community_address  # cycle: app.shared.community imports this module
+        self.url.data, refusal = refuse_community_address(self.url.data)
+        if refusal is not None:
+            self.url.errors.append(refusal)
             return False
-        else:
-            if '-' in self.url.data.strip():
-                self.url.errors.append(_l('- cannot be in Url. Use _ instead?'))
-                return False
-
-            # Allow alphanumeric characters and underscores (a-z, A-Z, 0-9, _)
-            # fullmatch: `$` would match before a trailing newline
-            if not re.fullmatch(r'^[a-zA-Z0-9_]+$', self.url.data):
-                self.url.errors.append(_l('Community urls can only contain letters, numbers, and underscores.'))
-                return False
-
-            # Normalise to the exact value add_local stores: after the character rules, which must see what was typed,
-            # and before the uniqueness checks, as slugify changes names those rules accept ('__general__').
-            self.url.data = slugify(self.url.data.strip(), separator='_').lower()
-            if self.url.data == '':
-                self.url.errors.append(_l('Url is required.'))
-                return False
-            if is_reserved_local_name(self.url.data):
-                self.url.errors.append(_l('This name is reserved.'))
-                return False
-
-            domain = current_storefront()
-            community = Community.query.filter(local_named(Community, self.url.data.strip(), domain)).first()
-            if community is not None:
-                self.url.errors.append(_l('A community with this url already exists.'))
-                return False
-            blocklist = Blocklist.query.filter(Blocklist.machine_name == self.url.data.strip().lower(),
-                                               Blocklist.ap_id.is_(None)).first()
-            if blocklist is not None:
-                self.url.errors.append(_l('A blocklist with this url already exists.'))
-                return False
-            user = User.query.filter(local_named(User, self.url.data.strip(), domain)).first()
-            if user is not None:
-                if user.deleted:
-                    self.url.errors.append(_l('This name was used in the past and cannot be reused.'))
-                else:
-                    self.url.errors.append(_l('This name is in use already.'))
-                return False
-            feed = Feed.query.filter(local_named(Feed, self.url.data.strip(), domain)).first()
-            if feed is not None:
-                self.url.errors.append(_l('This name is in use already.'))
-                return False
         return True
 
 

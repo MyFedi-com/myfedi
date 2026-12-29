@@ -26,7 +26,7 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, \
+from app.activitypub import c2s_communities, c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, \
     c2s_reactions, c2s_settings, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, reaction_emoji_url, communities_url, community_posts_url, \
@@ -127,7 +127,7 @@ import app.user.routes as user_routes
 from app.user.utils import search_for_user
 from app.email_address import normalised_ip
 from app.bearer import bearer_credentials
-from app.utils import banned_ip_addresses, user_banned_from_community, gibberish, get_setting, community_membership, \
+from app.utils import can_moderate, banned_ip_addresses, user_banned_from_community, gibberish, get_setting, community_membership, \
     ap_datetime, ip_address, can_downvote, can_upvote, can_create_post, awaken_dormant_instance, shorten_string, \
     can_create_post_reply, sha256_digest, community_moderators, html_to_text, add_to_modlog, instance_banned, \
     get_redis_connection, feed_membership, feed_readable_by, get_task_session, patch_db_session, blocked_phrases, \
@@ -3259,22 +3259,7 @@ def _owner_collection(document: dict):
     return resp
 
 
-def community_item(user, community, joined: bool) -> dict:
-    """A community as an owner read lists it: a Group with its id as this server names it everywhere, name, title,
-    description and icon, its page, the address of its posts as the owner is shown them, and whether the owner
-    belongs to it."""
-    item = {"type": "Group", "id": community.public_url(), "preferredUsername": community.name,
-            "name": community.title or community.name, "url": community.local_url(),
-            "posts": community_posts_url(user, community), "joined": joined}
-    if community.description_html:
-        item['summary'] = community.description_html
-    if flairs := c2s_flair_events.community_flairs(community):
-        item['lemmy:tagsForPosts'] = flairs
-    item.update(c2s_moderation.community_moderation(community, user))
-    if (icon := reader_media.reader_image(community.icon if community.icon_id is not None else None,
-                                          reader_media.reader_base(user))) is not None:
-        item['icon'] = icon
-    return item
+community_item = c2s_communities.community_item
 
 
 def _community_collection(user, address: str, rows, cursor, more: bool, joined, query: str = ''):
@@ -3412,6 +3397,68 @@ def user_community_bans(actor, community_id):
     return _owner_collection({"@context": default_context() + [c2s_terms(user)], "type": "OrderedCollection",
                               "id": c2s_moderation.bans_url(user, community), "totalItems": len(items),
                               "orderedItems": items})
+
+
+def _running_reader_refused(actor: str, community_id: int | None = None):
+    """The owner and, for `community_id`, the community one of the community-running reads (C2S stage 34) is for, or
+    the answer that refuses it: a redirect for a page request, the owner reads' refusals under read:follows, 404 for a
+    community they may not read or run."""
+    if not is_activitypub_request():
+        return None, None, redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s_reading.communities_reader_refused(user, 'read:follows')) is not None:
+        return user, None, refused
+    if community_id is None:
+        return user, None, None
+    community = c2s_communities.found_community(user, community_id)
+    if community is None:
+        abort(404)
+    return user, community, None
+
+
+def _run_refused(message: str):
+    """A community-running read refused to its owner: 403 with the words, never cached."""
+    resp = jsonify({'error': message})
+    resp.status_code = 403
+    resp.headers.set('Cache-Control', 'private, no-store')
+    resp.headers.set('Vary', 'Accept, Authorization')
+    return resp
+
+
+@bp.route('/u/<actor>/communities/form', methods=['GET'])
+def user_community_form(actor):
+    """What making a community takes, for the owner (C2S stage 34, R1): whether they may now, the website's choices
+    and limits."""
+    user, _community, refused = _running_reader_refused(actor.strip())
+    if refused is not None:
+        return refused
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)],
+                              **c2s_communities.form_document(user)})
+
+
+@bp.route('/u/<actor>/communities/<int:community_id>/settings', methods=['GET'])
+def user_community_settings(actor, community_id):
+    """A community's settings, for an owner who may edit it (C2S stage 34, R3)."""
+    user, community, refused = _running_reader_refused(actor.strip(), community_id)
+    if refused is not None:
+        return refused
+    if not can_moderate(community, user):
+        return _run_refused(c2s_communities.NOT_A_MODERATOR)
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)],
+                              **c2s_communities.settings_document(user, community)})
+
+
+@bp.route('/u/<actor>/communities/<int:community_id>/<any(moderators, owners):collection>', methods=['GET'])
+def user_community_moderators(actor, community_id, collection):
+    """A community's moderators, or only its owners, for an owner who may see its Moderators page (C2S stage 34, R4),
+    with what they may do to each."""
+    user, community, refused = _running_reader_refused(actor.strip(), community_id)
+    if refused is not None:
+        return refused
+    if not c2s_communities.may_see_moderators(community, user):
+        return _run_refused(c2s_communities.NOT_A_MODERATOR)
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)],
+                              **c2s_communities.moderators_document(user, community, collection == 'owners')})
 
 
 @bp.route('/u/<actor>/settings', methods=['GET'])

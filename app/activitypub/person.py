@@ -66,7 +66,14 @@ def c2s_terms(user) -> dict:
             'settings': {'@id': 'c2s:settings', '@type': '@id'}, 'Settings': 'c2s:Settings',
             'reactionEmoji': {'@id': 'c2s:reactionEmoji', '@type': '@id'},
             **{term: {'@id': f'c2s:{term}'} for term in REACTION_TERMS},
-            **{term: {'@id': f'c2s:{term}'} for term in SETTINGS_TERMS}}
+            **{term: {'@id': f'c2s:{term}'} for term in SETTINGS_TERMS},
+            **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in COMMUNITY_LINK_TERMS},
+            'CommunityForm': 'c2s:CommunityForm',
+            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in COMMUNITY_BOOLEAN_TERMS},
+            # Lemmy's own term, which the Group it federates carries
+            'postingRestrictedToMods': {'@id': 'https://join-lemmy.org/ns#postingRestrictedToMods',
+                                        '@type': 'xsd:boolean'},
+            **{term: {'@id': f'c2s:{term}'} for term in COMMUNITY_TERMS}}
 
 
 MUTES_TERMS = {'blockedCommunities': 'blocked/communities', 'blockedServers': 'blocked/servers',
@@ -125,6 +132,20 @@ SETTINGS_TERMS = ('nsfwPosts', 'nsflPosts', 'botPosts', 'reposterPosts', 'aiGene
 # A read item's reaction terms and the picker's (C2S stage 33), from app.activitypub.c2s_reactions
 REACTION_TERMS = ('reactions', 'reactable', 'reacted', 'emoji', 'count', 'popular', 'favourites', 'results',
                   'favouritesPage')
+
+
+# Running a community (C2S stage 34), from app.activitypub.c2s_communities: the addresses, the booleans and the rest
+COMMUNITY_LINK_TERMS = ('communityForm', 'communitySettings', 'moderatorList', 'owners')
+COMMUNITY_BOOLEAN_TERMS = ('mayCreate', 'nsfwAllowed', 'nsflAllowed', 'isOwner', 'private', 'questionAnswer',
+                           'newModsWanted', 'textForModeratorsOnly', 'publicize', 'publicizeDefault')
+COMMUNITY_TERMS = ('management', 'postingWarning', 'joiningProcess', 'joiningProcesses', 'nameMax', 'addressMax',
+                   'descriptionMax', 'postingWarningMax', 'flairMax')
+
+
+def community_form_url(user) -> str:
+    """The owner's read of what making a community takes (C2S stage 34, R1). Every actor names it, as naming it tells
+    nothing; the read refuses everyone but the owner."""
+    return f'{user.public_url()}/communities/form'
 
 
 def settings_url(user) -> str:
@@ -288,6 +309,7 @@ def person_document(user) -> dict:
     actor['reviewQueue'] = review_url(user)
     actor['settings'] = settings_url(user)
     actor['reactionEmoji'] = reaction_emoji_url(user)
+    actor['communityForm'] = community_form_url(user)
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user),
                         feeds_url(user), feed_directory_url(user), topics_url(user)]
     if user.also_known_as:

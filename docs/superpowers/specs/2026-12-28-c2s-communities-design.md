@@ -256,31 +256,31 @@ refuses today.
 
 ## 6. What this touches (checklist)
 
-- [ ] `app/activitypub/c2s.py`: `as_activity` wraps `Group`; `_create`, `_update`, `_delete`, `_add`, `_remove`
+- [x] `app/activitypub/c2s.py`: `as_activity` wraps `Group`; `_create`, `_update`, `_delete`, `_add`, `_remove`
   branches for `Group`, `lemmy:CommunityTag`, the moderators and owners targets; no `SCOPES` change.
-- [ ] A new module `app/activitypub/c2s_communities.py` (100% coverage) for R1–R4 and W1–W6.
-- [ ] `app/shared/community.py` (`create_local_community`, `refuse_community_address`, `remove_owner`) and
+- [x] A new module `app/activitypub/c2s_communities.py` (100% coverage) for R1–R4 and W1–W6.
+- [x] `app/shared/community.py` (`create_local_community`, `refuse_community_address`, `remove_owner`) and
   `app/shared/community_flair.py` (`save_flair`, `delete_flair`), the website routes and `AddCommunityForm` calling
-  them, their existing tests unchanged.
-- [ ] `app/activitypub/routes.py`: `community_item` (`management`, `communitySettings`, `moderatorList`); the routes
+  them, their existing tests unchanged. W2's `edit_community` path waits (section 10).
+- [x] `app/activitypub/routes.py`: `community_item` (`management`, `communitySettings`, `moderatorList`); the routes
   `user_community_form`, `user_community_settings`, `user_community_moderators`, `user_community_owners`.
-- [ ] `app/activitypub/person.py`: `communityForm` in `person_document`; `c2s_terms`: `communityForm`,
+- [x] `app/activitypub/person.py`: `communityForm` in `person_document`; `c2s_terms`: `communityForm`,
   `communitySettings`, `moderatorList`, `owners` (`@id`), `management`, `CommunityForm`, `mayCreate`, `nsfwAllowed`,
   `nsflAllowed`, `owner`, `private`, `questionAnswer`, `postingRestrictedToMods`, `newModsWanted`,
   `textForModeratorsOnly`, `publicize`, `publicizeDefault` (`xsd:boolean`), `postingWarning`, `joiningProcess`, `joiningProcesses`, `nameMax`,
   `addressMax`, `descriptionMax`, `postingWarningMax`, `flairMax`; `languages`, `notice`, `nsfl`, `localOnly` as they
   are.
-- [ ] `app/activitypub/entitlement.py`: `communityForm` in `MINIMAL_ACTOR_FIELDS`; the four routes in
+- [x] `app/activitypub/entitlement.py`: `communityForm` in `MINIMAL_ACTOR_FIELDS`; the four routes in
   `BEARER_READ_ENDPOINTS` (stage 31's amendment: every owner read an actor names is on that list; its guard test).
-- [ ] `tests/golden/c3/user.json` (the new address and terms) and `ALICE_ACTOR` in `tests/test_local_only_invisible.py`.
+- [x] `tests/golden/c3/user.json` (the new address and terms) and `ALICE_ACTOR` in `tests/test_local_only_invisible.py`.
   The S2S `Group` and its golden copies (`community.json`, `community_moderators.json`) do not change.
-- [ ] `tests/test_ap_contract_lemmy_served.py` `NOT_HERE`: the four routes, "the owner's own C2S read, which Lemmy never
+- [x] `tests/test_ap_contract_lemmy_served.py` `NOT_HERE`: the four routes, "the owner's own C2S read, which Lemmy never
   fetches".
-- [ ] A committed fuzz seed per new route under `tests/fuzz/corpus/routes_activitypub/`.
-- [ ] Onion: a community or person off the onion reads as unknown in every read and act here (the shared finders,
+- [x] A committed fuzz seed per new route under `tests/fuzz/corpus/routes_activitypub/`.
+- [x] Onion: a community or person off the onion reads as unknown in every read and act here (the shared finders,
   `one_here`); add the routes wherever the onion and local-only walks enumerate C2S routes.
-- [ ] `tests/test_local_name_links.py` `ALLOWED`, should a URL be built from a name.
-- [ ] `docs/CHANGES-since-v1.9.6.md`.
+- [x] `tests/test_local_name_links.py` `ALLOWED`, should a URL be built from a name (none is: no entry needed).
+- [x] `docs/CHANGES-since-v1.9.6.md`.
 
 ## 7. Tests
 
@@ -312,3 +312,49 @@ offered as the website offers it; the owners shape and the new words approved. S
 
 1. **The test server:** the live test needs `apptest` allowed to make a community there (not refused by "creation by
    admins only").
+
+## 10. Amendments while building (2026-12-28)
+
+Built: R1–R4, W1, W3–W7. **W2 (an `Update` of a `Group`) is not built yet**: it waits for the pending `edit_community`
+change (section 8); until then such an `Update` is refused as before ("an Update needs a Note, Article, Page or
+Event").
+
+1. **`isOwner`, not `owner`** (R4, terms). `owner` is the security vocabulary's term (`publicKey.owner`, in every
+   actor document's context); a boolean `owner` in the C2S terms would redefine it there. The term is `isOwner`.
+2. **`postingRestrictedToMods` is Lemmy's term**, `https://join-lemmy.org/ns#postingRestrictedToMods`, with the
+   same meaning as in the `Group` this server federates, not a new `c2s:` one.
+3. **One route for R4**: `/u/<actor>/communities/<id>/<any(moderators, owners)>`, endpoint
+   `activitypub.user_community_moderators`; three new endpoints in `BEARER_READ_ENDPOINTS`, not four.
+4. **Which communities the reads and acts find**: one the owner sees (the community reads' gates), or one where they
+   may take some act or see its Moderators page, never a banned one nor one hidden on this storefront. So a moderator
+   who hides NSFW still runs their NSFW community.
+5. **R4's `remove`** is offered for a moderator who is not an owner, as the website's Moderators page offers it; the
+   act itself is `remove_mod_from_community`'s, which also removes an owner who is not the last.
+6. **R1's `notice`** also has the website's ban words, "You have been banned.", for a member whose address is banned
+   (`user_ip_banned`, as the create page checks). The approval check reads as the verification one, as
+   `make_community` words it.
+7. **Pictures and announcing stay in the website's route**: `create_local_community` takes the stored icon and banner,
+   and `publicized(community, wanted)` says whether to announce; the route keeps calling its own `save_icon_file`,
+   `save_banner_file` and `publicize_community` (its tests patch them there). C2S stores pictures through the same
+   savers; a picture a saver refuses, or stores as nothing, is 400 "Validation failed: the icon (banner) could not be
+   stored", nothing made. C2S runs `publicize_community` and the create form's language list as the owner
+   (`acting_as`, flask-login's `g._login_user`), as both read `current_user`.
+8. **Federating a flair change stays with the callers**: `save_flair` and `delete_flair` do the website's database
+   work; the website's pages and C2S each queue `task_selector('edit_community')` (the website's tests patch the
+   route's).
+9. **The words of field refusals** the website has none for (types, blanks, lengths) are the outbox's own:
+   "Validation failed: Name can't be blank", "… is longer than N characters", "… must be true or false",
+   "joiningProcess must be one of 0, 2, 3, 4", "languages must name languages the form offers" (the form's own
+   choices, `und` not among them), "icon must be an Image". NSFW and NSFL where the site's switch is off are stored
+   false, as the website's disabled box submits nothing, not refused.
+10. **A new flair's colours**, when the `Create` names none, are the website's form's first values (`#000000` text,
+    `#deddda` background), blur off.
+11. **An Undo of a community's Delete** answers 422 `unknown object` (the outbox's Undo of a Delete is a moderator's
+    restore, which finds no post or comment by that address).
+12. **Tests** are in `tests/test_c2s_running_communities.py`; `tests/test_c2s_communities.py` keeps the community
+    reads' (K1–K7).
+13. **NSFW and NSFL marks and the site's switches** (from the pending `edit_community` fix, 2026-12-28): R3 gives the
+    stored `sensitive` and `nsfl` whatever the site's switches say, so an owner sees a mark set before a switch went
+    off. W2, when built: a sent `false` clears the mark even with the switch off; a sent `true` while the switch is off
+    is refused in the website's words from that fix; a field left out keeps the stored value. The app's B-RUN-003
+    shows a stored mark for clearing on Edit even where setting one is not allowed.
