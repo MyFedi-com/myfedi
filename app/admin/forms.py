@@ -889,6 +889,15 @@ class LinkSiteForm(FlaskForm):
     submit = SubmitField(_l('Link'))
 
 
+class SiteFreezeForm(FlaskForm):
+    """How long a member site stays frozen before it is kept (app/member_site_states.py)."""
+
+    freeze_days = IntegerField(_l('Days a member site stays frozen'), validators=[InputRequired(), NumberRange(1, 365)],
+                               description=_l('How long a member who stops paying has to renew and run their site '
+                                              'again. Sites frozen already keep the day their member was told.'))
+    save_freeze = SubmitField(_l('Save'))
+
+
 class SiteDomainForm(FlaskForm):
     """Add a domain to the ones this server hosts."""
 

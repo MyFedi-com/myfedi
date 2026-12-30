@@ -16,7 +16,7 @@ from app.models import Role, RoleGrant, RolePermission, RolePermissionDomain, Si
 from app.permission_cache import permissions_changed
 from app.permissions import user_access
 from app.roles import codes_off
-from app.tables.member_sites import MemberSite
+from app.tables.member_sites import MemberSite, SiteRefused
 from app.tables.payments import MemberSubscription, Offer
 from app.tier_roles import role_names_changed, sync_tier_roles
 from app.utils import add_to_modlog
@@ -28,10 +28,6 @@ SITE_OWNER_PERMISSIONS = (
     'administer communities pages', 'moderate all communities', 'remove and restore content', 'turn comments off',
     'view modlog', 'silence users', 'shown as admin')
 ROLE_NAME_LENGTH = 50
-
-
-class SiteRefused(ValueError):
-    """Why a domain cannot be linked to a member or unlinked, in words for the admin who asked."""
 
 
 def domain_refusal(domain: SiteDomain) -> str | None:

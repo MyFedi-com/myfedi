@@ -42,8 +42,8 @@ from app.admin.forms import ADMIN_SCOPE_ROLE_DEFAULT, MakeDefaultDomainForm, Del
     EmailBlockForm, EditTopicForm, AddUserForm, PreLoadCommunitiesForm, ImportExportBannedListsForm, EditInstanceForm, \
     RemoteInstanceScanForm, MoveCommunityForm, EditBlockedImageForm, AddBlockedImageForm, CmsPageForm, \
     CreateOfflineInstanceForm, InstanceChooserForm, CloseInstanceForm, EmojiForm, TopicImportForm, EmojiFilterForm, \
-    ContactInstanceForm, MastodonDirectoryScanForm, SiteDomainForm, DomainSettingsForm, ComplimentaryForm, \
-    EndRefundedForm, MassBanForm, AutoBanForm
+    ContactInstanceForm, MastodonDirectoryScanForm, SiteDomainForm, SiteFreezeForm, DomainSettingsForm, \
+    ComplimentaryForm, EndRefundedForm, MassBanForm, AutoBanForm
 from flask_wtf import FlaskForm
 from app.admin.util import ban_list_entries, unsubscribe_from_everything_then_delete, unsubscribe_from_community, \
     topics_for_form, move_community_images_to_here, switch_to_unsilenced, switch_to_silenced, serialize_topic_tree, \
@@ -85,6 +85,7 @@ from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, IpBan, AllowedInst
     BlockedImage, CmsPage, Notification, Emoji, user_file, InstanceRole, Conversation, SiteDomain, \
     instance_row_referenced
 from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
+from app.member_site_states import freeze_days
 from app.member_sites import domain_refusal
 from app.tables.member_sites import MemberSite
 from app.tables.payments import Offer, Referral
@@ -391,11 +392,13 @@ def admin_domains():
     sites = {site.site_domain_id: site for site in MemberSite.query} if can_manage else {}
     owners = {user.id: user for user in User.query.filter(User.id.in_({site.owner_id for site in sites.values()}))}
     may_link = {row.id for row in rows if can_manage and current_user.is_admin() and domain_refusal(row) is None}
+    may_choose_default = can_manage and user_access('change instance settings', current_user.get_id())
+    freeze_form = SiteFreezeForm(formdata=None, freeze_days=freeze_days()) if may_choose_default else None
     return render_template('admin/domains.html', title=_('Domains'), form=form, rows=rows, can_manage=can_manage,
                            sites=sites, owners=owners, may_link=may_link,
                            implicit_primary=implicit_primary, default_id=default_domain().id,
-                           may_choose_default=can_manage and user_access('change instance settings', current_user.get_id()),
-                           registration_modes={row.id: registration_mode_of(row) for row in shown},
+                           may_choose_default=may_choose_default, freeze_form=freeze_form,
+                           registration_modes={row.id: registration_mode_of(domain_by_id(row.id)) for row in shown},
                            theme_rows={row.id for row in rows if may_manage_themes(row)},
                            settings_rows={row.id for row in rows if not row.is_default and may_edit_misc(row)})
 

@@ -1,0 +1,7 @@
+{# Tells a member that the site they run is frozen, that its last day is near, or that it has passed
+   (send_member_site_email). -#}
+<p>{{ _('Hello %(name)s,', name=user.display_name()) }}</p>
+{% for paragraph in paragraphs -%}
+<p>{{ paragraph }}</p>
+{% endfor -%}
+<p><a href="{{ renew_url }}">{{ _('Your subscription') }}</a></p>

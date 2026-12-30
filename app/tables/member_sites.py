@@ -9,6 +9,12 @@ from app.extensions import db
 ACTIVE = 'active'
 FROZEN = 'frozen'
 KEPT = 'kept'
+CANCELLED = 'cancelled'
+UNPAID = 'unpaid'
+
+
+class SiteRefused(ValueError):
+    """Why a member site cannot be linked, unlinked or corrected, in words for the admin who asked."""
 
 
 class MemberSite(db.Model):
@@ -19,8 +25,10 @@ class MemberSite(db.Model):
     account is gone has no `owner_id`.
 
     `state`: ACTIVE while its owner administers it; FROZEN once their subscription has ended, and theirs again if they
-    renew in time; KEPT when they did not, and the instance's own admins run it. `ended_because` is `cancelled` or
-    `unpaid`. `own_name` says that the member brought the name, so the instance does not hold its registration.
+    renew in time; KEPT when they did not, and the instance's own admins run it. `ended_because` is CANCELLED or
+    UNPAID. `last_day` is the last day on which the owner may renew, set when the site freezes, so that changing the
+    setting moves nobody's date; `told` is the last stage of the freeze that the owner was told of
+    (app.member_site_states, which moves a site between the states). `own_name` says that the member brought the name, so the instance does not hold its registration.
     """
     __tablename__ = 'member_site'
     id = db.Column(db.Integer, primary_key=True)
@@ -35,6 +43,8 @@ class MemberSite(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     frozen_at = db.Column(db.DateTime)
     kept_at = db.Column(db.DateTime)
+    last_day = db.Column(db.Date)
+    told = db.Column(db.String(10))
 
 
 def site_role_ids():

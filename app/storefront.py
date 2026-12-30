@@ -31,6 +31,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import cache, db, shaped_memo_name
 from app.onion import onion_proxy_address
+from app.tables.member_sites import FROZEN, KEPT, MemberSite
 # The module, not the name: app.models imports this module for File's media URLs, so whichever of the two is
 # imported first finds the other mid-import (import cycle: models)
 import app.models as models
@@ -45,7 +46,8 @@ class DomainInfo(NamedTuple):
     `paid_since` never lapse, and `referral_codes` is whether a valid code opens signup where it is not open to the
     public. Who may register and who may read are its configuration's `registration_mode` and `private_instance`
     (app.domain_config), which a sister inherits. `is_default` marks the default domain, whose configuration fills every
-    other domain's blank settings.
+    other domain's blank settings. `joining_stopped` is true of a member site that is frozen or kept (app.member_sites):
+    nobody new joins it, and its own registration mode is left stored for when it is run again.
     """
     domain: str
     scheme: str
@@ -60,6 +62,7 @@ class DomainInfo(NamedTuple):
     paid_since: datetime | None = None
     referral_codes: bool = True
     is_default: bool = False
+    joining_stopped: bool = False
 
 
 # Made by `flask init-db` as the local instance, row 1 is the primary domain's. Each other domain has a row of its own.
@@ -70,7 +73,10 @@ PRIMARY_INSTANCE_ID = 1
 REFERRAL_MODE = 'ReferralCode'
 
 def registration_mode_of(storefront: DomainInfo) -> str:
-    """Who may register on `storefront`: its `registration_mode`, a sister's blank one being the default domain's."""
+    """Who may register on `storefront`: its `registration_mode`, a sister's blank one being the default domain's;
+    'Closed' while joining it is stopped."""
+    if storefront.joining_stopped:
+        return 'Closed'
     return domain_config.effective(storefront)['registration_mode']
 
 
@@ -85,7 +91,8 @@ def signup_open_to(storefront: DomainInfo, referral_codes: bool) -> bool:
     """Whether `storefront` takes sign-ups at all: open to the public, or, with `referral_codes` (its mode is
     referral-code mode), opened by a valid code, which each domain may refuse.
     """
-    return public_registration_open(storefront) or (referral_codes and storefront.referral_codes)
+    return public_registration_open(storefront) or \
+        (referral_codes and storefront.referral_codes and not storefront.joining_stopped)
 
 
 def paid_registration(storefront: DomainInfo) -> bool:
@@ -188,9 +195,12 @@ def domain_rows() -> tuple[DomainInfo, ...]:
     is_default = func.coalesce(domain.id == chosen, domain.is_primary)
     rows = db.session.query(
         domain.domain, domain.scheme, domain.federates, domain.is_primary, domain.is_onion, domain.id,
-        domain.instance_id, is_default.label('is_default'), *(getattr(config, name) for name in names)) \
+        domain.instance_id, is_default.label('is_default'), *(getattr(config, name) for name in names),
+        MemberSite.state.label('site_state')) \
+        .select_from(domain) \
         .outerjoin(config, or_(and_(is_default, config.site_domain_id.is_(None)),
                                and_(~is_default, config.site_domain_id == domain.id))) \
+        .outerjoin(MemberSite, MemberSite.site_domain_id == domain.id) \
         .order_by(domain.id).all()
     if not rows:
         return (_synthesised_primary(),)
@@ -200,7 +210,8 @@ def domain_rows() -> tuple[DomainInfo, ...]:
                for name, value in zip(names, row[8:])}
         return DomainInfo(row.domain, row.scheme, row.federates, row.is_primary, row.is_onion, row.id,
                           row.instance_id, own['paid_membership'], own['registration_offer_id'],
-                          own['lapse_grace_days'], own['paid_since'], own['referral_codes'], row.is_default)
+                          own['lapse_grace_days'], own['paid_since'], own['referral_codes'], row.is_default,
+                          row.site_state in (FROZEN, KEPT))
     return tuple(info(row) for row in rows)
 
 

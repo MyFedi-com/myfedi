@@ -109,6 +109,7 @@ NON_OBJECT_ARGUMENTS = {
     'software': ('/statistics/',),
     'token': None, 'nonce': None, 'sig': None, 'key': None, 'uuid': None,
     'offer_id': None, 'subscription_id': None,
+    'reason': ('/admin/domains/',),   # why a member site ended, one of two words: its domain is gated
     # /api/tokens/v1/sets/: a token set's owner kind, whose API gives one 404 for every refusal (app.tokens.api._owner)
     'kind': ('/payments/webhook/', '/api/v1/admin/', '/admin/sign_up_blocks/', '/api/v1/trends/', '/api/tokens/v1/sets/'),
     'owner_id': ('/api/tokens/v1/sets/',),

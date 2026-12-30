@@ -245,7 +245,7 @@ def test_a_sisters_view_has_its_values_over_the_sites(site):
     row = sister()
     configure(row, name='Sister name')
     db.session.commit()
-    view = site_view(get_site_as_dict(), row)
+    view = site_view(get_site_as_dict(), domain_by_id(row.id))
     assert view.name == 'Sister name'
     assert view.blocked_phrases == site.blocked_phrases   # instance-wide
     assert 'private_key' not in vars(view)

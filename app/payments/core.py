@@ -199,7 +199,7 @@ def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: s
                                                  MemberSubscription.provider_reference != event.reference):
         if _group_of(_row(Offer, other.offer_id)) == group:
             other.status = 'ended'
-            other.ended_at = utcnow()
+            other.ended_at = other.cancelled_at = utcnow()
             replaced.append((other.provider_kind, other.provider_reference))
     return replaced
 
@@ -331,6 +331,7 @@ def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
     user = db.session.get(User, subscription.user_id)
     adapter_for(subscription.provider_kind).cancel(subscription.provider_reference)
     end_at_month_end(subscription)
+    subscription.cancelled_at = utcnow()
     due = refund_due(subscription, _row(Offer, subscription.offer_id))
     if due is not None:
         tell_refund_due(user, subscription, due)

@@ -35,7 +35,7 @@ def offer_roles(offer: Offer) -> list[Role]:
 
 def _wanted(user: User) -> dict[int, str]:
     """Each role the member's active subscriptions give, with the title of a tier that gives it: the roles their tiers
-    carry, and their own site's where a tier includes one."""
+    carry, and their own site's where a tier includes one, unless they are banned."""
     rows = db.session.execute(
         select(offer_role.c.role_id, Offer.title).select_from(MemberSubscription)
         .join(Offer, Offer.id == MemberSubscription.offer_id)
@@ -48,7 +48,7 @@ def _wanted(user: User) -> dict[int, str]:
         .join(Offer, Offer.id == MemberSubscription.offer_id)
         .where(MemberSite.owner_id == user.id, MemberSite.state.in_((ACTIVE, FROZEN)),
                MemberSubscription.status == 'active', Offer.includes_site)
-        .order_by(Offer.id)).all()
+        .order_by(Offer.id)).all() if not user.banned and not user.deleted else []
     wanted = {}
     for role_id, title in [*rows, *sites]:
         wanted.setdefault(role_id, title)

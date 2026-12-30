@@ -225,7 +225,7 @@ def sold_on(code: PromoCode, domain) -> bool:
     """Whether an admin's gift or discount code `code` admits to `domain` at signup: joining there is paid for, and the
     tier it gives, or takes money off, is one of its membership tiers (`tiers_on`). A discount for any offer is taken
     wherever joining is paid for; whether it fits the tier chosen is asked at signup."""
-    if not paid_registration(domain):
+    if domain.joining_stopped or not paid_registration(domain):
         return False
     if code.kind in DISCOUNT_KINDS and code.offer_id is None:
         return True

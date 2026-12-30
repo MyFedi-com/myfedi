@@ -10,6 +10,7 @@ from flask_login import current_user
 from flask_wtf import FlaskForm
 
 from app.extensions import db, limiter
+from app.member_site_states import own_site
 from app.cms import plans_page_url
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_of
 from app.tables.payments import MemberSubscription, Offer, Payment
@@ -108,7 +109,8 @@ def subscription():
         .limit(HISTORY_ROWS).all() if member else []
     return render_template('user/subscription.html', title=_('Subscription'), here=request.path, member=member,
                            subscriptions=subscriptions, titles={offer_id: offer.title for offer_id, offer in offers.items()},
-                           payments=payments, complimentary=complimentary, lapsed=current_user.access_has_lapsed(),
+                           payments=payments, complimentary=complimentary,
+                           own_site=own_site(current_user), lapsed=current_user.access_has_lapsed(),
                            plans_url=plans_page_url(), redeem_form=None if complimentary else RedeemCodeForm(),
                            held_code=None if complimentary else find_discount_code(session.get(HELD_CODE)),
                            currency=get_setting('payment_currency'))

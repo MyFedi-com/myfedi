@@ -1,0 +1,6 @@
+{{ _('Hello %(name)s,', name=user.display_name()) }}
+{% for paragraph in paragraphs %}
+{{ paragraph }}
+{% endfor %}
+{{ _('Your subscription:') }}
+{{ renew_url }}

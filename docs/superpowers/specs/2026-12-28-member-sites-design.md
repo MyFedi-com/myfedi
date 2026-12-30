@@ -131,7 +131,7 @@ locked like anyone else.
 - The hostile input test of §10 found that a domain's description was written to its pages as it was typed. It now
   keeps only the formatting a post may have (`app/branding.py`).
 - The admin home page no longer shows how the server is doing to somebody whose only role comes with a subscription.
-- The Domains page names each site's owner. Its state, and the reason while frozen, come with the freeze (step 6).
+- The Domains page names each site's owner, and since step 6 its state and the reason while frozen (§8).
 
 ## 6a. Silencing and reporting (MS9)
 
@@ -257,6 +257,24 @@ told in both cases.
 **Notices**, by the site's notifications and email: to the owner on freezing (reason, last day to pay), 7 days before the
 end, and at the end; to the holders of `manage domains` at each change. The domain's other members are told nothing on a
 freeze, since nothing changes for them.
+
+**As built** (`app/member_site_states.py`, migration `d7b1f4a9c2e6`):
+
+- The last day to renew is fixed when the site freezes (`member_site.last_day`), so changing `member_site_freeze_days`
+  moves nobody's date. It lasts to the end of that day, UTC. A freeze of 7 days or fewer has no second warning.
+- `member_site.told` holds the last stage the owner was told of, so nothing is sent twice. The notification is made in
+  the transaction that changes the site; the email follows, and one that fails is logged and not tried again.
+- Why a subscription ended is recorded on it: `member_subscription.cancelled_at` is set when its member cancels, is
+  refunded in full or moves to another tier. A site whose offer stopped including one counts as cancelled, since that
+  is not the member's doing.
+- Somebody who closes their own account counts as having cancelled; an account that an admin deletes or bans, as unpaid.
+  A ban ends the role on the next run of the job, and lifting it while the subscription runs gives the site back. Its
+  notice says that the account is banned.
+- Correcting the reason sends the owner their notice again. Corrected to unpaid after the last day, the site is kept.
+- `DomainInfo.joining_stopped` closes registration, and the request's `g.site` says Closed with it. An admin can still
+  add an account there. Unlinking a kept or frozen site opens it again as its settings say.
+- The Domains page has the days, for holders of `change instance settings`.
+- The email is one of the texts an admin may reword (Admin > Messaging).
 
 ## 9. Admin pages
 

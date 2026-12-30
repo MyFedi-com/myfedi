@@ -150,6 +150,24 @@ def send_organizer_reward_email(user, event: str, plan: str, until, threshold: i
                html_body=html_body)
 
 
+def send_member_site_email(user, domain: str, subject: str, paragraphs: list[str], last_day) -> None:
+    """The site `user` runs has been frozen, its last day is near, or it has passed: `paragraphs` say which and what
+    follows. The caller words them, in the member's language (app.member_site_states)."""
+    with home_storefront(user):
+        renew_url = plans_page_url(external=True)
+        custom = overridden('member_site', {
+            'name': Value(user.display_name()), 'site_name': Value(mail_name(user)), 'domain': Value(domain),
+            'news': Value(' '.join(paragraphs)), 'last_day': Value(last_day.isoformat()), 'renew_url': Value(renew_url)})
+        context = dict(user=user, paragraphs=paragraphs, renew_url=renew_url)
+        text_body = custom.text_body if custom else render_template('email/member_site.txt', **context)
+        html_body = custom.html_body if custom else render_template('email/member_site.html', **context)
+    send_email(custom.subject if custom else subject,
+               sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
+               recipients=[user.email],
+               text_body=text_body,
+               html_body=html_body)
+
+
 def send_registration_approved_email(user):
     subject = _('Your application has been approved - welcome to %(name)s', name=brand_name(user))
     body = get_setting('registration_approved_email', '')

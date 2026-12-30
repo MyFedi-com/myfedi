@@ -94,6 +94,16 @@ CATALOGUE = (
             _l('Once, when the daily task finds that a member\'s free period will not be followed by another, because '
                'fewer of the members they referred are paying. Decided 10 days before it runs out.'),
             _l('The member'), ('organizer_reward_ended',), _ORGANIZER_PLACEHOLDERS),
+    BuiltIn('member_site', _l("A member's site: frozen, or about to be kept"),
+            _l('When the subscription of a member who runs a domain has ended: when the site freezes, 7 days before '
+               'the last day to take it back, and when that has passed.'),
+            _l('The member'), ('member_site',),
+            (_NAME, _SITE_NAME,
+             Placeholder('domain', _l('The domain they run'), 'club.example'),
+             Placeholder('news', _l('What has happened, and what happens next'),
+                         'Your subscription has ended, so you no longer administer club.example.', 'text', True),
+             Placeholder('last_day', _l('The last day to subscribe again and take it back (UTC)'), '2026-12-01'),
+             Placeholder('renew_url', _l('The page where it is renewed'), 'https://piefed.example/subscribe', 'url'))),
     BuiltIn('unread_notifications', _l('Unread notifications'),
             _l('By the email notifications job, to members who have unread notifications since their last visit '
                'and have not turned these emails off. At most once between visits.'),

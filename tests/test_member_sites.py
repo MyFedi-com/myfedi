@@ -525,6 +525,7 @@ def test_the_migration_goes_up_and_down(env, owner):
             sorted((key['name'], *key['column_names']) for key in found.get_unique_constraints('member_site')))
 
     with Operations.context(MigrationContext.configure(connection)):
+        load_migration('d7b1f4a9c2e6_*.py').downgrade()   # the one after it, which adds columns
         made_by_the_models = shape()
         migration.downgrade()
         assert shape() == (None, None)

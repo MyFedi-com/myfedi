@@ -1207,6 +1207,15 @@ somebody else or put on an offer. A linked domain can be neither deleted nor mad
 unlinked. Somebody who runs a site is protected as staff are from others who hold a permission on one domain
 (`holds_staff_grant`), but may still be blocked by other members.
 
+When that member's subscription ends, their site is frozen (2026-12-30, migration `d7b1f4a9c2e6`: `member_site.last_day`
+and `told`, `member_subscription.cancelled_at`; `app/member_site_states.py`, run by `flask send-queue`). They stop
+administering it, nobody new can join it, and its members carry on. Subscribing again within `member_site_freeze_days`
+(30, set on Admin > Domains) gives it back. After that a site that was not paid for is kept, and the admins run it; one
+whose member cancelled, or brought the name, stays frozen, and those who manage domains are told whose the name is. The
+member is told by notification and email when it freezes, 7 days before the end and at the end, and sees the dates on
+their Subscription page. Admin > Domains shows each site's state, and corrects the reason where a cancellation made at
+the payment provider looked like a failed payment.
+
 A domain's description (the "Tagline" on Admin > Site) keeps only the formatting a post may have (`current_branding`).
 Pages wrote whatever was in it, so somebody who could only edit one domain's branding could run a script on its pages
 or send its visitors elsewhere.

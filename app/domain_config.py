@@ -217,8 +217,11 @@ _SITE_METHODS = _STATIC_METHODS | frozenset({
 
 def site_view(instance: dict, domain) -> SiteView:
     """`g.site` for a request on `domain`: `instance`, `Site`'s columns as `get_site_as_dict` gives them, with
-    `domain`'s configuration over them."""
-    return SiteView(instance, effective(domain))
+    `domain`'s configuration over them. Registration is closed while joining the domain is stopped."""
+    view = SiteView(instance, effective(domain))
+    if domain.joining_stopped:
+        view.registration_mode = 'Closed'
+    return view
 
 
 _CHANGED = 'domain_config_changed'
@@ -226,8 +229,9 @@ _CHANGED = 'domain_config_changed'
 
 @event.listens_for(Session, 'after_flush')
 def _note_a_change(session, flush_context):
-    """A flush that writes a domain's configuration or a domain row: its memoised values go when it commits."""
-    if any(isinstance(row, (models.DomainConfig, models.SiteDomain))
+    """A flush that writes a domain's configuration, a domain row or a member site: its memoised values go when it
+    commits."""
+    if any(isinstance(row, (models.DomainConfig, models.SiteDomain, MemberSite))
            for row in (*session.new, *session.dirty, *session.deleted)):
         session.info[_CHANGED] = True
 

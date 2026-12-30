@@ -41,6 +41,17 @@
   </div>
   {% endif %}
   {% endcall %}
+  {% if own_site %}
+  {% call section('own-site', _('Your site')) %}
+{% if own_site.frozen -%}
+<p class="m-notice m-notice-warning">{{ _('%(domain)s is frozen: you no longer administer it. Its members carry on as before, and nobody new can join.', domain=own_site.domain) }}</p>
+<p>{% if own_site.passed %}{{ _('%(date)s was the last day to take it back.', date=own_site.last_day) }}{% else %}{{ _('Subscribe again by %(date)s and you administer it again.', date=own_site.last_day) }} {{ own_site.afterwards }}{% endif %}</p>
+{%- else -%}
+<p>{{ _('You run %(domain)s.', domain=own_site.domain) }}{% if own_site.ends %} {{ _('Your subscription has ended: you administer it until %(date)s.', date=own_site.ends.strftime('%Y-%m-%d')) }}{% endif %}</p>
+<p><a class="m-button" href="{{ url_for('admin.admin_site', domain=own_site.domain_id) }}">{{ _('Administer it') }}</a></p>
+{%- endif %}
+  {% endcall %}
+  {% endif %}
   {% if redeem_form %}
   {% call section('have-code', _('Have a code?')) %}
   <form method="post" action="{{ url_for('payments.redeem') }}" class="m-stack">{{ token() }}<input type="hidden" name="next" value="{{ here }}">{{ field(redeem_form.code) }}{{ field(redeem_form.redeem) }}</form>

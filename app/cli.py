@@ -55,6 +55,7 @@ from app.admin.routes import delete_due_communities, delete_due_communities_task
 from app.payments.retention import end_expired_subscriptions, pseudonymise_settled
 from app.shared.tasks.people import recheck_profile_links
 from app.cms import DONATE_BODY, DONATE_BODY_HTML, DONATE_TITLE, DONATE_URL
+from app.member_site_states import advance_member_sites
 from app.roles import remove_expired_grants, seed_default_roles
 from app.models import CmsPage, CronJobLog, Settings, BannedInstances, Role, User, Domain, ActivityPubLog, utcnow, \
     Site, Instance, File, Notification, Post, CommunityMember, NotificationSubscription, PostReply, Language, \
@@ -1158,6 +1159,7 @@ def register(app):
                 try:  # avoid parallel runs of this task using Redis lock
                     with app_pkg.redis_client.lock("lock:send-queue", timeout=300, blocking_timeout=1):
                         remove_expired_grants()
+                        advance_member_sites()
                         # Check size of redis memory. Abort if > 200 MB used
                         try:
                             if app_pkg.redis_client and current_app.config['REDIS_MEMORY_LIMIT'] != -1 and \

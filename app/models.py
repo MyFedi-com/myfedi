@@ -4558,6 +4558,10 @@ class ModLog(db.Model):
         'edit_offer_roles': _l("Changed a subscription's roles"),
         'link_site': _l('Gave a member a site to run'),
         'unlink_site': _l('Took a site from its member'),
+        'freeze_site': _l("Froze a member's site"),
+        'restore_site': _l('Gave a frozen site back to its member'),
+        'keep_site': _l('Kept a site its member stopped paying for'),
+        'correct_site_reason': _l("Corrected why a member's site is frozen"),
         'publish_community_look': _l('Published community theme'),
         'rollback_community_look': _l('Restored an earlier community theme'),
         'remove_community_look': _l('Removed community theme'),
@@ -4615,7 +4619,8 @@ class ModLog(db.Model):
     # Recorded for admins only, whatever the public_modlog setting. Role changes are among them: a grant of a role that
     # is not listed publicly is not public either.
     admin_only_actions = {'masquerade', 'create_role', 'edit_role', 'delete_role', 'grant_role', 'change_grant_expiry',
-                          'revoke_role', 'grant_expired', 'edit_offer_roles', 'link_site', 'unlink_site', 'create_theme', 'rename_theme',
+                          'revoke_role', 'grant_expired', 'edit_offer_roles', 'link_site', 'unlink_site', 'freeze_site',
+                          'restore_site', 'keep_site', 'correct_site_reason', 'create_theme', 'rename_theme',
                           'edit_theme', 'retire_theme', 'unretire_theme', 'delete_theme', 'add_theme_file',
                           'remove_theme_file', 'import_theme', 'edit_theme_template', 'remove_theme_template',
                           'edit_theme_script', 'remove_theme_script', 'publish_theme_look', 'rollback_theme_look',

@@ -47,6 +47,8 @@ def end_at_month_end(subscription: MemberSubscription, now: datetime | None = No
 
 
 def end_now(subscription: MemberSubscription, now: datetime | None = None) -> None:
-    """End the subscription at once: its payment was refunded in whole, so no time of it is paid for. The caller
-    refreshes the member and commits."""
-    subscription.status, subscription.ended_at, subscription.ends_at = 'ended', now or utcnow(), None
+    """End the subscription at once: its payment was refunded in whole, so no time of it is paid for, which counts as
+    its member cancelling it. The caller refreshes the member and commits."""
+    now = now or utcnow()
+    subscription.status, subscription.ended_at, subscription.ends_at = 'ended', now, None
+    subscription.cancelled_at = subscription.cancelled_at or now

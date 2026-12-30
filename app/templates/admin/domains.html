@@ -60,7 +60,8 @@
                         <td>{{ registration_modes[row.id] }}{% if row.paid_membership %} ({{ _('members pay') }}){% endif %}</td>
                         {% if can_manage %}<td>
                             {%- if row.id in sites %}{% set site = sites[row.id] %}
-                            {%- if site.owner_id %}{{ render_username(owners[site.owner_id], admin_ids=admin_ids) }}{% else %}{{ _('Nobody: the account is gone') }}{% endif %}
+                            {%- if site.owner_id %}{{ render_username(owners[site.owner_id], admin_ids=admin_ids) }}{% elif site.state == 'kept' %}{{ _('The admins, since %(date)s', date=site.kept_at.strftime('%Y-%m-%d')) }}{% else %}{{ _('Nobody: the account is gone') }}{% endif %}
+                            {%- if site.state == 'frozen' %} <span class="badge bg-warning text-dark">{{ _('frozen') }}</span> {{ _('cancelled') if site.ended_because == 'cancelled' else _('not paid') }}, {{ _('last day %(date)s', date=site.last_day) }}{% endif %}
                             {%- if site.own_name %} <span class="badge bg-secondary">{{ _('own name') }}</span>{% endif %}
                             {%- endif %}</td>{% endif %}
                         <td>
@@ -71,6 +72,10 @@
                             {%- if not row.is_primary %}{% set links = links + [(url_for('admin.admin_domain_connections', domain_id=row.id), _('Connected accounts'), None)] %}{% endif %}
                             {%- if row.id in settings_rows %}{% set links = links + [(url_for('admin.admin_misc', domain=row.id), _('Settings'), None)] %}{% endif %}
                             {%- if row.id in may_link %}{% set links = links + [(url_for('admin.admin_domain_member', domain_id=row.id), _('Link to a member'), None)] %}{% endif %}
+                            {%- if row.id in sites and sites[row.id].state == 'frozen' %}
+                            {%- if sites[row.id].ended_because == 'cancelled' %}{% set links = links + [(url_for('admin.admin_domain_member_reason', domain_id=row.id, reason='unpaid'), _('Record as not paid'), _('Record that the member of %(domain)s did not pay? The name is then kept after the last day. They are told again.', domain=row.domain))] %}
+                            {%- else %}{% set links = links + [(url_for('admin.admin_domain_member_reason', domain_id=row.id, reason='cancelled'), _('Record as cancelled'), _('Record that the member of %(domain)s cancelled? The name is then handed over to them after the last day. They are told again.', domain=row.domain))] %}{% endif %}
+                            {%- endif %}
                             {%- if row.id in sites %}{% set links = links + [(url_for('admin.admin_domain_member_unlink', domain_id=row.id), _('Unlink'), _('Take %(domain)s from the member who runs it? They stop administering it at once.', domain=row.domain))] %}{% endif %}
                             {%- if can_manage and row.id != default_id and not row.is_primary %}{% set links = links + [(url_for('admin.admin_domains_delete', domain_id=row.id), _('Delete'), _('Delete the domain %(domain)s? This cannot be undone.', domain=row.domain))] %}{% endif %}
                             {%- for href, label, confirm in links %}
@@ -87,6 +92,10 @@
         <p class="text-muted">{{ _("The default domain's settings are every other domain's, wherever that domain leaves a setting blank. Its settings are on the Site, Sidebar and Misc pages with no domain picked.") }}</p>
         <p class="text-muted">{{ _('The primary domain is the one this site federates as. Changing the primary domain is not supported yet.') }}</p>
 
+        {% if freeze_form -%}
+        <h3>{{ _('Member sites') }}</h3>
+        {{ render_form(freeze_form, action=url_for('admin.admin_member_site_freeze')) }}
+        {% endif -%}
         {% if can_manage -%}
         <h3>{{ _('Add a domain') }}</h3>
         {{ render_form(form) }}
