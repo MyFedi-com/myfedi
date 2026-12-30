@@ -154,7 +154,19 @@ class TestThePageItself:
 
         html = served(env, next_value).get_data(as_text=True)
 
-        link = f'<a href="http://abc.onion{path}">http://abc.onion{path}</a>'
+        link = f'<a href="http://abc.onion{path}" data-onion-offer>http://abc.onion{path}</a>'
         assert html.count(link) == 2
         assert link in re.search(r'<noscript>.*?</noscript>', html, re.DOTALL).group()
         assert link in re.search(r'<p id="anoobis-failed" hidden>.*?</p>', html, re.DOTALL).group()
+
+    def test_another_domain_of_ours_offers_the_onion_too(self, env):
+        """A page moves links to our other hosts onto its own domain, but not this one."""
+        db.session.add_all([SiteDomain(domain='abc.onion', scheme='http', federates=False, is_onion=True),
+                            SiteDomain(domain='sister.example', scheme='https', federates=True)])
+        db.session.commit()
+        clear_domain_cache()
+
+        html = env.client.get('/anoobis', query_string={'next': '/c/news'},
+                              base_url='https://sister.example').get_data(as_text=True)
+
+        assert html.count('href="http://abc.onion/c/news@sister.example"') == 2

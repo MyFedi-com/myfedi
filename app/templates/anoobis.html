@@ -12,7 +12,7 @@
 <body bgcolor="black" text="white" link="white" vlink="white">
     {#- Tor Browser's safer modes run no script, and its users share addresses: the onion asks for no check. -#}
     {% macro onion_offer() %}{% if onion_page %}{{ _('In Tor Browser, you can read this page without the check at our onion address:') }}
-            <a href="{{ onion_page }}">{{ onion_page }}</a>{% endif %}{% endmacro %}
+            <a href="{{ onion_page }}" data-onion-offer>{{ onion_page }}</a>{% endif %}{% endmacro %}
     <main id="anoobis" align="center" data-token="{{ challenge.token }}" data-salt="{{ challenge.salt }}"
           data-bits="{{ challenge.bits }}" data-next="{{ next }}" data-pass="{{ url_for('main.anoobis_pass') }}">
         <p id="anoobis-wait" role="status">{{ _('Checking that this is a browser, one moment...') }}</p>

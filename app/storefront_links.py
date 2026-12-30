@@ -127,6 +127,12 @@ def _names_the_canonical(tag) -> bool:
     return tag.name == 'meta' and (tag.get('property') or '').lower() == 'og:url'
 
 
+def _offers_the_onion(tag) -> bool:
+    """Whether `tag` is a link that offers a clearnet page's onion copy, which must keep naming the onion: a template marks
+    it `data-onion-offer`."""
+    return tag.name == 'a' and 'data-onion-offer' in tag.attrs
+
+
 def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, embedded: frozenset[str] = frozenset(),
                   s3_host: str = '', proxy: bool = False, keep_canonical: bool = False) -> str:
     """`html` with its link attributes on `base` where their host is in `hosts`; `html` itself when none moved, and
@@ -135,7 +141,8 @@ def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, emb
     - `embedded`: also move a URL of these hosts inside another (`?u=http://abc.onion/x`), as `canonicalise_text` does.
     - `s3_host`: also hide what loads from that host (`_hide_s3`).
     - `proxy` (an onion storefront): also point remote media at the media proxy (`_proxy_remote`).
-    - `keep_canonical`: leave the page's canonical URL (`_names_the_canonical`) where the page put it.
+    - `keep_canonical`: leave the page's canonical URL (`_names_the_canonical`) and its offer of the onion
+      (`_offers_the_onion`) where the page put them.
 
     With `s3_host` or `proxy` the page is always parsed: a host may be spelled with an entity or a percent-escape."""
     lowered = html.lower()
@@ -152,7 +159,8 @@ def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, emb
             continue
         if proxy and _proxy_remote_or_the_tag(soup, tag):   # after S3 hiding: what it hid is gone by now
             changed = True
-        if tag.parent is None or tag.decomposed or keep_canonical and _names_the_canonical(tag):
+        if tag.parent is None or tag.decomposed or keep_canonical and (_names_the_canonical(tag) or
+                                                                    _offers_the_onion(tag)):
             continue
         for name, value in tag.attrs.items():
             if not _is_link_attr(tag, name, render):

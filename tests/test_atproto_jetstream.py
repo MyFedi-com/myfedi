@@ -26,11 +26,11 @@ def frame(seq, collection='app.bsky.feed.post', did='did:plc:abcdefghijklmnopqrs
 
 class FakeJetstream:
     """A Jetstream v2 on 127.0.0.1: each socket gets `frames`, then stays open until the client closes it. `paths` keeps
-    the URL each socket asked for.
+    the URL each socket asked for. A cursor below `floor` is refused, as Jetstream refuses one older than it keeps.
     """
 
-    def __init__(self, frames):
-        self.frames, self.paths = frames, []
+    def __init__(self, frames, floor=0):
+        self.frames, self.paths, self.floor = frames, [], floor
         self.ready = threading.Event()
 
     async def _serve(self, socket):
@@ -42,12 +42,20 @@ class FakeJetstream:
         except Exception:   # a client that vanishes
             pass
 
+    def _refuse(self, connection, request):
+        cursor = parse_qs(urlsplit(request.path).query).get('cursor')
+        if cursor and int(cursor[0]) < self.floor:
+            self.paths.append(request.path)
+            return connection.respond(400, json.dumps({'error': 'CursorTooOld', 'message': 'below lookback floor'}))
+        return None
+
     async def stop(self):
         self.server.close()
         await self.server.wait_closed()
 
     async def start(self):
-        self.server = await websockets.serve(self._serve, '127.0.0.1', 0, subprotocols=['xrpc.v1.json'])
+        self.server = await websockets.serve(self._serve, '127.0.0.1', 0, subprotocols=['xrpc.v1.json'],
+                                             process_request=self._refuse)
         self.port = self.server.sockets[0].getsockname()[1]
 
 
@@ -119,11 +127,13 @@ def test_what_a_frame_becomes(follows):
     assert len(follows) == 2
 
 
-def run_against(server_frames, app, monkeypatch, recheck=0.2, wanted=None, change_after=None, cursor=None):
+def run_against(server_frames, app, monkeypatch, recheck=0.2, wanted=None, change_after=None, cursor=None, floor=0,
+                runs=1):
     """Run one Consumer against a FakeJetstream sending `server_frames` and return the server. After `change_after`
-    looks at the wanted DIDs, they become `wanted`. `cursor` is saved first, for this server's URL.
+    looks at the wanted DIDs, they become `wanted`. `cursor` is saved first, for this server's URL, which refuses one
+    below `floor`.
     """
-    server = FakeJetstream(server_frames)
+    server = FakeJetstream(server_frames, floor)
     loop = asyncio.new_event_loop()
     loop.run_until_complete(server.start())
     monkeypatch.setitem(app.config, 'ATPROTO_JETSTREAM_URL', f'ws://127.0.0.1:{server.port}/xrpc/sub')
@@ -139,7 +149,7 @@ def run_against(server_frames, app, monkeypatch, recheck=0.2, wanted=None, chang
             calls.append(1)
             return wanted if wanted is not None and len(calls) > (change_after or 0) else original()
         monkeypatch.setattr(jetstream, 'wanted_dids', wanted_dids)
-        jetstream.run_forever(runs=1, recheck=recheck)
+        jetstream.run_forever(runs=runs, recheck=recheck)
     finally:
         asyncio.run_coroutine_threadsafe(server.stop(), loop).result(10)
         loop.call_soon_threadsafe(loop.stop)
@@ -216,6 +226,35 @@ def test_a_socket_that_fails_is_tried_again_after_a_wait(follows, app, monkeypat
     monkeypatch.setattr(jetstream.time, 'sleep', waits.append)
     jetstream.run_forever(runs=2, recheck=0.1)
     assert waits == [1, 5]
+
+
+def test_a_cursor_too_old_starts_at_the_present_and_catches_up(follows, app, monkeypatch):
+    """After a long stop Jetstream no longer keeps the cursor's events, and would refuse it for ever."""
+    caught = []
+    monkeypatch.setattr(jetstream, 'catch_up', caught.append)
+    monkeypatch.setattr(jetstream.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(jetstream, 'SAVE_EVERY', 0)
+    server = run_against([frame(900)], app, monkeypatch, wanted=[plc('new')], change_after=2, cursor=5, floor=800, runs=2)
+    asked = [parse_qs(urlsplit(path).query).get('cursor') for path in server.paths]
+    assert asked == [['5'], None] and [event['rkey'] for event in follows] == ['r900']
+    assert caught == [{'did:plc:abcdefghijklmnopqrstuvwx', 'did:plc:cccccccccccccccccccccccc'}]
+    assert jetstream.load_cursor() == 900
+
+
+@pytest.mark.parametrize('body', [None, b'', b'not json', b'[]', b'{"error": "InvalidRequest"}'])
+def test_another_refusal_keeps_the_cursor(follows, app, monkeypatch, body):
+    async def refused(self, recheck):
+        raise websockets.InvalidStatus(websockets.Response(400, 'Bad Request', websockets.Headers(), body))
+    monkeypatch.setattr(jetstream.Consumer, 'run', refused)
+    monkeypatch.setattr(jetstream.time, 'sleep', lambda seconds: None)
+    jetstream.save_cursor(5)
+    jetstream.run_forever(runs=1, recheck=0.1)
+    assert jetstream.load_cursor() == 5
+
+
+def test_forgetting_no_cursor_is_no_error(app, db_session):
+    jetstream.forget_cursor()
+    assert jetstream.load_cursor() is None
 
 
 def test_the_command(app, monkeypatch):

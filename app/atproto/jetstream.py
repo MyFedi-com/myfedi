@@ -86,6 +86,26 @@ def save_cursor(seq: int) -> None:
     db.session.commit()
 
 
+def forget_cursor() -> None:
+    """Resume from nothing: the next run starts at the present."""
+    row = db.session.get(AtprotoCursor, cursor_id())
+    if row is not None:
+        db.session.delete(row)
+        db.session.commit()
+
+
+def cursor_too_old(failure: Exception) -> bool:
+    """Whether Jetstream refused the connection because the cursor is older than what it keeps (some days), which no
+    retry mends."""
+    if not isinstance(failure, websockets.InvalidStatus):
+        return False
+    try:
+        answer = json.loads(failure.response.body or b'')
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and answer.get('error') == 'CursorTooOld'
+
+
 def on_frame(message) -> int | None:
     """One frame from the socket: an event is handed on, and its `seq` answered; anything else is skipped."""
     try:
@@ -183,7 +203,8 @@ async def run_once(recheck: float = RECHECK, previous: list[str] | None = None) 
 
 
 def run_forever(runs: int | None = None, recheck: float | None = None) -> None:
-    """`flask atproto-jetstream`: run after run, waiting a little longer after each failure. `runs` ends it (tests)."""
+    """`flask atproto-jetstream`: run after run, waiting a little longer after each failure. After a cursor too old to
+    resume from, the next run starts at the present and catches every account up. `runs` ends it (tests)."""
     recheck = recheck or current_app.config.get('ATPROTO_JETSTREAM_RECHECK') or RECHECK
     failures, previous = 0, None
     while runs is None or runs > 0:
@@ -194,6 +215,10 @@ def run_forever(runs: int | None = None, recheck: float | None = None) -> None:
         except (OSError, websockets.WebSocketException, TimeoutError) as failure:
             db.session.rollback()
             current_app.logger.warning(f'atproto: jetstream: {type(failure).__name__}: {failure}')
+            if cursor_too_old(failure):
+                current_app.logger.warning('atproto: jetstream: the cursor is too old; starting at the present')
+                forget_cursor()
+                previous = []
             time.sleep(BACKOFF[min(failures, len(BACKOFF) - 1)])
             failures += 1
 
