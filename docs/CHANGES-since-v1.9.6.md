@@ -1211,6 +1211,14 @@ A domain's description (the "Tagline" on Admin > Site) keeps only the formatting
 Pages wrote whatever was in it, so somebody who could only edit one domain's branding could run a script on its pages
 or send its visitors elsewhere.
 
+An offer that includes a site is for admins alone to change or hand out, as is one that carries a role a payments manager
+does not hold (`may_manage_offer`).
+
+The HTML filter for posts, comments, messages and profiles drops CDATA sections, comments, doctypes and processing
+instructions (`allowlist_html`). A browser ends a CDATA section sooner than the parser does, so a tag inside one reached
+the page unfiltered, from any server that federates with this one. The content policy kept it from running a script, but
+not from adding a form or a redirect.
+
 The admin home page shows the server's load, disk, plugins and usage only to somebody an admin gave a role, no longer to
 members who hold one through a subscription.
 

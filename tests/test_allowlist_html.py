@@ -805,5 +805,17 @@ class TestAllowlistRegexesAreLinear:
         result = allowlist_html('<p>{漢字|かんじ}</p>', test_env={'fn_string': 'fn-test'})
         assert result == '<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby></p>'
 
+    def test_what_a_browser_reads_as_a_tag_is_never_hidden_from_the_filter(self):
+        """A browser ends '<![CDATA[' and other such openings at the first '>', where the parser reads on: a tag inside
+        would reach the page with every attribute it came with."""
+        for text in ('<![CDATA[<b><img src=x onerror=alert(1)>]]>', '<![cdata[<b><iframe src="//e"></iframe>]]>',
+                     '<p>a</p><![CDATA[><form action="//e"><input name=password></form>]]>',
+                     '<!--<b>--!><img src=x onerror=alert(1)>-->', '<!foo <b><img src=x onerror=alert(1)>>',
+                     '<?php <b> ><img src=x onerror=alert(1)>?>', '<!DOCTYPE x "<b>" ><img src=x onerror=alert(1)>'):
+            for result in (allowlist_html(text, test_env={'fn_string': 'fn-test'}),
+                           markdown_to_html(text, test_env={'fn_string': 'fn-test'})):
+                for hostile in ('onerror=alert(1)>', '<iframe', '<form', '<![', '<?', '<!'):
+                    assert hostile not in result, (text, result)
+
 if __name__ == '__main__':
     unittest.main()

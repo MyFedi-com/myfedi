@@ -43,7 +43,7 @@ from app.payments.adapters.paypal_adapter import REQUIRED_EVENTS as PAYPAL_EVENT
 from app.payments.credentials import CredentialsUnavailable, credentials_available, seal, unseal
 from app.payments.code_text import normalise
 from app.payments.core import end_refunded, refresh_access
-from app.member_sites import sync_owners_through
+from app.member_sites import offer_site_changed
 from app.roles import describe_scopes, may_attach, may_manage_offer, permission_scopes, set_offer_roles
 from app.payments.discounts import DISCOUNT_KINDS
 from app.payments.gifts import AUTO, REFERRAL_BENEFIT_SETTING, Benefit, default_referral_choice, \
@@ -914,8 +914,12 @@ def _signup_domain_refused(form, offer: Offer, subscription: bool) -> bool:
 def _membership_refused(form, offer: Offer, subscription: bool) -> bool:
     """Whether what the form says members of `offer` get cannot be given, with the reasons on the form: a site to run or
     a sign-up domain."""
+    refusals = []
     if form.includes_site.data and not subscription:
-        form.includes_site.errors = [*form.includes_site.errors, _('Only a subscription can include a site.')]
+        refusals.append(_('Only a subscription can include a site.'))
+    if form.includes_site.data != bool(offer.includes_site) and not current_user.is_admin():
+        refusals.append(_('Only an admin can change this.'))
+    form.includes_site.errors = [*form.includes_site.errors, *refusals]
     return _signup_domain_refused(form, offer, subscription) or bool(form.includes_site.errors)
 
 
@@ -957,7 +961,6 @@ def _save_offer(form: OfferForm, offer: Offer) -> bool:
     offer.position = form.position.data or 0
     offer.active = form.active.data
     offer.signup_domain_id = form.signup_domain_id.data or None
-    offer.includes_site = form.includes_site.data
     _save_domains(offer, form)
     return True
 
@@ -973,16 +976,27 @@ def _save_link(form: LinkOfferForm, link: Offer) -> None:
     _save_domains(link, form)
 
 
+def _say_codes_off(count: int) -> None:
+    """Tell the admin how many codes a change to what an offer gives has turned off, if any."""
+    if count:
+        flash(_('%(count)d code(s) for it were turned off: whoever made them may not hand out its roles.', count=count),
+              'warning')
+
+
 def _save_domains(offer: Offer, form) -> None:
-    """Store `offer` with the domains its form names, give or end the roles of the members who run a site through it,
-    commit, and tell the offer caches."""
+    """Store `offer` with the domains its form names and whether it includes a site (a link never does), commit, and
+    tell the offer caches."""
+    includes_site = 'includes_site' in form and form.includes_site.data
+    site_changed = includes_site != bool(offer.includes_site)
+    offer.includes_site = includes_site
     db.session.add(offer)
     db.session.flush()
     OfferDomain.query.filter_by(offer_id=offer.id).delete()
     for site_domain_id in form.domains.data or []:
         db.session.add(OfferDomain(offer_id=offer.id, site_domain_id=site_domain_id))
-    sync_owners_through(offer)
     db.session.commit()
+    if site_changed:
+        _say_codes_off(offer_site_changed(current_user, offer))
     offers_changed()
 
 
@@ -1017,7 +1031,6 @@ def _save_btcpay_offer(form: BtcpayOfferForm, offer: Offer) -> bool:
     offer.position = form.position.data or 0
     offer.active = form.active.data
     offer.signup_domain_id = form.signup_domain_id.data or None
-    offer.includes_site = form.includes_site.data
     _save_domains(offer, form)
     return True
 
@@ -1062,7 +1075,6 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
     offer.position = form.position.data or 0
     offer.active = form.active.data
     offer.signup_domain_id = form.signup_domain_id.data or None
-    offer.includes_site = form.includes_site.data
     _save_domains(offer, form)
     return True
 
@@ -1261,9 +1273,7 @@ def admin_payments_offer_roles(offer_id):
         keep = (chosen & changeable) | (carried - changeable)
         turned_off = set_offer_roles(current_user, offer, [role for role in roles if role.id in keep])
         flash(_('Roles saved.'))
-        if turned_off:
-            flash(_('%(count)d code(s) for it were turned off: whoever made them may not hand out its roles.',
-                    count=turned_off), 'warning')
+        _say_codes_off(turned_off)
         return redirect(url_for('admin.admin_payments_offer_roles', offer_id=offer.id))
     return render_template('admin/payments_offer_roles.html', title=_('Roles it gives'), offer=offer, form=FlaskForm(),
                            rows=[dict(role=role, carried=role.id in carried, changeable=role.id in changeable,

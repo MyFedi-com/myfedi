@@ -353,10 +353,9 @@ def _held_scopes(actor: User) -> dict[str, set[int] | None]:
 
 
 def may_attach(actor: User, role: Role) -> bool:
-    """Whether `actor` may put `role` on a tier or take it off one: never Admin or a member
-    site's; an admin any other; anybody else only a
-    role whose every permission they hold, on at least the domains it reaches. Otherwise a monetization manager could
-    give a tier a power they lack and a gift code for it to themselves.
+    """Whether `actor` may put `role` on a tier or take it off one: never Admin or a member site's;
+    an admin any other; anybody else only a role whose every permission they hold, on at least the domains it reaches.
+    Otherwise a monetization manager could give a tier a power they lack and a gift code for it to themselves.
     """
     if role.built_in or is_site_role(role.id):
         return False
@@ -393,7 +392,7 @@ def set_offer_roles(actor: User, offer: Offer, roles) -> int:
     if after:
         db.session.execute(offer_role.insert(), [{'offer_id': offer.id, 'role_id': role_id} for role_id in after])
     db.session.flush()
-    turned_off = _codes_off(offer) if after.keys() - before.keys() else 0
+    turned_off = codes_off(offer) if after.keys() - before.keys() else 0
     for user in _members_of(offer):
         sync_tier_roles(user)
     db.session.commit()
@@ -403,7 +402,7 @@ def set_offer_roles(actor: User, offer: Offer, roles) -> int:
     return turned_off
 
 
-def _codes_off(offer: Offer) -> int:
+def codes_off(offer: Offer) -> int:
     """Turn off the codes that hand `offer` out (a gift of it, or a discount for it or for any offer) whose maker may
     not manage it now that it carries more: they would hand out its new role for a manager who couldn't. A member's
     referral code is not one of these. Returns how many.
@@ -430,6 +429,7 @@ def _members_of(offer: Offer) -> list[User]:
 
 def may_manage_offer(actor: User, offer: Offer) -> bool:
     """Whether `actor` may reprice `offer`, hand it out (gift, discount, referral benefit, complimentary) or remove it:
-    a tier carrying a role they could not attach is Admin's alone, or they could give themselves its role.
+    a tier carrying a role they could not attach is Admin's alone, or they could give themselves its role. So is one that
+    includes a site, whose owner's role only an admin gives (app.member_sites).
     """
-    return all(may_attach(actor, role) for role in offer_roles(offer))
+    return (actor.is_admin() or not offer.includes_site) and all(may_attach(actor, role) for role in offer_roles(offer))

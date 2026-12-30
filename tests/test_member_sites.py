@@ -14,18 +14,17 @@ from werkzeug.routing import AnyConverter, IntegerConverter
 
 from app import db
 from app.domain_config import default_change
-from app.member_sites import SITE_OWNER_PERMISSIONS, SiteRefused, domain_refusal, link_site, sync_owners_through, \
-    unlink_site
+from app.member_sites import SITE_OWNER_PERMISSIONS, SiteRefused, domain_refusal, link_site, offer_site_changed, unlink_site
 from app.models import CommunityDeletion, ModLog, Role, RoleGrant, RolePermission, Site, SiteDomain, User, default_config, utcnow
 from app.payments.core import apply_event
 from app.payments.events import SubscriptionEnded, SubscriptionStarted
 from app.permissions import BY_NAME, ROLE_PERMISSIONS, SCOPABLE_PERMISSIONS, holds_any_grant, holds_given_grant, \
     holds_staff_grant, may_act_on_user, shown_as_admin_ids, user_access
-from app.roles import RoleError, delete_role, describe_scopes, grant_role, may_attach, permission_scopes, \
+from app.roles import RoleError, delete_role, describe_scopes, grant_role, may_attach, may_manage_offer, permission_scopes, \
     remove_expired_grants, set_offer_roles, update_role
 from app.storefront import clear_domain_cache
 from app.tables.member_sites import ACTIVE, FROZEN, KEPT, MemberSite
-from app.tables.payments import Offer
+from app.tables.payments import Offer, PromoCode
 from app.tier_roles import sync_tier_roles
 from app.utils import roles_with
 from tests.conftest import forget_login
@@ -225,8 +224,7 @@ class TestHowItEnds:
 
     def test_a_tier_that_stops_including_a_site_ends_it(self, env, owner):
         env.gold.includes_site = False
-        sync_owners_through(env.gold)
-        db.session.commit()
+        offer_site_changed(env.admin, env.gold)
         assert not runs(owner, env.club)
 
     @pytest.mark.parametrize('state, held', [(ACTIVE, True), (FROZEN, True), (KEPT, False)])
@@ -449,6 +447,52 @@ class TestTheOffersForm:
         assert 'Only a subscription can include a site.' in text_of(answer)
         db.session.expire_all()
         assert env.basic.kind == 'subscription' and not env.basic.includes_site
+
+
+class TestAnOfferWithASiteIsAdmins:
+    """Somebody who only manages payments could otherwise give a site's owner their powers back, or take them."""
+
+    @pytest.fixture
+    def treasurer(self, env):
+        user = env.person('treasurer')
+        grant_permission(user, 'manage monetization')
+        return user
+
+    def save(self, browser, user, offer, **changes):
+        form = {'title': offer.title, 'amount': '5.00', 'currency': 'USD', 'interval': 'month', 'offer_group': 'tiers',
+                'position': '0', 'active': 'y', 'signup_domain_id': '0', **changes}
+        return browser(user).post(f'/admin/payments/offers/{offer.id}/edit', **form)
+
+    def test_who_may_manage_it(self, env, treasurer):
+        assert may_manage_offer(env.admin, env.gold) and not may_manage_offer(treasurer, env.gold)
+        assert may_manage_offer(treasurer, env.basic)
+
+    def test_a_payments_manager_cannot_switch_it(self, env, browser, treasurer):
+        assert 'Only an admin can change this.' in text_of(self.save(browser, treasurer, env.basic, includes_site='y'))
+        self.save(browser, treasurer, env.gold)
+        db.session.expire_all()
+        assert env.gold.includes_site and not env.basic.includes_site
+        assert self.save(browser, treasurer, env.basic).status_code == 302   # the rest of another offer they may save
+
+    def test_nor_hand_it_out(self, env, browser, treasurer, owner):
+        end()
+        assert not runs(owner, env.club)
+        browser(treasurer).post(f'/admin/payments/complimentary/{owner.id}', offer_id=env.gold.id, months='1')
+        browser(treasurer).post('/admin/payments/codes/add', offer_id=env.gold.id, periods='1', code='')
+        assert not runs(owner, env.club) and PromoCode.query.count() == 0
+
+    def test_their_codes_for_it_are_turned_off_and_the_change_is_logged(self, env, browser, treasurer):
+        theirs = PromoCode(code='their-gift', kind='gift', offer_id=env.basic.id, periods=1, created_by=treasurer.id)
+        ours = PromoCode(code='our-gift', kind='gift', offer_id=env.basic.id, periods=1, created_by=env.admin.id)
+        db.session.add_all([theirs, ours])
+        db.session.commit()
+        self.save(browser, env.admin, env.basic, includes_site='y')
+        db.session.expire_all()
+        assert (theirs.active, ours.active) == (False, True)
+        self.save(browser, env.admin, env.basic)
+        self.save(browser, env.admin, env.basic)   # no change, no entry
+        assert [reason for _by, _to, reason in actions('edit_offer_roles')] == \
+            ['Basic: includes a site; 1 code(s) turned off', 'Basic: no longer includes a site']
 
 
 def test_the_powers_are_described_for_the_log(env, owner):

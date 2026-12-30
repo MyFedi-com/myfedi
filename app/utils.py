@@ -33,6 +33,7 @@ from jwt.exceptions import InvalidTokenError
 import markdown2
 import redis
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString
+from bs4.element import PreformattedString
 from babel.numbers import format_compact_decimal
 import meteorjson as orjson
 
@@ -734,6 +735,9 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
 
     # Parse the HTML using BeautifulSoup
     soup = BeautifulSoup(html, 'html.parser')
+    # A browser ends '<![CDATA[' at the first '>', this parser at ']]>': what one reads as text the other reads as tags
+    for hidden in soup.find_all(string=lambda string: isinstance(string, PreformattedString)):
+        hidden.extract()
 
     if not test_env:
         instance_domains = fediverse_domains()

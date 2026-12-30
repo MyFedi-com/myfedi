@@ -15,6 +15,7 @@ from app.extensions import db
 from app.models import Role, RoleGrant, RolePermission, RolePermissionDomain, SiteDomain, User
 from app.permission_cache import permissions_changed
 from app.permissions import user_access
+from app.roles import codes_off
 from app.tables.member_sites import MemberSite
 from app.tables.payments import MemberSubscription, Offer
 from app.tier_roles import role_names_changed, sync_tier_roles
@@ -140,12 +141,20 @@ def unlink_site(actor: User, site: MemberSite) -> None:
                   link_text=owner.display_name() if owner else domain.domain)
 
 
-def sync_owners_through(offer: Offer) -> None:
-    """Give or end the role of every site owner subscribed to `offer`, for when it starts or stops including a site. The
-    caller commits."""
+def offer_site_changed(actor: User, offer: Offer) -> int:
+    """Call after `offer` starts or stops including a site: gives or ends the role of every site owner subscribed to it,
+    and turns off the codes that would now hand out a site for a manager who is no admin. Commits, and answers how many
+    codes that was.
+    """
     db.session.flush()
+    turned_off = codes_off(offer) if offer.includes_site else 0
     owners = User.query.join(MemberSite, MemberSite.owner_id == User.id) \
         .join(MemberSubscription, MemberSubscription.user_id == User.id) \
         .filter(MemberSubscription.offer_id == offer.id, MemberSubscription.status == 'active').order_by(User.id).all()
     for owner in owners:
         sync_tier_roles(owner)
+    db.session.commit()
+    add_to_modlog('edit_offer_roles', actor=actor, reason=f'{offer.title}: ' + (
+        'includes a site' if offer.includes_site else 'no longer includes a site') + (
+        f'; {turned_off} code(s) turned off' if turned_off else ''), link='admin/payments', link_text=offer.title)
+    return turned_off
