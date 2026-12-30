@@ -418,9 +418,9 @@ def test_strip_metadata_keeps_captions_and_removes_the_rest_of_what_the_picture_
     assert [line.split(b',')[-1] for line in frames[0]] == [line.split(b',')[-1] for line in frames[1]]
 
 
-@pytest.mark.parametrize('answer', [b'not json', b'{}', b'{"packets": [], "streams": []}',
-                                    b'{"packets": [{"pos": "N/A", "size": "1"}], "streams": [{}]}',
-                                    b'{"packets": [{"pos": "0", "size": "99999999"}], "streams": [{}]}'])
+@pytest.mark.parametrize('answer', [b'', b'packet|size=1|pos=N/A\nstream|nal_length_size=4\n',
+                                    b'packet|size=99999999|pos=0\nstream|nal_length_size=4\n',
+                                    b'packet|size=9|pos=48\nstream|nal_length_size=0\n'])
 def test_a_picture_that_cannot_be_read_is_refused(monkeypatch, tmp_path, answer):
     real = subprocess.run
 
@@ -430,6 +430,24 @@ def test_a_picture_that_cannot_be_read_is_refused(monkeypatch, tmp_path, answer)
     monkeypatch.setattr(ffmpeg.subprocess, 'run', fake_run)
     with pytest.raises(MediaToolError, match='picture stream was unreadable'):
         strip_metadata(os.path.join(FIX, 'video_h264.mp4'), str(tmp_path / 'clean.mp4'), 'h264', ['aac'], 10 ** 9)
+
+
+def test_an_av1_video_whose_pictures_are_not_listed_is_refused(monkeypatch, tmp_path):
+    source = captioned(tmp_path, 'av1', '.mp4')
+    monkeypatch.setattr(ffmpeg, '_PACKET', re.compile(b'nothing like it'))
+    with pytest.raises(MediaToolError, match='picture stream was unreadable'):
+        strip(str(source), str(tmp_path / 'clean.mp4'), True)
+
+
+def test_a_video_with_too_many_pictures_is_refused(monkeypatch, tmp_path):
+    source, clean = os.path.join(FIX, 'video_h264.mp4'), str(tmp_path / 'clean.mp4')
+    pictures = int(subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-count_packets', '-show_entries',  # noqa: S603, S607 - our file
+                                   'stream=nb_read_packets', '-of', 'csv=p=0', source], capture_output=True, check=True).stdout)
+    monkeypatch.setattr(ffmpeg, '_MAX_PICTURES', pictures)
+    strip(source, clean, True)
+    monkeypatch.setattr(ffmpeg, '_MAX_PICTURES', pictures - 1)
+    with pytest.raises(MediaToolError, match='too many pictures'):
+        strip(source, clean, True)
 
 
 def test_strip_metadata_keeps_h264_in_a_webm_file(tmp_path):

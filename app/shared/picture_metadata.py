@@ -7,6 +7,8 @@ anything that does not parse is overwritten too, and a packet whose units do not
 """
 import mmap
 import re
+import time
+from collections.abc import Iterable
 
 _SEI, _FILLER_DATA = 6, 12   # H.264 NAL unit types
 _FILLER_PAYLOAD, _REGISTERED = 3, 4   # H.264 SEI message types
@@ -16,6 +18,11 @@ _KEPT_SEI = {6, 137, 144}
 _AV1_METADATA, _AV1_PADDING = 5, 15   # OBU types
 _KEPT_AV1_METADATA = {1, 2, 3}   # content light level, mastering display, scalability
 _AV1_REGISTERED = 4
+# The boxes around an MP4's AV1 configuration, each with the bytes of its own that come before what it holds
+_AV1_CONFIGURATION = ((b'moov', 0), (b'trak', 0), (b'mdia', 0), (b'minf', 0), (b'stbl', 0), (b'stsd', 8), (b'av01', 78),
+                      (b'av1C', 4))
+_MAX_SEI_BYTES = 64 * 1024   # a picture's captions take about 100 bytes; parsing takes some fifty times a unit's size
+_PIECE = 1024 * 1024
 _ESCAPE = re.compile(rb'\0\0(?=[\0-\3])')
 
 
@@ -82,15 +89,32 @@ def clean_sei(unit: bytes) -> bytes:
     return empty
 
 
-def _clean_h264(data, at: int, end: int, length_size: int) -> None:
+def _fill(data, start: int, end: int, first: bytes, filling: bytes) -> None:
+    """Overwrite a unit with `first`, `filling` and the closing 0x80, a piece at a time: it may be as large as the file."""
+    data[start:start + len(first)] = first
+    for at in range(start + len(first), end, _PIECE):
+        data[at:min(at + _PIECE, end)] = filling * (min(at + _PIECE, end) - at)
+    data[end - 1] = 0x80
+
+
+def _in_time(deadline: float) -> None:
+    if time.monotonic() > deadline:
+        raise ValueError('the picture took too long to clean')
+
+
+def _clean_h264(data, at: int, end: int, length_size: int, deadline: float) -> None:
     """Clean the SEI units of one packet: units one after another, each after its length."""
     while at < end:
+        _in_time(deadline)
         start = at + length_size
         at = start + int.from_bytes(data[at:start], 'big')
         if at > end:
             raise ValueError('a unit runs past its packet')
         if at > start and data[start] & 0x1f == _SEI:
-            data[start:at] = clean_sei(data[start:at])
+            if at - start > _MAX_SEI_BYTES:
+                _fill(data, start, at, bytes([_FILLER_DATA]), b'\xff')
+            else:
+                data[start:at] = clean_sei(data[start:at])
 
 
 def _leb128(data, at: int, end: int) -> tuple[int, int]:
@@ -114,9 +138,10 @@ def _keeps_av1_metadata(data, at: int, end: int) -> bool:
     return kind in _KEPT_AV1_METADATA or (kind == _AV1_REGISTERED and is_caption(data[at:min(end, at + 8)]))
 
 
-def _clean_av1(data, at: int, end: int) -> None:
+def _clean_av1(data, at: int, end: int, deadline: float) -> None:
     """Turn the metadata units of one packet, or of the file's AV1 configuration, into padding units."""
     while at < end:
+        _in_time(deadline)
         first, header = data[at], at
         at += 2 if first & 4 else 1   # an extension byte
         size = end - at
@@ -126,36 +151,54 @@ def _clean_av1(data, at: int, end: int) -> None:
             raise ValueError('a unit runs past its packet')
         if first >> 3 & 0xf == _AV1_METADATA and not _keeps_av1_metadata(data, at, at + size):
             data[header] = first & 0x87 | _AV1_PADDING << 3
-            data[at:at + size] = b'\0' * (size - 1) + b'\x80' if size else b''
+            if size:
+                _fill(data, at, at + size, b'', b'\0')
         at += size
 
 
-def _av1_configurations(data):
-    """Where the MP4's AV1 configurations keep units of their own: the start and end in each `av1C` box of its index."""
-    at = 0
-    while at + 8 <= len(data):
-        size, start = int.from_bytes(data[at:at + 4], 'big'), at
+def _boxes(data, at: int, end: int):
+    """The MP4 boxes from `at` to `end`, as (name, start and end of the content). ValueError for one that does not fit."""
+    while at + 8 <= end:   # QuickTime may close a list with four zero bytes
+        size, name, content = int.from_bytes(data[at:at + 4], 'big'), data[at + 4:at + 8], at + 8
         if size == 1:
-            size = int.from_bytes(data[at + 8:at + 16], 'big')
-        at = at + size if size >= 8 else len(data)
-        if data[start + 4:start + 8] == b'moov':
-            box = data.find(b'av1C', start, at)
-            while box != -1:
-                yield box + 8, box - 4 + int.from_bytes(data[box - 4:box], 'big')   # after the name and four fixed bytes
-                box = data.find(b'av1C', box + 4, at)
+            size, content = int.from_bytes(data[at + 8:at + 16], 'big'), at + 16
+        elif size == 0:
+            size = end - at
+        if content > at + size or at + size > end:
+            raise ValueError('a box runs past the one around it')
+        at += size
+        yield name, content, at
 
 
-def clean_picture(path: str, codec: str, packets: list, length_size: int) -> None:
-    """Clean the MP4 at `path`, in place. `packets` are its picture stream's (position, size); `length_size` is how many
-    bytes an H.264 unit's length takes there (unused for AV1)."""
-    with open(path, 'r+b') as file, mmap.mmap(file.fileno(), 0) as data:
-        if any(at + size > len(data) for at, size in packets):
-            raise ValueError('a packet runs past the file')
-        for at, size in packets:
-            if codec == 'h264':
-                _clean_h264(data, at, at + size, length_size)
+def _av1_configurations(data, at: int, end: int, path: tuple = _AV1_CONFIGURATION):
+    """Where the MP4's AV1 configurations keep units of their own: the start and end in each box at `path`."""
+    (name, header), inner = path[0], path[1:]
+    for found, start, stop in _boxes(data, at, end):
+        if found == name:
+            if inner:
+                yield from _av1_configurations(data, start + header, stop, inner)
             else:
-                _clean_av1(data, at, at + size)
+                yield start + header, stop
+
+
+def clean_picture(path: str, codec: str, packets: Iterable, length_size: int, timeout_s: float) -> None:
+    """Clean the MP4 at `path`, in place. `packets` are its picture stream's (position, size); `length_size` is how many
+    bytes an H.264 unit's length takes there (unused for AV1). ValueError after `timeout_s`: this runs in the worker, not
+    in ffmpeg's sandbox, and a crafted file can hold hundreds of millions of tiny units."""
+    if codec == 'h264' and length_size not in (1, 2, 4):
+        raise ValueError('an impossible length size')
+    deadline = time.monotonic() + timeout_s
+    with open(path, 'r+b') as file, mmap.mmap(file.fileno(), 0) as data:
+        for at, size in packets:
+            if at + size > len(data):
+                raise ValueError('a packet runs past the file')
+            if codec == 'h264':
+                _clean_h264(data, at, at + size, length_size, deadline)
+            else:
+                _clean_av1(data, at, at + size, deadline)
         if codec == 'av1':
-            for start, end in _av1_configurations(data):
-                _clean_av1(data, start, end)
+            configurations = list(_av1_configurations(data, 0, len(data)))
+            if not configurations:
+                raise ValueError('no AV1 configuration')
+            for start, end in configurations:
+                _clean_av1(data, start, end, deadline)

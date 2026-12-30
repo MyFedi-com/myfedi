@@ -2,6 +2,7 @@
 transcode's limit grows with the video's length instead, up to an hour, and an HLS packaging's is its caller's."""
 import json
 import os
+import re
 import resource
 import subprocess
 import time
@@ -124,6 +125,8 @@ def extract_cover(path: str, out_path: str) -> None:
 
 
 _IN_STREAM_METADATA = {'h264', 'av1'}   # VP9 has nowhere to keep any
+_MAX_PICTURES = 2_000_000   # over 9 hours at 60 a second
+_PACKET = re.compile(rb'^packet\|size=([^|\n]*)\|pos=([^|\n]*)', re.MULTILINE)
 _WEBM_CODECS = {'vp8', 'vp9', 'av1', 'opus', 'vorbis'}
 
 
@@ -169,14 +172,20 @@ def _copy_streams(path: str, out_path: str, video_codec: str | None, max_bytes: 
 
 
 def _clean_picture(path: str, video_codec: str) -> None:
-    """Clean an MP4's picture stream in place (app.shared.picture_metadata)."""
+    """Clean an MP4's picture stream in place (app.shared.picture_metadata). The list of its packets is held as ffprobe's
+    text and read one at a time: a crafted file can hold tens of millions."""
     out = _run(['ffprobe', '-v', 'error', '-select_streams', 'V:0', '-show_entries', 'stream=nal_length_size:packet=pos,size',
-                '-print_format', 'json', *_INPUT_LIMITS, 'file:' + path], (path,))
+                '-read_intervals', f'%+#{_MAX_PICTURES + 1}', '-print_format', 'compact', *_INPUT_LIMITS, 'file:' + path],
+               (path,))
+    if not _PACKET.search(out):
+        raise MediaToolError('the picture stream was unreadable')
+    if out.count(b'packet|') > _MAX_PICTURES:
+        raise MediaToolError('the video has too many pictures')
+    length_size = re.search(rb'^stream\|nal_length_size=(\d+)', out, re.MULTILINE)
+    packets = ((int(packet[2]), int(packet[1])) for packet in _PACKET.finditer(out))
     try:
-        found = json.loads(out)
-        packets = [(int(packet['pos']), int(packet['size'])) for packet in found['packets']]
-        clean_picture(path, video_codec, packets, int(found['streams'][0].get('nal_length_size', 4)))
-    except (ValueError, KeyError, IndexError) as error:
+        clean_picture(path, video_codec, packets, int(length_size[1]) if length_size else 0, PROBE_TIMEOUT_S)
+    except ValueError as error:
         raise MediaToolError('the picture stream was unreadable') from error
 
 
