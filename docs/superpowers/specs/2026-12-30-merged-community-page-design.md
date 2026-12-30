@@ -1,9 +1,9 @@
 # The merged community page as one community
 
-Date: 2026-12-30. Status: DRAFT for the Owner's approval. The Owner's rulings are in §3; what this spec proposes and
-the Owner has not ruled on is marked **P1** to **P6** and listed in §10. Extends "The merged view" in
-`2026-11-19-plain-community-names-design.md`, whose row "Header, sidebar, moderators, rules, events, actions: the first
-member's" this replaces.
+Date: 2026-12-30. Status: approved by the Owner, 2026-12-30, with all six proposals. The Owner's rulings are in §3;
+what this spec proposed and the Owner then approved is marked **P1** to **P6** and listed in §10. Extends "The merged
+view" in `2026-11-19-plain-community-names-design.md`, whose row "Header, sidebar, moderators, rules, events, actions:
+the first member's" this replaces.
 
 ## 1. The gap
 
@@ -226,7 +226,7 @@ name is shared, the moderators' heading names the host.
 - Fuzz seeds for the new routes, and browser checks of the layout with a local and two remote communities of one name.
 - Coverage stays at 100%.
 
-## 10. For the Owner to approve
+## 10. Proposals, approved by the Owner 2026-12-30
 
 | | Proposal | Why |
 |---|---|---|
