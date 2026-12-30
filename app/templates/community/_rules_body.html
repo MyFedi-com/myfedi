@@ -1,0 +1,16 @@
+{#- A community's rules as app.community_rules.shown_rules gives them, with what the reader should know about them. The
+    text is cleaned HTML. In both UIs' community_rules.html, which sets the class names. -#}
+{% if not rules.live -%}
+<p class="{{ note_class }}">{% if rules.copied_at %}{{ _('We could not reach %(host)s. This is our last copy, from %(date)s.', host=host, date=rules.copied_at.strftime('%Y-%m-%d')) }}{% else %}{{ _('We could not reach %(host)s. This is our last copy.', host=host) }}{% endif %}</p>
+{% endif -%}
+{% if not rules.html -%}
+<p>{{ _('This community has not published any rules.') }}</p>
+{% else -%}
+{% if rules.whole_description -%}
+<p class="{{ note_class }}">{{ _('%(host)s does not list this community\'s rules separately. This is its full description.', host=host) }}</p>
+{% endif -%}
+<div class="{{ text_class }}">{{ rules.html|community_links|feed_links|safe }}</div>
+{% endif -%}
+{% if not community.is_local() -%}
+<p><a href="{{ community.public_url() }}" rel="nofollow noopener">{{ _('View community on original server') }}</a></p>
+{% endif -%}

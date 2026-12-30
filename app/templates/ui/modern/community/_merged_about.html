@@ -1,0 +1,51 @@
+{#- What a merged page's About box says of all its communities: description, rules, moderators and figures, from
+    `merged_page` (app.merged_page). Rules open in place where scripts run, and are a link where they do not. -#}
+{% from 'ui/modern/_components/people.html' import username with context -%}
+{% macro group(entry) -%}
+<div class="m-merged-group">
+  <h4>{{ entry.host }}</h4>
+  {% if entry.kept_private -%}
+  <p class="m-hint">{{ _('This community keeps its moderators private.') }}</p>
+  {%- elif entry.listed_above -%}
+  <p class="m-hint">{{ _('Its moderators are listed above.') }}</p>
+  {%- elif entry.moderators -%}
+  <ul class="m-list">{% for moderator in entry.moderators %}<li>{{ username(moderator.user, user_notes=user_notes) }}{% if moderator.also_on %} <span class="m-hint">{{ _('also on %(hosts)s', hosts=moderator.also_on|join(', ')) }}</span>{% endif %}</li>{% endfor %}</ul>
+  {%- endif %}
+  {% if entry.inactive %}<p class="m-error">{{ _('Moderators have not been active recently.') }}</p>{% endif %}
+  {% if entry.wanted %}<p class="m-notice m-notice-warning">{{ _('This community needs more moderators. Contact the %(instance_name)s admin team to apply.', instance_name=entry.host) }}</p>{% endif %}
+  <p><a href="/modlog?communities={{ entry.community.id }}">{{ _('Modlog') }}<span class="m-visually-hidden"> ({{ entry.host }})</span></a></p>
+</div>
+{%- endmacro %}
+<section id="merged_rules" aria-labelledby="merged_rules_title">
+  <h3 id="merged_rules_title">{{ _('Rules') }}</h3>
+  <p>{{ _('Each post follows the rules of the community it was posted in.') }}</p>
+  {% if merged_page.rules %}<div class="m-prose">{{ merged_page.rules|community_links|feed_links|safe }}</div>{% endif %}
+  {% for member in merged_page.elsewhere -%}
+  {% set rules_url = url_for('community.community_rules', actor=member.link()) -%}
+  <details class="m-merged-rules">
+    <summary><span class="m-link-like">{{ _('Rules on %(host)s', host=merged_page.hosts[member.id]) }}</span></summary>
+    <div hx-get="{{ rules_url }}" hx-trigger="toggle from:closest details once" hx-swap="innerHTML"><a href="{{ rules_url }}" rel="nofollow">{{ _('Open the rules of %(host)s', host=merged_page.hosts[member.id]) }}</a></div>
+  </details>
+  {% endfor -%}
+</section>
+{% if merged_page.groups -%}
+<section id="merged_moderators" aria-labelledby="merged_moderators_title">
+  <h3 id="merged_moderators_title">{{ _('Moderators') }}</h3>
+  {% for entry in merged_page.groups[:merged_open_groups] %}{{ group(entry) }}{% endfor %}
+  {% set rest = merged_page.groups[merged_open_groups:] -%}
+  {% if rest -%}
+  <details class="m-merged-rest"><summary><span class="m-link-like">{{ ngettext('Show %(num)d more', 'Show %(num)d more', rest|length) }}</span></summary>{% for entry in rest %}{{ group(entry) }}{% endfor %}</details>
+  {%- endif %}
+</section>
+{% endif -%}
+{% if merged_page.description -%}
+{% if merged_page.description_host %}<p class="m-hint">{{ _('From %(host)s', host=merged_page.description_host) }}</p>{% endif %}
+<div class="m-prose">{{ merged_page.description|community_links|feed_links|safe }}</div>
+{% endif -%}
+{% if merged_page.retention %}<p>{{ _('Posts older than %(number)s days will be removed.', number=merged_page.retention) }}</p>{% endif %}
+<dl class="m-stats">
+  <div><dt>{{ _('Members here') }}</dt><dd>{{ humanize_number(merged_page.people) }}</dd></div>
+  <div><dt>{{ _('Active this month') }}</dt><dd>{{ humanize_number(merged_page.active_monthly) }}</dd></div>
+  <div><dt>{{ _('Posts') }}</dt><dd>{{ humanize_number(merged_page.posts) }}</dd></div>
+  <div><dt>{{ _('Comments') }}</dt><dd>{{ humanize_number(merged_page.comments) }}</dd></div>
+</dl>

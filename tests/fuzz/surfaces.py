@@ -134,6 +134,8 @@ SURFACES: dict[str, list[str]] = {
         'app.utils.strip_quote_fallback',
         'app.utils.first_paragraph',
         'app.utils.sanitise_posting_warning',
+        'app.rules_text.rules_section',
+        'app.rules_text.without_rules',
         'app.markdown_extras.EnhancedImages.run',
         'app.markdown_extras.apply_enhanced_image_attributes',
     ],

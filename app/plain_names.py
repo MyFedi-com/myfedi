@@ -13,12 +13,13 @@ from sqlalchemy import Integer, and_, any_, desc, false, func, literal, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.extensions import cache, db
 from app import utils   # its names are read at call time: it imports this module too
 from app.local_names import local_clause, named_by_actor
 from app.local_only import hidden_here
 from app.constants import MICROBLOGS_COMMUNITY_NAME
 from app.models import Community, CommunityMember
-from app.storefront import current_storefront, on_domain
+from app.storefront import current_storefront, link_host, on_domain
 
 # An email goes to a recipient, not the reader of the page that sent it.
 _NOT_WEB_VIEW_TEMPLATES = ('email/',)
@@ -78,6 +79,8 @@ def install(app) -> None:
     before_render_template.connect(_render_started, app)
     template_rendered.connect(_render_finished, app)
     app.jinja_env.globals['instance_details_shown'] = instance_details_shown
+    app.jinja_env.globals['name_is_shared'] = name_is_shared
+    app.jinja_env.globals['community_host'] = host_of
     app.jinja_env.globals['community_href'] = community_href
     app.jinja_env.globals['theme_community'] = theme_community
     app.jinja_env.globals['plain_communities'] = plain_communities
@@ -213,6 +216,31 @@ def theme_community(community):
     if not community or instance_details_shown():
         return community
     return resolve_community_name(community.name) or community
+
+
+def host_of(community) -> str:
+    """The host a reader is told `community` lives on, as in its handle."""
+    return link_host(community.home_domain()) if community.ap_id is None else community.ap_domain
+
+
+def name_is_shared(community) -> bool:
+    """Whether a reader without instance details, on a page about something in `community`, may take it for another one of
+    its name, so the page should say which server it is on. Only a public community, or the one the bare name leads this
+    reader to, makes it true: it must not tell them of one they may not see."""
+    if instance_details_shown() or name_key(community.name) == MICROBLOGS_COMMUNITY_NAME:
+        return False
+    resolved = resolve_community_name(community.name)
+    if resolved is not None and resolved.id != community.id:
+        return True
+    return any(community_id != community.id for community_id in _public_namesakes(name_key(community.name)))
+
+
+@cache.memoize(timeout=500)
+def _public_namesakes(key: str) -> list[int]:
+    """The ids of two public remote communities whose name reads as `key`, or fewer: enough to tell one from none."""
+    return list(db.session.scalars(select(Community.id).where(
+        _key_sql(Community.name) == key, Community.ap_id.isnot(None), Community.banned.is_(False),
+        Community.private.isnot(True)).order_by(Community.id).limit(2)))
 
 
 def subscribers(community) -> int:

@@ -1,0 +1,18 @@
+{#- The classic page around a community's rules. Apart from community_rules.html because a template that extends another
+    cannot choose not to. -#}
+{% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
+    {% extends 'themes/' + theme() + '/base.html' -%}
+{% else -%}
+    {% extends "base.html" -%}
+{% endif -%}
+{% block app_content %}
+{% set note_class, text_class = 'small text-muted', 'community_rules' -%}
+<div class="row">
+    <main class="col-12 col-lg-8 position-relative main_pane">
+        <h1 class="mt-2">{{ _('Rules of %(community)s', community=community.title) }}</h1>
+        <p class="text-muted">{{ host }}</p>
+        {% include 'community/_rules_body.html' %}
+        <p><a href="/c/{{ community_href(community) }}">{{ _('Back to the community') }}</a></p>
+    </main>
+</div>
+{% endblock %}

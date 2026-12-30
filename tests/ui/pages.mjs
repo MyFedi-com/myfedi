@@ -23,6 +23,7 @@ export const MODERN = [
   { name: 'channel', path: '/c/carpentry' },
   { name: 'show', path: '/c/joineryhour' },
   { name: 'merged', path: '/c/turning' },
+  { name: 'community-rules', path: '/community/turning@lathe.example/rules' },
   { name: 'communities', path: '/communities' },
   { name: 'topics', path: '/topics' },
   { name: 'explore', path: '/explore' },

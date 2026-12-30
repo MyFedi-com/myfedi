@@ -20,6 +20,7 @@ from redis.exceptions import LockNotOwnedError
 from sqlalchemy import text, Integer, func
 from sqlalchemy.exc import IntegrityError
 
+from app.activitypub.descriptions import description_from_ap
 from app.activitypub.fetch import fetch_object_capped, remote_object_to_json
 from app.activitypub.objects import count_collection, extract_domain_and_actor, find_hashtag_or_create, host_of, \
     post_count_collections, record_boost, remove_boost
@@ -1165,21 +1166,9 @@ def refresh_community_profile_task(community_id, activity_json=None):
                         if 'postUrlType' in activity_json and activity_json['postUrlType']:
                             community.post_url_type = activity_json['postUrlType']
 
-                    # The first of the two that is a string, so an unusable `summary` does not shadow `content`
-                    description_html = _as_text(activity_json.get('summary')) or \
-                        _as_text(activity_json.get('content')) or ''
+                    if described := description_from_ap(activity_json):
+                        community.description, community.description_html = described
 
-                    if description_html is not None and description_html != '':
-                        if not description_html.startswith('<'):  # PeerTube
-                            description_html = '<p>' + description_html + '</p>'
-                        community.description_html = allowlist_html(description_html)
-                        source_markdown = markdown_source(activity_json)
-                        if source_markdown is not None:
-                            community.description = source_markdown
-                            community.description_html = markdown_to_html(community.description)          # prefer Markdown if provided, overwrite version obtained from HTML
-                        else:
-                            community.description = html_to_text(community.description_html)
-                   
                     if remote and received_theme(activity_json.get('theme')):
                         community.theme = received_theme(activity_json.get('theme'))   # shipped names only
                     icon_changed = cover_changed = False
@@ -1750,23 +1739,11 @@ def actor_json_to_model(activity_json, address, server):
         community.instance_id = find_instance_id(server, shared_inbox=shared_inbox_of(activity_json))
         if get_setting('meme_comms_low_quality', False):
             community.low_quality = 'memes' in actor_name or 'shitpost' in actor_name
-        description_html = ''
-        description_html = _as_text(activity_json.get('summary')) or \
-            _as_text(activity_json.get('content')) or ''
-
         community.show_popular = db.session.get(Instance, community.instance_id).popular
         community.show_all = not db.session.get(Instance, community.instance_id).silenced
 
-        if description_html is not None and description_html != '':
-            if not description_html.startswith('<'):  # PeerTube
-                description_html = '<p>' + description_html + '</p>'
-            community.description_html = allowlist_html(description_html)
-            source_markdown = markdown_source(activity_json)
-            if source_markdown is not None:
-                community.description = source_markdown
-                community.description_html = markdown_to_html(community.description)          # prefer Markdown if provided, overwrite version obtained from HTML
-            else:
-                community.description = html_to_text(community.description_html)
+        if described := description_from_ap(activity_json):
+            community.description, community.description_html = described
 
         if received_theme(activity_json.get('theme')):
             community.theme = received_theme(activity_json.get('theme'))   # shipped names only

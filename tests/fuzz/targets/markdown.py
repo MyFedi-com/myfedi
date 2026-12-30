@@ -23,6 +23,7 @@ from app.discovery.credits import _document_urls, _normal_url, _urls_in
 from app.discovery.sources import is_hostname
 from app.instance.util import is_fedi_handle
 from app.markdown_extras import EnhancedImages, apply_enhanced_image_attributes
+from app.rules_text import rules_section, without_rules
 from app.storefront_links import canonicalise_text
 from app.utils import (COMMUNITY_PATTERN, FEED_PATTERN, LINK_PATTERN, PERSON_PATTERN, allowlist_html,
                        community_link_to_href, escape_img, escape_non_html_angle_brackets, feed_link_to_href,
@@ -583,6 +584,19 @@ def _reference_email(value: str) -> bool:
                 and all(label and set(label) <= _EMAIL_LABEL for label in labels))
 
 
+def check_rules_text(data: bytes) -> None:
+    """Taking the rules out of a cleaned description leaves two pieces as clean as the whole: re-serialising it must not
+    turn escaped text into markup. Without a rules section the description is returned untouched."""
+    cleaned = allowlist_html(_input_text(data), test_env={'fn_string': 'fn-test'})
+    rules, rest = rules_section(cleaned), without_rules(cleaned)
+    assert_allowlisted(rest)
+    if rules is None:
+        assert rest == cleaned, 'a description without rules was changed'
+    else:
+        assert_allowlisted(rules)
+        assert rules.strip(), 'an empty rules section was found'
+
+
 def check_redos_hostnames(data: bytes) -> None:
     """is_hostname, validate_email and is_fedi_handle, timed, each against an independent reading of its grammar."""
     text = _input_text(data)
@@ -608,6 +622,7 @@ TARGETS = [
     Target(name='microblog_html', check=check_microblog_html, surface='markdown', budget_ms=None, needs_app=False),
     Target(name='posting_warning_html', check=check_posting_warning_html, surface='markdown', budget_ms=None,
            needs_app=False),
+    Target(name='rules_text', check=check_rules_text, surface='markdown', budget_ms=None, needs_app=False),
     Target(name='enhanced_images', check=check_enhanced_images, surface='markdown', budget_ms=50,
            needs_app=False),
     Target(name='credit_urls', check=check_credit_urls, surface='text_patterns', budget_ms=None, needs_app=False),

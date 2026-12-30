@@ -116,8 +116,9 @@
     {% call side_card(post.community.title, 'about_community') %}
       <p>{{ community_link(post.community) }}</p>
       {% if post.community.description_html %}<div class="m-prose">{{ post.community.description_html|community_links|feed_links|safe }}</div>{% endif %}
+      <p><a href="{{ url_for('community.community_rules', actor=post.community.link()) }}" rel="nofollow" id="community_rules_link">{{ _('Rules of this community') }}</a></p>
       {% if mods and not post.community.private_mods -%}
-      <h3>{{ _('Moderators') }}</h3>
+      <h3>{% if name_is_shared(post.community) %}{{ _('Moderators on %(host)s', host=community_host(post.community)) }}{% else %}{{ _('Moderators') }}{% endif %}</h3>
       <ul class="m-list">{% for mod in mods %}<li>{{ username(mod, user_notes=user_notes) }}</li>{% endfor %}</ul>
       {% endif -%}
     {% endcall %}
