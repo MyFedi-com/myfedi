@@ -18,6 +18,7 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 
@@ -228,7 +229,7 @@ def test_what_is_published_has_no_metadata(media_probe_env, tmp_path):
                                            (OSError(28, 'No space left on device', '/secret/path'),
                                             'the metadata could not be removed')])
 def test_an_upload_whose_metadata_cannot_be_removed_is_not_published(media_probe_env, monkeypatch, error, reason):
-    def half_written(path, out_path, video):
+    def half_written(path, out_path, *args):
         with open(out_path, 'wb') as f:
             f.write(b'partial')
         raise error
@@ -915,13 +916,13 @@ def test_a_failed_release_does_not_hide_the_error_that_caused_it(media_probe_env
     assert 'the database went away' in caplog.text
 
 
-def reclaimed_while_probing(monkeypatch, post, then_raise=None):
-    """While this run is inside ffprobe, the sweep takes the upload back and a second run claims it: the media record
+def reclaimed_while_probing(monkeypatch, post, then_raise=None, during='run_ffprobe'):
+    """While this run is inside ffprobe (or `during`), the sweep takes the upload back and a second run claims it: the media record
     now carries the second run's token.
     """
-    real = media_tasks.run_ffprobe
+    real = getattr(media_tasks, during)
 
-    def probing(path):
+    def probing(*args):
         with Session(bind=db.engine) as other:
             row = other.get(Post, post.id)
             row.extensions = {**row.extensions, 'media': {**row.extensions['media'], 'status': 'probing',
@@ -929,8 +930,8 @@ def reclaimed_while_probing(monkeypatch, post, then_raise=None):
             other.commit()
         if then_raise is not None:
             raise then_raise
-        return real(path)
-    monkeypatch.setattr(media_tasks, 'run_ffprobe', probing)
+        return real(*args)
+    monkeypatch.setattr(media_tasks, during, probing)
 
 
 def assert_left_to_the_second_run(env, post, media_file):
@@ -951,6 +952,65 @@ def test_a_run_that_lost_its_claim_does_not_publish(media_probe_env, monkeypatch
     assert post.url.startswith(media_probe_env.app.config['SERVER_URL'])
 
 
+def while_cleaning(monkeypatch, action):
+    """Do `action` once the cleaned copy is made and before it replaces the upload."""
+    real = media_tasks.strip_metadata
+
+    def cleaning(*args):
+        real(*args)
+        action()
+    monkeypatch.setattr(media_tasks, 'strip_metadata', cleaning)
+
+
+def test_a_run_that_lost_its_claim_leaves_the_upload_as_it_is(media_probe_env, monkeypatch):
+    post = stored_post(media_probe_env)
+    media_file = media_local_path(post)
+    inode = os.stat(media_file).st_ino
+    reclaimed_while_probing(monkeypatch, post, during='strip_metadata')
+    assert_left_to_the_second_run(media_probe_env, run(post), media_file)
+    assert os.stat(media_file).st_ino == inode
+
+
+def test_a_video_deleted_while_it_is_cleaned_does_not_come_back(media_probe_env, monkeypatch):
+    post = stored_post(media_probe_env)
+    post_id, media_file = post.id, media_local_path(post)
+
+    def purge():
+        os.unlink(media_file)
+        with Session(bind=db.engine) as other:
+            other.execute(text('DELETE FROM post WHERE id = :id'), {'id': post_id})
+            other.commit()
+    while_cleaning(monkeypatch, purge)
+    probe_media(False, post_id)
+    db.session.expire_all()
+    assert db.session.get(Post, post_id) is None
+    assert files_on_disk() == [] and File.query.count() == 0 and media_probe_env.tasks == []
+
+
+def test_a_file_deleted_before_its_post_is_does_not_come_back(media_probe_env, monkeypatch):
+    post = stored_post(media_probe_env)
+    media_file = media_local_path(post)
+    while_cleaning(monkeypatch, lambda: os.unlink(media_file))
+    post = run(post)
+    assert_nothing_published(media_probe_env, post)
+    assert files_on_disk() == [] and File.query.count() == 0
+
+
+def test_deleting_a_posts_files_waits_for_the_run_that_replaces_them(media_probe_env):
+    post = stored_post(media_probe_env)
+    media_file = media_local_path(post)
+    with Session(bind=db.engine) as other:
+        other.execute(text('SELECT id FROM post WHERE id = :id FOR UPDATE'), {'id': post.id})
+        db.session.execute(text("SET LOCAL lock_timeout = '200ms'"))
+        with pytest.raises(OperationalError, match='lock timeout'):
+            post.delete_dependencies()
+        db.session.rollback()
+    assert os.path.isfile(media_file)
+    post.delete_dependencies()
+    db.session.commit()
+    assert not os.path.exists(media_file)
+
+
 def test_a_run_that_lost_its_claim_does_not_fail_the_post(media_probe_env, monkeypatch):
     post = stored_post(media_probe_env, 'video_mpeg4.mp4')
     media_file = media_local_path(post)
@@ -967,7 +1027,7 @@ def test_a_run_that_lost_its_claim_after_moving_to_s3_removes_only_its_thumbnail
     post = stored_post(media_probe_env)
     media_file = media_local_path(post)
     name = os.path.basename(media_file)
-    reclaimed_while_probing(monkeypatch, post)
+    reclaimed_while_probing(monkeypatch, post, during='upload_file_to_s3')
     post = run(post)
     assert_left_to_the_second_run(media_probe_env, post, media_file)
     keys = [o['Key'] for o in media_probe_s3.list_objects_v2(Bucket='pyfedi-test').get('Contents', [])]

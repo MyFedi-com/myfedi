@@ -2,8 +2,8 @@
 without one. The work runs in Celery tasks, and a video or audio file is decoded only by ffmpeg in its sandbox
 (app.shared.ffmpeg).
 
-- `probe_media` validates an upload, thumbnails it, removes its metadata, then publishes its post. `requeue_stuck_media` is the sweep that
-  recovers an upload whose task was lost.
+- `probe_media` validates an upload, thumbnails it, removes its metadata, then publishes its post.
+  `requeue_stuck_media` is the sweep that recovers an upload whose task was lost.
 - `make_renditions` makes a ready video's smaller copies.
 - `make_hls` packages the upload and those copies as HLS, while the admin offers it.
 - `video_thumbnail` gives a video post a picture of its own.
@@ -42,7 +42,7 @@ from app.shared.ffmpeg import (TRANSCODE_MAX_S, MediaToolError, extract_cover, e
                                strip_metadata, transcode, transcode_timeout)
 from app.shared.post import feature_published_post
 from app.shared.media import (COPY, FRAME, MEDIA_DIRECTORY, NEW, can_upload_media, media_local_path, media_of, queue_probe,
-                              video_thumbnail_kind, video_thumbnails_enabled, with_media, youtube_thumbnail_url)
+                              upload_byte_limit, video_thumbnail_kind, video_thumbnails_enabled, with_media, youtube_thumbnail_url)
 from app.shared.tasks import task_selector
 from app.shared.tasks.s3 import delete_from_s3
 from app.utils import can_create_post, ensure_directory_exists, get_recipient_language, get_setting, get_task_session, \
@@ -216,7 +216,12 @@ def _probe(post_id, token: str) -> None:
         except (OSError, Image.DecompressionBombError) as error:
             current_app.logger.warning(f'probe_media: post {post.id}: no thumbnail: {error!r}')
             raise MediaToolError('the thumbnail could not be made') from error
-        meta['bytes'] = _remove_metadata(post, path, kind)   # after the thumbnail: an audio file's cover art goes too
+        # After the thumbnail: an audio file's cover art goes too
+        size = _remove_metadata(post, path, probe, meta['codec'] if kind == MEDIA_KIND_VIDEO else None, token)
+        if size is None:
+            _abandon(post, thumbnail, written)
+            return
+        meta['bytes'] = size
         if store_files_in_s3():   # only once the file is known good and its thumbnail made
             media_url = _move_to_s3(post, path, thumbnail, written)
     except MediaToolError as error:
@@ -253,20 +258,39 @@ def _probe(post_id, token: str) -> None:
         _announce_post(post)
 
 
-def _remove_metadata(post, path: str, kind: str) -> int:
+def _remove_metadata(post, path: str, probe: dict, video_codec: str | None, token: str) -> int | None:
     """Replace the stored upload with a copy that has no metadata (`strip_metadata`), before its post is public; the copy's
-    size. Whole or not at all, so a run that dies here leaves a file the next one can probe."""
+    size, or None when this run no longer owns the upload. Whole or not at all, so a run that dies here leaves a file the
+    next one can probe. The copy may be as large as an upload, or as this one."""
     root, extension = os.path.splitext(path)
     clean = f'{root}_{gibberish(8)}{extension}'
+    audio_codecs = [stream.get('codec_name') for stream in probe['streams']
+                    if isinstance(stream, dict) and stream.get('codec_type') == 'audio']
+    kind = MEDIA_KIND_VIDEO if video_codec else MEDIA_KIND_AUDIO
     try:
-        strip_metadata(path, clean, kind == MEDIA_KIND_VIDEO)
-        os.replace(clean, path)
+        strip_metadata(path, clean, video_codec, audio_codecs, max(upload_byte_limit(kind), os.path.getsize(path)))
+        size = os.path.getsize(clean)
+        return size if _put_in_place(post, clean, path, token) else None
     except OSError as error:
         current_app.logger.warning(f'probe_media: post {post.id}: metadata not removed: {error!r}')
         raise MediaToolError('the metadata could not be removed') from error
     finally:
         _remove(clean)
-    return os.path.getsize(path)
+
+
+def _put_in_place(post, clean: str, path: str, token: str) -> bool:
+    """Move the cleaned copy over the upload, unless the claim is lost or the post's files are deleted; whether it did.
+    `Post.delete_dependencies` takes the same row lock before it unlinks, so a deleted video cannot come back."""
+    # Rolling a savepoint back frees the lock at once and keeps the thumbnail's row: the S3 upload comes next, and must
+    # not hold the post's row.
+    savepoint = db.session.begin_nested()
+    try:
+        ours = _holds_claim(post, token) and os.path.isfile(path)
+        if ours:
+            os.replace(clean, path)
+        return ours
+    finally:
+        savepoint.rollback()
 
 
 def _thumbnail(post, path, kind, probe, written) -> File | None:
@@ -344,10 +368,11 @@ def _move_to_s3(post, path, thumbnail, written) -> str:
 
 def _holds_claim(post, token: str) -> bool:
     """Whether this run still holds the claim, read under a row lock that the next commit releases: the sweep cannot
-    take the upload back between this check and the run's own ready or failed write."""
+    take the upload back between this check and the run's own ready or failed write. False for a post since purged."""
     db.session.flush()
     # The lock is taken by a plain select of the row: Post's joined eager loads refuse FOR UPDATE on a refresh
-    db.session.execute(select(Post.id).where(Post.id == post.id).with_for_update())
+    if db.session.execute(select(Post.id).where(Post.id == post.id).with_for_update()).first() is None:
+        return False
     db.session.refresh(post)
     media = media_of(post) or {}
     return media.get('status') == 'probing' and media.get('probing_since') == token

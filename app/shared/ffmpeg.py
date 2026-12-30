@@ -5,6 +5,9 @@ import os
 import resource
 import subprocess
 import time
+from contextlib import suppress
+
+from app.shared.picture_metadata import clean_picture
 
 PROBE_TIMEOUT_S = 60
 ADDRESS_SPACE_BYTES = 1024 * 1024 * 1024   # less is too tight for ffmpeg 7 on a phone-size video
@@ -120,16 +123,61 @@ def extract_cover(path: str, out_path: str) -> None:
     _require_image(out_path)
 
 
-def strip_metadata(path: str, out_path: str, video: bool) -> None:
+_IN_STREAM_METADATA = {'h264', 'av1'}   # VP9 has nowhere to keep any
+_WEBM_CODECS = {'vp8', 'vp9', 'av1', 'opus', 'vorbis'}
+
+
+def strip_metadata(path: str, out_path: str, video_codec: str | None, audio_codecs: list, max_bytes: int) -> None:
     """Copy an upload to `out_path`, in the format its extension names, without what the recording device or editor wrote
-    beside the sound and picture: position, date, device, tags and comments. Only sound, chapters with their titles and, for a `video`, its
-    first picture stream are kept, never encoded again; cover art goes, as a photo carries metadata of its own, and so do
-    data streams, where some cameras log their position. The rotation is kept: it is part of the picture stream. An MP4's
-    index goes first, so that a browser can start before it has the whole file."""
-    streams = ['-map', '0:V:0'] if video else []
-    index_first = ['-movflags', '+faststart'] if out_path.endswith(('.mp4', '.mov', '.m4a')) else []
+    beside the sound and picture or inside the picture stream: position, date, device, tags and comments. Only sound,
+    chapters with their titles and, given a `video_codec` (None for an audio file), the first picture stream are kept,
+    never encoded again, with its closed captions and rotation. Cover art goes, as a photo carries metadata of its own,
+    and so do data streams, where some cameras log their position. MediaToolError for a copy over `max_bytes`: a crafted
+    file could otherwise grow far past the upload limit."""
+    webm = out_path.endswith('.webm')
+    if video_codec not in _IN_STREAM_METADATA:
+        _copy_streams(path, out_path, video_codec, max_bytes, webm and not _WEBM_CODECS.issuperset(audio_codecs))
+        return
+    if not webm:
+        _copy_streams(path, out_path, video_codec, max_bytes)
+        _clean_picture(out_path, video_codec)
+        return
+    between = out_path + '.mp4'   # the picture is cleaned in an MP4, whose packets ffprobe can place
+    try:
+        _copy_streams(path, between, video_codec, max_bytes)
+        _clean_picture(between, video_codec)
+        _copy_streams(between, out_path, video_codec, max_bytes,
+                      not _WEBM_CODECS.issuperset([video_codec, *audio_codecs]))
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(between)
+
+
+def _copy_streams(path: str, out_path: str, video_codec: str | None, max_bytes: int, matroska: bool = False) -> None:
+    """`strip_metadata`'s copy, without what is beside the streams. `matroska` for a WebM file whose codecs ffmpeg's WebM
+    writer refuses, such as H.264, which browsers record and play in WebM. An MP4's index goes first, so that a browser
+    can start before it has the whole file."""
+    streams = ['-map', '0:V:0'] if video_codec else []
+    container = ['-movflags', '+faststart'] if out_path.endswith(('.mp4', '.mov', '.m4a')) else []
+    if matroska:
+        container = ['-f', 'matroska']
     _run(['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, '-i', 'file:' + path, *streams, '-map', '0:a?',
-          '-map_metadata:g', '-1', '-map_metadata:s', '-1', '-c', 'copy', *index_first, '-y', 'file:' + out_path], (path, out_path))
+          '-map_metadata:g', '-1', '-map_metadata:s', '-1', '-c', 'copy', *container,
+          '-fs', str(max_bytes + 1), '-y', 'file:' + out_path], (path, out_path))
+    if os.path.getsize(out_path) > max_bytes:
+        raise MediaToolError('the file is too large without its metadata')
+
+
+def _clean_picture(path: str, video_codec: str) -> None:
+    """Clean an MP4's picture stream in place (app.shared.picture_metadata)."""
+    out = _run(['ffprobe', '-v', 'error', '-select_streams', 'V:0', '-show_entries', 'stream=nal_length_size:packet=pos,size',
+                '-print_format', 'json', *_INPUT_LIMITS, 'file:' + path], (path,))
+    try:
+        found = json.loads(out)
+        packets = [(int(packet['pos']), int(packet['size'])) for packet in found['packets']]
+        clean_picture(path, video_codec, packets, int(found['streams'][0].get('nal_length_size', 4)))
+    except (ValueError, KeyError, IndexError) as error:
+        raise MediaToolError('the picture stream was unreadable') from error
 
 
 def transcode_timeout(duration_s: int) -> int:

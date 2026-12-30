@@ -3,6 +3,7 @@ and renditions, and the retry for colour labels the standard reserves. The tests
 tests/fixtures/media, or a fake subprocess.run where the command itself is what matters.
 """
 import os
+import re
 import subprocess
 
 import pytest
@@ -294,6 +295,13 @@ POSITION = '+48.8584+002.2945/'
 TAGS = {'location': POSITION, 'comment': 'filmed at home', 'title': 'IMG_0001', 'creation_time': '2026-01-02T03:04:05Z'}
 
 
+def strip(source, clean, video, max_bytes=10 ** 9):
+    """`strip_metadata` told what the file holds, as the probe tells it."""
+    streams = run_ffprobe(source)['streams'] if not source.endswith('not_media.mp4') else []
+    codecs = {kind: [s['codec_name'] for s in streams if s['codec_type'] == kind] for kind in ('video', 'audio')}
+    strip_metadata(source, clean, (codecs['video'] + ['h264'])[0] if video else None, codecs['audio'], max_bytes)
+
+
 def tagged(tmp_path, fixture, *output):
     """A copy of `fixture` that carries TAGS, on the file and on its sound."""
     path = tmp_path / ('tagged' + os.path.splitext(fixture)[1])
@@ -308,7 +316,7 @@ def tagged(tmp_path, fixture, *output):
 def test_strip_metadata_leaves_the_sound_and_picture_alone(tmp_path, fixture):
     source, clean = tagged(tmp_path, fixture), str(tmp_path / ('clean' + os.path.splitext(fixture)[1]))
     video = fixture.startswith('video')
-    strip_metadata(source, clean, video)
+    strip(source, clean, video)
     before, after = run_ffprobe(source), run_ffprobe(clean)
     for value in (POSITION, 'filmed at home', 'IMG_0001', '2026-01-02'):
         assert value in str(before) and value not in str(after)
@@ -319,7 +327,7 @@ def test_strip_metadata_leaves_the_sound_and_picture_alone(tmp_path, fixture):
 
 def test_strip_metadata_puts_an_mp4s_index_first(tmp_path):
     clean = tmp_path / 'clean.mp4'
-    strip_metadata(tagged(tmp_path, 'video_h264.mp4'), str(clean), True)
+    strip(tagged(tmp_path, 'video_h264.mp4'), str(clean), True)
     content = clean.read_bytes()
     assert content.index(b'moov') < content.index(b'mdat')
 
@@ -328,7 +336,7 @@ def test_strip_metadata_keeps_a_phone_videos_rotation(tmp_path):
     turned, clean = tmp_path / 'turned.mov', tmp_path / 'clean.mov'
     make_media('-display_rotation', '90', '-i',
                os.path.join(FIX, 'video_h264.mp4'), '-c', 'copy', '-y', str(turned))
-    strip_metadata(str(turned), str(clean), True)
+    strip(str(turned), str(clean), True)
     rotations = [[side.get('rotation') for s in run_ffprobe(str(path))['streams'] for side in s.get('side_data_list', [])]
                  for path in (turned, clean)]
     assert rotations[0] == rotations[1] == [90]
@@ -340,11 +348,104 @@ def test_strip_metadata_keeps_chapters(tmp_path):
     source, clean = tmp_path / 'source.mp3', tmp_path / 'clean.mp3'
     make_media('-i', os.path.join(FIX, 'audio.mp3'), '-i', str(chapters),
                '-map', '0:a', '-map_chapters', '1', '-c', 'copy', '-y', str(source))
-    strip_metadata(str(source), str(clean), False)
+    strip(str(source), str(clean), False)
     assert b'Opening' in clean.read_bytes()
 
 
 def test_strip_metadata_of_a_broken_file_raises_without_its_path(tmp_path):
     with pytest.raises(MediaToolError) as error:
-        strip_metadata(os.path.join(FIX, 'not_media.mp4'), str(tmp_path / 'clean.mp4'), True)
+        strip(os.path.join(FIX, 'not_media.mp4'), str(tmp_path / 'clean.mp4'), True)
     assert FIX not in str(error.value) and str(tmp_path) not in str(error.value)
+
+
+def test_strip_metadata_removes_what_h264_carries_inside_the_picture(tmp_path):
+    source, clean = tmp_path / 'source.mp4', tmp_path / 'clean.mp4'
+    make_media('-i', os.path.join(FIX, 'video_h264.mp4'), '-c', 'copy', '-bsf:v',
+               'h264_metadata=sei_user_data=086f3693-b7b3-4f2c-9653-21492feee5b8+48.8584N', '-y', str(source))
+    assert b'48.8584N' in source.read_bytes()
+    strip(str(source), str(clean), True)
+    assert b'48.8584N' not in clean.read_bytes()
+    extract_frame(str(clean), 0.5, str(tmp_path / 'f.jpg'))   # it still plays
+
+
+NOTE = b'48.8584N'
+CAPTION = b'\xb5\x00\x31GA94\x03\x41\xff\xfc\x94\x20\xff'   # one CEA-608 pair in ATSC's wrapping
+UUID = bytes.fromhex('086f3693b7b34f2c965321492feee5b8')
+
+
+def captioned(tmp_path, codec, extension):
+    """A video whose every picture carries CAPTION and, beside it, NOTE as an editor's user data. The units are put in the
+    raw stream, which ffmpeg then packs."""
+    raw, marked = tmp_path / f'raw.{codec}', tmp_path / f'marked.{codec}'
+    path = tmp_path / f'source{extension}'
+    if codec == 'h264':
+        make_media('-i', os.path.join(FIX, 'video_h264.mp4'), '-an', '-c', 'copy', '-f', 'h264', '-y', str(raw))
+        messages = b''.join(bytes([kind, len(payload)]) + payload for kind, payload in ((4, CAPTION), (5, UUID + NOTE)))
+        unit = b'\0\0\1\x06' + messages + b'\x80'
+        marked.write_bytes(re.sub(rb'\x00\x00\x01(?=[\x65\x41\x61\x01\x21])', lambda found: unit + found.group(), raw.read_bytes()))
+        demuxer = 'h264'
+    else:
+        make_media('-f', 'lavfi', '-i', 'testsrc=size=64x64:rate=10:duration=0.5', '-c:v', 'libaom-av1', '-cpu-used', '8',
+                   '-pix_fmt', 'yuv420p', '-f', 'obu', '-y', str(raw))
+        units = b''.join(bytes([0x2a, len(payload)]) + payload
+                         for payload in (b'\x04' + CAPTION + b'\x80', b'\x04\xb5\x00\x99' + NOTE + b'\x80'))
+        # After each picture's temporal delimiter, and for the first, after the sequence header that follows it
+        content = raw.read_bytes()
+        header = re.match(rb'\x12\x00\x0a(.)', content, re.DOTALL).end() + content[3]
+        marked.write_bytes(content[:header] + units + content[header:].replace(b'\x12\x00', b'\x12\x00' + units))
+        demuxer = 'obu'
+    timed = tmp_path / 'timed.mp4'   # a raw stream has no timestamps, which Matroska needs
+    make_media('-f', demuxer, '-r', '10', '-i', str(marked), '-c', 'copy', '-y', str(timed))
+    make_media('-i', str(timed), '-c', 'copy', '-f', 'mp4' if extension == '.mp4' else 'matroska', '-y', str(path))
+    return path
+
+
+@pytest.mark.parametrize('extension', ['.mp4', '.webm'])
+@pytest.mark.parametrize('codec', ['h264', 'av1'])
+def test_strip_metadata_keeps_captions_and_removes_the_rest_of_what_the_picture_carries(tmp_path, codec, extension):
+    source, clean = captioned(tmp_path, codec, extension), tmp_path / f'clean{extension}'
+    pictures = source.read_bytes().count(CAPTION)
+    assert pictures >= 5 and source.read_bytes().count(NOTE) >= pictures
+
+    strip(str(source), str(clean), True)
+
+    content = clean.read_bytes()
+    assert content.count(CAPTION) == pictures and NOTE not in content
+    assert [s['codec_name'] for s in run_ffprobe(str(clean))['streams']] == [codec]
+    assert sorted(p.name for p in tmp_path.iterdir() if 'clean' in p.name) == [clean.name]
+    frames = [subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'framemd5', '-'], check=True,  # noqa: S603, S607 - our files
+                             capture_output=True).stdout.splitlines() for path in (source, clean)]
+    assert [line.split(b',')[-1] for line in frames[0]] == [line.split(b',')[-1] for line in frames[1]]
+
+
+@pytest.mark.parametrize('answer', [b'not json', b'{}', b'{"packets": [], "streams": []}',
+                                    b'{"packets": [{"pos": "N/A", "size": "1"}], "streams": [{}]}',
+                                    b'{"packets": [{"pos": "0", "size": "99999999"}], "streams": [{}]}'])
+def test_a_picture_that_cannot_be_read_is_refused(monkeypatch, tmp_path, answer):
+    real = subprocess.run
+
+    def fake_run(cmd, **kwargs):
+        done = real(cmd, **kwargs)
+        return subprocess.CompletedProcess(cmd, 0, stdout=answer, stderr=b'') if cmd[0] == 'ffprobe' else done
+    monkeypatch.setattr(ffmpeg.subprocess, 'run', fake_run)
+    with pytest.raises(MediaToolError, match='picture stream was unreadable'):
+        strip_metadata(os.path.join(FIX, 'video_h264.mp4'), str(tmp_path / 'clean.mp4'), 'h264', ['aac'], 10 ** 9)
+
+
+def test_strip_metadata_keeps_h264_in_a_webm_file(tmp_path):
+    source, clean = tmp_path / 'source.webm', tmp_path / 'clean.webm'
+    make_media('-i', os.path.join(FIX, 'video_h264.mp4'), '-c', 'copy', '-metadata', f'location={POSITION}',
+               '-f', 'matroska', '-y', str(source))
+    strip(str(source), str(clean), True)
+    after = run_ffprobe(str(clean))
+    assert [s['codec_name'] for s in after['streams']] == ['h264', 'aac'] and POSITION not in str(after)
+
+
+def test_a_copy_larger_than_allowed_is_refused(tmp_path):
+    source, clean = str(tmp_path / 'source.mp4'), tmp_path / 'clean.mp4'
+    make_media('-f', 'lavfi', '-i', 'testsrc2=size=640x360:duration=2', '-c:v', 'libx264', '-qp', '10', '-preset', 'ultrafast',
+               '-pix_fmt', 'yuv420p', '-y', source)
+    with pytest.raises(MediaToolError, match='too large'):
+        strip(source, str(clean), True, max_bytes=200_000)
+    assert clean.stat().st_size < os.path.getsize(source) / 2   # ffmpeg stopped soon after the limit
+    strip(source, str(clean), True, max_bytes=os.path.getsize(source))

@@ -170,6 +170,7 @@ def test_every_extension_sniffing_predicate_checks_the_scheme_first():
         ('app/shared/post_images.py', '_make_image_sizes'),
         # The local path of a stored upload's copy, asked only which container ffmpeg writes.
         ('app/shared/ffmpeg.py', 'strip_metadata'),
+        ('app/shared/ffmpeg.py', '_copy_streams'),
     }
 
     unguarded = [row for row in _extension_sniffing_functions()

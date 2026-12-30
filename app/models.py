@@ -2909,6 +2909,8 @@ class Post(db.Model):
         owns_media = media_of(self) is not None and self.is_local()
         local_media = media_local_path(self)  # only the strict stored name is ever unlinked
         if local_media:
+            # An upload being processed is replaced under this lock (app.shared.tasks.media): it must not come back after
+            db.session.execute(select(Post.id).where(Post.id == self.id).with_for_update())
             for path in [local_media] + [rendition_name(local_media, side) for side in RENDITION_SIDES] + \
                     hls_names(local_media):
                 with suppress(FileNotFoundError):
