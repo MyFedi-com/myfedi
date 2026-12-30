@@ -98,6 +98,8 @@ After the client-app APIs (2026-11-12 and 2026-11-13, 43 commits):
   site profile, and the source link is also what nodeinfo and the Mastodon API
   report (`b65b4fd6`).
 - Optional HLS copies of uploaded videos, off by default (`8e94a322`).
+- Uploaded video and audio lose their metadata (position, device, date, tags, embedded cover art) before the post is
+  published, without being encoded again. Files uploaded before this change keep theirs.
 - PeerTube's My videos and video reports, for P2Play (`c9683362`).
 - The app harness gives every test a clean PieFed and puts it back afterwards,
   and drives every app it lists, Moshidon and P2Play included.

@@ -2,7 +2,7 @@
 without one. The work runs in Celery tasks, and a video or audio file is decoded only by ffmpeg in its sandbox
 (app.shared.ffmpeg).
 
-- `probe_media` validates an upload, thumbnails it, then publishes its post. `requeue_stuck_media` is the sweep that
+- `probe_media` validates an upload, thumbnails it, removes its metadata, then publishes its post. `requeue_stuck_media` is the sweep that
   recovers an upload whose task was lost.
 - `make_renditions` makes a ready video's smaller copies.
 - `make_hls` packages the upload and those copies as HLS, while the admin offers it.
@@ -39,7 +39,7 @@ from app.models import CommunityMember, File, Notification, Post, utcnow
 from app.media_paths import HLS_SETTING, RENDITION_SIDES, hls_directory, hls_names, rendition_name, renditions_of, s3_key_from_url, served_path
 from app.models import federation_base
 from app.shared.ffmpeg import (TRANSCODE_MAX_S, MediaToolError, extract_cover, extract_frame, hls_package, run_ffprobe,
-                               transcode, transcode_timeout)
+                               strip_metadata, transcode, transcode_timeout)
 from app.shared.post import feature_published_post
 from app.shared.media import (COPY, FRAME, MEDIA_DIRECTORY, NEW, can_upload_media, media_local_path, media_of, queue_probe,
                               video_thumbnail_kind, video_thumbnails_enabled, with_media, youtube_thumbnail_url)
@@ -167,7 +167,7 @@ def _release(post_id, token: str) -> None:
 
 @celery.task
 def probe_media(send_async, post_id):
-    """Celery task: validate, thumbnail and publish the upload of `post_id`. Queue it with `queue_probe`.
+    """Celery task: validate, thumbnail, clean and publish the upload of `post_id`. Queue it with `queue_probe`.
 
     The run claims the upload first, so a second delivery of the task leaves it alone. An unexpected error puts the
     upload back to processing and is raised.
@@ -216,6 +216,7 @@ def _probe(post_id, token: str) -> None:
         except (OSError, Image.DecompressionBombError) as error:
             current_app.logger.warning(f'probe_media: post {post.id}: no thumbnail: {error!r}')
             raise MediaToolError('the thumbnail could not be made') from error
+        meta['bytes'] = _remove_metadata(post, path, kind)   # after the thumbnail: an audio file's cover art goes too
         if store_files_in_s3():   # only once the file is known good and its thumbnail made
             media_url = _move_to_s3(post, path, thumbnail, written)
     except MediaToolError as error:
@@ -250,6 +251,22 @@ def _probe(post_id, token: str) -> None:
         task_selector('make_hls', post_id=post.id)
     if published:
         _announce_post(post)
+
+
+def _remove_metadata(post, path: str, kind: str) -> int:
+    """Replace the stored upload with a copy that has no metadata (`strip_metadata`), before its post is public; the copy's
+    size. Whole or not at all, so a run that dies here leaves a file the next one can probe."""
+    root, extension = os.path.splitext(path)
+    clean = f'{root}_{gibberish(8)}{extension}'
+    try:
+        strip_metadata(path, clean, kind == MEDIA_KIND_VIDEO)
+        os.replace(clean, path)
+    except OSError as error:
+        current_app.logger.warning(f'probe_media: post {post.id}: metadata not removed: {error!r}')
+        raise MediaToolError('the metadata could not be removed') from error
+    finally:
+        _remove(clean)
+    return os.path.getsize(path)
 
 
 def _thumbnail(post, path, kind, probe, written) -> File | None:

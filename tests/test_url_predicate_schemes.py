@@ -168,6 +168,8 @@ def test_every_extension_sniffing_predicate_checks_the_scheme_first():
         # A `source_url` already stored and already fetched, asked only how to resize it. Its scheme was checked when it
         # was stored.
         ('app/shared/post_images.py', '_make_image_sizes'),
+        # The local path of a stored upload's copy, asked only which container ffmpeg writes.
+        ('app/shared/ffmpeg.py', 'strip_metadata'),
     }
 
     unguarded = [row for row in _extension_sniffing_functions()

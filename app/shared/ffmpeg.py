@@ -120,6 +120,18 @@ def extract_cover(path: str, out_path: str) -> None:
     _require_image(out_path)
 
 
+def strip_metadata(path: str, out_path: str, video: bool) -> None:
+    """Copy an upload to `out_path`, in the format its extension names, without what the recording device or editor wrote
+    beside the sound and picture: position, date, device, tags and comments. Only sound, chapters with their titles and, for a `video`, its
+    first picture stream are kept, never encoded again; cover art goes, as a photo carries metadata of its own, and so do
+    data streams, where some cameras log their position. The rotation is kept: it is part of the picture stream. An MP4's
+    index goes first, so that a browser can start before it has the whole file."""
+    streams = ['-map', '0:V:0'] if video else []
+    index_first = ['-movflags', '+faststart'] if out_path.endswith(('.mp4', '.mov', '.m4a')) else []
+    _run(['ffmpeg', '-nostdin', '-v', 'error', *_INPUT_LIMITS, '-i', 'file:' + path, *streams, '-map', '0:a?',
+          '-map_metadata:g', '-1', '-map_metadata:s', '-1', '-c', 'copy', *index_first, '-y', 'file:' + out_path], (path, out_path))
+
+
 def transcode_timeout(duration_s: int) -> int:
     """The seconds one rendition of a video of this length may take."""
     return min(TRANSCODE_MAX_S, TRANSCODE_BASE_S + duration_s * TRANSCODE_PER_SECOND)
