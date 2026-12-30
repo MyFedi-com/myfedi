@@ -10,13 +10,16 @@
     <script type="module" src="{{ url_for('static', filename='js/anoobis.js', changed=getmtime('js/anoobis.js')) }}" nonce="{{ nonce }}"></script>
 </head>
 <body bgcolor="black" text="white" link="white" vlink="white">
+    {#- Tor Browser's safer modes run no script, and its users share addresses: the onion asks for no check. -#}
+    {% macro onion_offer() %}{% if onion_page %}{{ _('In Tor Browser, you can read this page without the check at our onion address:') }}
+            <a href="{{ onion_page }}">{{ onion_page }}</a>{% endif %}{% endmacro %}
     <main id="anoobis" align="center" data-token="{{ challenge.token }}" data-salt="{{ challenge.salt }}"
           data-bits="{{ challenge.bits }}" data-next="{{ next }}" data-pass="{{ url_for('main.anoobis_pass') }}">
         <p id="anoobis-wait" role="status">{{ _('Checking that this is a browser, one moment...') }}</p>
         <p id="anoobis-failed" hidden>{{ _('This browser could not finish the check.') }}
-            <a href="{{ url_for('auth.login') }}">{{ _('Log in') }}</a></p>
+            <a href="{{ url_for('auth.login') }}">{{ _('Log in') }}</a> {{ onion_offer() }}</p>
         <noscript><p>{{ _('This site checks that visitors are browsers, which needs JavaScript. Turn it on to read on, or log in.') }}
-            <a href="{{ url_for('auth.login') }}">{{ _('Log in') }}</a></p></noscript>
+            <a href="{{ url_for('auth.login') }}">{{ _('Log in') }}</a> {{ onion_offer() }}</p></noscript>
         {#- The trap (app/anoobis.py): hidden from people and from assistive technology, disallowed in robots.txt. -#}
         {% if trap %}<a href="{{ url_for('main.anoobis_more', t=trap) }}" hidden aria-hidden="true" tabindex="-1">{{ _('More') }}</a>{% endif %}
     </main>

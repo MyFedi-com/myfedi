@@ -8,7 +8,8 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.models import Site
+from app.models import Site, SiteDomain
+from app.storefront import clear_domain_cache
 from app.utils import is_safe_redirect_target
 
 
@@ -135,3 +136,20 @@ class TestThePageItself:
         assert re.search(r'data-token="[^"]{20,}" data-salt="[0-9a-f]{32}"\s+data-bits="17" '
                          r'data-next="/c/news" data-pass="/anoobis/pass"', html)
         assert 'js/anoobis.js' in html and 'noscript' in html
+
+    def test_without_an_onion_domain_none_is_offered(self, env):
+        assert '.onion' not in served(env, '/c/news').get_data(as_text=True)
+
+    @pytest.mark.parametrize('next_value, path', [('/c/news?page=2', '/c/news?page=2'), ('?x=1', '/'),
+                                                  ('https://test.piefed.local/c/news', '/')])
+    def test_the_onion_is_offered_without_script_and_when_the_check_fails(self, env, next_value, path):
+        db.session.add(SiteDomain(domain='abc.onion', scheme='http', federates=False, is_onion=True))
+        db.session.commit()
+        clear_domain_cache()
+
+        html = served(env, next_value).get_data(as_text=True)
+
+        link = f'<a href="http://abc.onion{path}">http://abc.onion{path}</a>'
+        assert html.count(link) == 2
+        assert link in re.search(r'<noscript>.*?</noscript>', html, re.DOTALL).group()
+        assert link in re.search(r'<p id="anoobis-failed" hidden>.*?</p>', html, re.DOTALL).group()

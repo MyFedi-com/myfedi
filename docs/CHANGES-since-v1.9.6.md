@@ -2905,6 +2905,8 @@ choice, the owner ruled.
   (Tor Browser's safer modes run no script), the allowlist of link previewers and search engines grows (Misskey,
   Sharkey, Akkoma, GoToSocial, Bluesky, Slack, Telegram, WhatsApp and others), and the page says what to do without
   JavaScript (`app/anoobis.py`).
+- **The bot challenge offers the onion.** On a site with an onion domain, the challenge page links to the requested page
+  there, for a visitor without JavaScript or whose browser fails the check (Tor Browser's safest mode runs no script).
 - **The bot challenge can ask a classifier, and send crawlers to a tarpit.** Optional: with
   `ANOOBIS_CLASSIFIER_URL` set, each signed-out request to a guarded page is classed by an external service as
   likely-human (challenged), likely-legitimate-bot (served) or likely-malicious (redirected to `ANOOBIS_TARPIT_URL`,

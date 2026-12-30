@@ -232,6 +232,11 @@ def default_domain() -> DomainInfo:
     return next((row for row in domain_rows() if row.is_default), primary_domain())
 
 
+def onion_domain() -> DomainInfo | None:
+    """This site's onion domain, for a clearnet page that offers it; None when it has none."""
+    return next((row for row in domain_rows() if row.is_onion), None)
+
+
 def domain_by_id(site_domain_id: int | None) -> DomainInfo:
     """The row with this id; the primary domain for None or an id no row has (a row since removed)."""
     return next((row for row in domain_rows() if row.id == site_domain_id), None) or primary_domain()

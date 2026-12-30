@@ -55,6 +55,10 @@ within 0.25 s, a status other than 200, an answer of the wrong shape) falls back
 most once a minute. A `/v1/trap` call that fails still sends the client to the tarpit: only a crawler that ignores
 robots.txt and reads links hidden from people follows that link.
 
+A classifier should not call a client malicious only for being Tor Browser: it follows an older Firefox release, and its
+users share exit addresses and one user agent. When the site has an onion domain, the challenge page links to the same
+page there, for a visitor without JavaScript or whose browser fails the check; onion visitors are not challenged.
+
 The hidden link appears only when both `ANOOBIS_CLASSIFIER_URL` and `ANOOBIS_TARPIT_URL` are set; otherwise
 `/anoobis/more` is a 404.
 
