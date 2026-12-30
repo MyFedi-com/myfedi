@@ -36,7 +36,9 @@
                             <summary>{{ _('Which communities') }}</summary>
                             <ul class="list-unstyled mb-0">
                                 {% for member in merged_members -%}
-                                    <li><a href="/c/{{ member.link() }}">{{ member.lemmy_link() }}</a></li>
+                                    <li><a href="/c/{{ member.link() }}">{{ member.lemmy_link() }}</a>
+                                        {%- if not member.is_local() %} · <a href="{{ member.public_url() }}" rel="nofollow noopener">{{ _('View on original server') }}<span class="visually-hidden"> ({{ merged_page.hosts[member.id] }})</span></a>{% endif %}
+                                        {%- if not merged_page.retention and member.content_retention != -1 %} <span class="small text-muted">{{ _('Posts older than %(number)s days will be removed.', number=member.content_retention) }}</span>{% endif %}</li>
                                 {% endfor -%}
                             </ul>
                         </details>
@@ -144,12 +146,16 @@
                       {{ _('This community is private and only visible to members.') }}
                     </p>
                 {% endif -%}
+                {% if merged_page -%}
+                    {% include 'community/_merged_about.html' %}
+                {% else -%}
                 {% if community.new_mods_wanted or (community.is_local() and community.un_moderated) -%}
                     <p class="border bg-body-secondary border-secondary rounded-pill text-center px-3 py-1">
                         {{ _('This community needs more moderators. Contact the %(instance_name)s admin team to apply.', instance_name=community.ap_domain) }}
                     </p>
                 {% endif -%}
                 {{ community.description_html|community_links|feed_links|safe if community.description_html else '' }}
+                {% endif -%}
                 {% if not view_actor and (current_user.is_authenticated or (community_flair and len(community_flair) > 0)) -%}
                     <hr>
                     <h3>{{ _('Flair') }}</h3>
@@ -159,9 +165,13 @@
                     <a href="{{ url_for('community.community_my_flair', actor=community.link()) }}">{{ _('Set my flair')}}</a></p>
                 {% endif %}
                 {% if not (community.private and (current_user.is_anonymous or not community.is_member(current_user))) -%}
+                    {% if not merged_page -%}
+                    {% if post -%}
+                        <p><a href="{{ url_for('community.community_rules', actor=community.link()) }}" rel="nofollow" id="community_rules_link">{{ _('Rules of this community') }}</a></p>
+                    {% endif -%}
                     {% if len(mods) > 0 and not community.private_mods -%}
                         <hr><a href="/modlog?communities={{ community.id }}" class="modlog_link">{{ _('Modlog') }}</a>
-                        <h3>{{ _('Moderators') }}</h3>
+                        <h3>{% if post and name_is_shared(community) %}{{ _('Moderators on %(host)s', host=community_host(community)) }}{% else %}{{ _('Moderators') }}{% endif %}</h3>
                         <ul class="moderator_list">
                             {% for mod in mods -%}
                                 <li>{{ render_username(mod, current_user=current_user, low_bandwidth=low_bandwidth, admin_ids=admin_ids, user_notes=user_notes) }}</li>
@@ -188,6 +198,7 @@
                             <li><p><a href="{{ url_for('community.fixup_from_remote', actor=community.ap_id) }}">{{ _("Refresh community information from remote") }}</a></p></li>
                         </ul>
                     {% endif -%}
+                    {% endif -%}
                     {% set themed = theme_community(community) -%}
                     {% if (current_user.allow_community_themes or current_user.is_anonymous)and not low_bandwidth and themed and themed.theme and theme_stylesheet_url(themed.theme) -%}
                         <hr>
@@ -202,6 +213,7 @@
                         {% endif %}
                         <hr>
                     {% endif %}
+                    {% if not merged_page -%}
                     <div>
                         <span class="badge text-bg-secondary">{{ ngettext('%(count)s Subscriber', '%(count)s Subscribers', round_invisible_digits(community.total_subscriptions_count if community.total_subscriptions_count else community.subscriptions_count), count=community.humanize_subscribers(total=True)) }}</span>
                         <span class="badge text-bg-secondary">{{ ngettext('%(count)s Local Subscriber', '%(count)s Local Subscribers', round_invisible_digits(community.subscriptions_count), count=community.humanize_subscribers(total=False)) }}</span>
@@ -216,6 +228,7 @@
                         <span class="badge text-bg-secondary" title="{{ _('Active users in the past month') }}">{{ ngettext('%(count)s Monthly User', '%(count)s Monthly Users', round_invisible_digits(community.active_monthly), count=humanize_number(community.active_monthly)) }}</span>
                         <span class="badge text-bg-secondary" title="{{ _('Active users in the past 6 months') }}">{{ ngettext('%(count)s User / 6 Months', '%(count)s Users / 6 Months', round_invisible_digits(community.active_6monthly), count=humanize_number(community.active_6monthly)) }}</span>
                     </div>
+                    {% endif -%}
                     {% if rss_feed -%}
                     <p class="mt-2 mb-0">
                         <a class="no-underline" href="{{ rss_feed }}" rel="nofollow"><span class="fe fe-rss"></span> {{ _('RSS feed') }}</a>

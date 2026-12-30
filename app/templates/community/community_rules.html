@@ -1,0 +1,7 @@
+{#- One community's rules (community.community_rules): a page, or for htmx the part a sidebar opens in place. -#}
+{% set note_class, text_class = 'small text-muted', 'community_rules' -%}
+{% if request.headers.get('HX-Request') -%}
+{% include 'community/_rules_body.html' %}
+{%- else -%}
+{% include 'community/_rules_page.html' %}
+{%- endif %}

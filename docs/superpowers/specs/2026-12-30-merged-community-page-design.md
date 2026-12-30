@@ -1,6 +1,6 @@
 # The merged community page as one community
 
-Date: 2026-12-30. Status: approved by the Owner, 2026-12-30, with all six proposals. The Owner's rulings are in §3;
+Date: 2026-12-30. Status: approved by the Owner, 2026-12-30, with all six proposals; phase 1 built 2026-12-30. The Owner's rulings are in §3;
 what this spec proposed and the Owner then approved is marked **P1** to **P6** and listed in §10. Extends "The merged
 view" in `2026-11-19-plain-community-names-design.md`, whose row "Header, sidebar, moderators, rules, events, actions:
 the first member's" this replaces.
@@ -65,7 +65,8 @@ community.
   - The page's preview picture (`og:image`) is the banner shown.
 - **Counts (R2).** "N members here" is the number of distinct people with an account here who belong to at least one
   member, counted as `recount_subscribers` counts them (no bots, nobody banned). "N here this week" is the distinct
-  people who posted, replied or voted in any member, by the query the nightly job uses, over all the members at once.
+  people who posted, replied or voted in any member, counting the same activity the nightly job counts. The job fills
+  a temporary table for every community, so the page has a query of its own, and a test holds the two equal.
   - Other servers report totals only, which cannot be checked for overlap, so they are not shown or added.
   - The counts are kept for an hour, by the set of members (**P2**).
 - **Join and Leave (R4).** In none: Join, as now. In some: "Join the other N", as now, and Leave. In all: Leave.
@@ -103,7 +104,9 @@ is an ordinary page.
 - It fetches the community's actor document from its own server with `fetch_object_capped` (guarded against private
   addresses, capped in size and time, no redirects, signed only if the server demands it). The request names our server
   and never the reader.
-- The answer is used only if it is a `Group` whose `id` is the community's stored `ap_profile_id`. Its text (Markdown
+- The answer is used only if it is a `Group` whose `id` is the community's stored `ap_profile_id`, letter case aside:
+  that column is lower-cased, so the request goes to `ap_public_url`, the same id as its server wrote it. A server this
+  site blocks, or has not allowed, is not asked. Its text (Markdown
   `source` first, else `summary`) goes through the same cleaning as a refreshed description.
 - The page writes nothing to the database: refreshing a community stays the refresh task's work.
 - The cleaned text is cached for an hour per community, and a failure for five minutes (**P4**), so readers cannot make
@@ -189,7 +192,7 @@ name is shared, the moderators' heading names the host.
 
 ## 7. Security and privacy
 
-- **Fetching:** only `ap_profile_id`s already stored, never an address from the request; the guarded client; bounded by
+- **Fetching:** only actor ids already stored (`ap_public_url`), never an address from the request; the guarded client; bounded by
   the hourly cache and the signed-out limit.
 - **What comes back is hostile input:** size-capped, parsed as JSON, cleaned by `allowlist_html`, as stored
   descriptions are. The rules finder runs on the cleaned output and must take linear time on the largest answer

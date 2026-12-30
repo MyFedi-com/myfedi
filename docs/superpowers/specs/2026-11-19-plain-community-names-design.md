@@ -66,7 +66,7 @@ With more than one member, the page (`show_community(community, merged=members)`
 | Posts | The members' posts together, with every filter and sort as before. A post cross-posted to several members (`Post.cross_posts`) is listed once, as its oldest copy among them that is not deleted or under review. |
 | Comments tab | The members' comments together. |
 | Flair filter | A flair of that text in any member. A flair the reader blocked in any member is hidden. |
-| Header, sidebar, moderators, rules, events, actions | The first member's, as before. The sidebar says how many communities the page shows and lists them by handle (under "Which communities"). |
+| Header, sidebar, moderators, rules, events, actions | The first member's, except the sidebar's rules, moderators and counts, which cover every member since `2026-12-30-merged-community-page-design.md`. The sidebar says how many communities the page shows and lists them by handle (under "Which communities"). |
 | Pages | Next and previous links keep the bare name, so they stay merged. |
 | ETag | Names every member and changes when any of them is active. |
 | Join | For a reader in none of them, Join posts to `/community/<name>/join_all`, which joins every member the reader is not already in, asked to join or banned from (one Follow each for remote ones). A reader already in the first member is offered "Join the other N" while any member is left. Leaving stays per community (Membership). |

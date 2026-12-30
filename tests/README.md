@@ -485,7 +485,7 @@ Two corpus directories, and which is which matters:
 
 ### Targets
 
-85 targets over 15 surfaces. Generated from `REGISTRY` and `SURFACES` on
+86 targets over 15 surfaces. Generated from `REGISTRY` and `SURFACES` on
 2026-10-25; "Entry points" is the number of functions the surface lists, a
 budget is `budget_ms`, and "app" is `needs_app`. Regenerate it in the test
 container rather than editing it by hand:
@@ -502,7 +502,7 @@ container rather than editing it by hand:
 | `signatures` | 20 | `signature_header`, `http_signature_verify`, `http_ld_dates`, `ld_signature_verify`, `ld_contexts`, `sf_dictionary`, `rfc9421_verify`, `capped_body`, `accept_header` |
 | `ap_json` | 41 | `ap_activity_types`, `ap_hosts`, `ap_inboxes` (app), `ap_content_warning`, `ap_language_variants`, `ap_media_urls`, `ap_ban_expiry`, `ap_addressing`, `ap_ids`, `ap_entitlement`, `ap_flair_colors`, `redos_castopod` (50 ms) |
 | `ap_models` | 15 | `models_coercers`, `models_actor_fields`, `models_timestamps`, `models_local_url` (app) |
-| `markdown` | 37 | `markdown_to_html` (2000 ms), `markdown_preprocessors` (2000 ms), `markdown_code_stash` (200 ms), `markdown_actor_links`, `html_text_helpers`, `microblog_html`, `posting_warning_html`, `enhanced_images` (50 ms), `redos_link_pattern` (150 ms), `redos_allowlist_html` (600 ms), `redos_actor_patterns` (500 ms) |
+| `markdown` | 39 | `markdown_to_html` (2000 ms), `markdown_preprocessors` (2000 ms), `markdown_code_stash` (200 ms), `markdown_actor_links`, `html_text_helpers`, `microblog_html`, `posting_warning_html`, `rules_text`, `enhanced_images` (50 ms), `redos_link_pattern` (150 ms), `redos_allowlist_html` (600 ms), `redos_actor_patterns` (500 ms) |
 | `text_patterns` | 6 | `credit_urls`, `redos_hostnames` (250 ms) |
 | `urls` | 33 | `url_predicates`, `url_host_helpers`, `media_urls`, `redirect_targets` (app), `invalid_get_uri` (app), `requestor_domain` (app), `webfinger_resource` (app), `strip_tracking`, `storefront_browser_host` (200 ms), `nodeinfo_hrefs`, `federation_domain_of_url` (app), `onion_media_rewrite` (app), `onion_media_signature` (app), `onion_media_fetchable`, `onion_media_style` (app) |
 | `branding` | 3 | `branding_offsite_scan` (app), `branding_onion_safe` (app), `branding_style_kept_open` |

@@ -56,7 +56,7 @@ Each task starts with its tests, seen to fail, and ends with `./scripts/run_test
   domain. A 401 is asked again signed. Each refusal falls back to the stored description, with `ap_fetched_at`.
 - [ ] Tests, caching (P4): a second call within the hour makes no request; a failure is remembered for five minutes; a
   Redis failure means a fetch, not an error. Nothing is written to the database.
-- [ ] Implement, with `fetch_object_capped` and the stored `ap_profile_id` only. Take the step that turns an actor
+- [ ] Implement, with `fetch_object_capped` and the stored `ap_public_url` only (`ap_profile_id` is lower-cased). Take the step that turns an actor
   document into a description out of `refresh_community_profile_task` if it can be shared without an import cycle;
   otherwise pin the two together with a test.
 
@@ -85,8 +85,9 @@ Each task starts with its tests, seen to fail, and ends with `./scripts/run_test
   by the set of members; a private member unseen by the reader changes no count.
 - [ ] Tests, posts and comments: a cross-post among members once; deleted ones never.
 - [ ] Test: the number of queries is the same for 2 and for 20 members.
-- [ ] Implement `merged_page(members)`, returning one frozen dataclass both UIs read. Take the activity query out of
-  the nightly job in `app/cli.py` into a function of community ids that both call, so the two cannot differ.
+- [ ] Implement `merged_page(members)`, returning one frozen dataclass both UIs read. The nightly job
+  (`calculate_community_activity_stats`) fills a temporary table for every community, so the page has a query of its
+  own; a test holds the two equal.
 
 ### 5. The sidebar, in both UIs
 
@@ -123,6 +124,7 @@ Each task starts with its tests, seen to fail, and ends with `./scripts/run_test
 
 - **`community.html` and `_side_pane.html` are busy files.** Partials keep the change small, and the branch is rebased
   on `main` before each merge. No other open branch touched them on 2026-12-30.
-- **The weekly count is the page's one heavy query.** Measure it on the largest merged page before merging. If it is
+- **The weekly count is the page's one heavy query.** Measured 2026-12-30 on generated data (200,000 posts, 2,000,000
+  votes): 0.2 s for 20 communities, once an hour. If it is
   slow even hourly, show the figure only once the nightly job has filled it.
 - **Counts fall visibly** where a remote total used to show. That is R2's intent; say so in the release note.

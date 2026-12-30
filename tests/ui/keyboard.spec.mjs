@@ -147,6 +147,36 @@ for (const view of HELD) {
   });
 }
 
+// Another server's rules open in place in a merged page's sidebar. Nothing answers for that server here, so what opens
+// is our own copy, and says so.
+for (const view of [{ name: 'modern' }, { name: 'classic', classic: true }]) {
+  test(`a merged page opens a server's rules by keyboard (${view.name})`, async ({ page, context }) => {
+    await visit(page, context, { path: '/c/turning', classic: view.classic });
+    const rules = page.locator('#merged_rules');
+    await expect(rules).toContainText('Say which wood.');
+    await rules.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(rules).toContainText('No unmarked advertising.');
+    await expect(rules).toContainText('This is our last copy, from ');
+    await expect(rules.locator('h1')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/c\/turning$/);
+    const wide = await rules.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(wide, 'nothing in the rules is cut off').toBe(false);
+  });
+
+  test(`without scripts a server's rules are a page (${view.name})`, async ({ browser }) => {
+    const context = await browser.newContext({ ...test.info().project.use, javaScriptEnabled: false });
+    const page = await context.newPage();
+    if (view.classic) await context.addCookies([{ name: 'ui', value: 'classic', url: test.info().project.use.baseURL }]);
+    await page.goto('/c/turning');
+    await page.locator('#merged_rules summary').click();
+    await page.locator('#merged_rules details a').click();
+    await expect(page).toHaveURL(/\/community\/turning@lathe\.example\/rules$/);
+    await expect(page.locator('main, .m-page').first()).toContainText('No unmarked advertising.');
+    await context.close();
+  });
+}
+
 // The content languages' search box (checklist_search.js) in a real browser, modern and classic. The seed has no
 // languages, so the check gives the list three, as WTForms draws them, and runs the script again over it.
 for (const view of [{ name: 'modern' }, { name: 'classic', classic: true }]) {

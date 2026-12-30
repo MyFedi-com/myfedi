@@ -1,0 +1,17 @@
+{#- One community's rules (community.community_rules): a page, or for htmx the part a sidebar opens in place. -#}
+{% extends 'ui/modern/_fragment.html' if request.headers.get('HX-Request') else 'ui/modern/base.html' %}
+{% block app_content %}
+{% set note_class, text_class = 'm-hint', 'm-prose' -%}
+{% if request.headers.get('HX-Request') -%}
+{% include 'community/_rules_body.html' %}
+{%- else -%}
+<div class="m-page">
+  <div class="m-column">
+    <h1>{{ _('Rules of %(community)s', community=community.title) }}</h1>
+    <p class="m-hint">{{ host }}</p>
+    {% include 'community/_rules_body.html' %}
+    <p><a href="/c/{{ community_href(community) }}">{{ _('Back to the community') }}</a></p>
+  </div>
+</div>
+{%- endif %}
+{% endblock %}

@@ -68,13 +68,20 @@
       <p class="m-front-facts">
         {%- if community.nsfw %}<span class="m-chip m-chip-warn">{{ _('NSFW') }}</span> {% endif -%}
         {%- if community.nsfl %}<span class="m-chip m-chip-warn">{{ _('NSFL') }}</span> {% endif -%}
+        {%- if merged_page %}
+        {{ ngettext('%(count)s member here', '%(count)s members here', round_invisible_digits(merged_page.people), count=humanize_number(merged_page.people)) }}
+        · {{ ngettext('%(count)s here this week', '%(count)s here this week', round_invisible_digits(merged_page.active_weekly), count=humanize_number(merged_page.active_weekly)) }}
+        {%- else %}
         {{ ngettext('%(count)s member', '%(count)s members', round_invisible_digits(community.total_subscriptions_count or community.subscriptions_count), count=community.humanize_subscribers(total=True)) }}
         · {{ ngettext('%(count)s here this week', '%(count)s here this week', round_invisible_digits(community.active_weekly or 0), count=humanize_number(community.active_weekly or 0)) }}
+        {%- endif %}
       </p>
       {% if merged_members -%}
       <details class="m-merged" id="merged_members">
         <summary>{{ ngettext('This page shows posts from %(num)d community called %(name)s.', 'This page shows posts from %(num)d communities called %(name)s.', merged_members | length, name=community.title) }} <span class="m-link-like">{{ _('Which ones') }}</span></summary>
-        <ul class="m-list">{% for member in merged_members %}<li><a href="/c/{{ member.link() }}">{{ member.lemmy_link() }}</a></li>{% endfor %}</ul>
+        <ul class="m-list">{% for member in merged_members %}<li><a href="/c/{{ member.link() }}">{{ member.lemmy_link() }}</a>
+          {%- if not member.is_local() %} · <a href="{{ member.public_url() }}" rel="nofollow noopener">{{ _('View on original server') }}<span class="m-visually-hidden"> ({{ merged_page.hosts[member.id] }})</span></a>{% endif %}
+          {%- if not merged_page.retention and member.content_retention != -1 %} <span class="m-hint">{{ _('Posts older than %(number)s days will be removed.', number=member.content_retention) }}</span>{% endif %}</li>{% endfor %}</ul>
         {% set theme_form = merged_theme_form(merged_members) -%}
         {% if theme_form -%}
         <form method="post" action="{{ url_for('ui.merged_theme', actor=community_href(community)) }}" class="m-stack" id="merged_theme">
@@ -223,12 +230,14 @@
     {% call side_card(community.title, 'about_community') %}
       {% if community.local_only %}<p class="m-notice">{{ _('This community does not federate with other instances.') }}</p>{% endif %}
       {% if community.private %}<p class="m-notice">{{ _('This community is private and only visible to members.') }}</p>{% endif %}
-      {% if community.new_mods_wanted or (community.is_local() and community.un_moderated) %}<p class="m-notice m-notice-warning">{{ _('This community needs more moderators. Contact the %(instance_name)s admin team to apply.', instance_name=community.ap_domain) }}</p>{% endif %}
-      {% if community.description_html %}<div class="m-prose">{{ community.description_html|community_links|feed_links|safe }}</div>{% endif %}
+      {% if not merged_page and (community.new_mods_wanted or (community.is_local() and community.un_moderated)) %}<p class="m-notice m-notice-warning">{{ _('This community needs more moderators. Contact the %(instance_name)s admin team to apply.', instance_name=community.ap_domain) }}</p>{% endif %}
+      {% if merged_page %}{% include 'ui/modern/community/_merged_about.html' %}
+      {%- elif community.description_html %}<div class="m-prose">{{ community.description_html|community_links|feed_links|safe }}</div>{% endif %}
       {% if can_see -%}
         {% if not view_actor and current_user.is_authenticated and not banned_from_community -%}
         <p>{{ _('Your flair:') }} {% if user_flair and current_user.id in user_flair %}<span class="m-mark">{{ user_flair[current_user.id] }}</span>{% else %}{{ _('none') }}{% endif %} · <a href="{{ url_for('community.community_my_flair', actor=community.link()) }}">{{ _('Set my flair') }}</a></p>
         {% endif -%}
+        {% if not merged_page -%}
         {% if mods and not community.private_mods -%}
         <h3>{{ _('Moderators') }}</h3>
         <ul class="m-list">{% for mod in mods %}<li>{{ username(mod, user_notes=user_notes) }}</li>{% endfor %}</ul>
@@ -244,10 +253,12 @@
           {% if user_access('administer all communities', current_user.get_id(), on=community) %}<li><a href="{{ url_for('community.fixup_from_remote', actor=community.ap_id) }}">{{ _('Refresh community information from remote') }}</a></li>{% endif %}
         </ul>
         {% endif -%}
+        {% endif -%}
         {% if current_user.is_authenticated and current_user.allow_community_themes and not low_bandwidth and community_styled(community.id) -%}
         <h3>{{ _('Community theme') }}</h3>
         <form method="post" action="{{ url_for('community.flip_community_theme_allowed', community_id=community.id, user_id=current_user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="1"><button type="submit" class="m-button m-button-secondary">{{ _('Disable theme') if current_user.community_theme_allowed(community.id) else _('Enable theme') }}</button></form>
         {% endif -%}
+        {% if not merged_page -%}
         <dl class="m-stats">
           <div><dt>{{ _('Members') }}</dt><dd>{{ community.humanize_subscribers(total=True) }}</dd></div>
           <div><dt>{{ _('Here') }}</dt><dd>{{ community.humanize_subscribers(total=False) }}</dd></div>
@@ -255,6 +266,7 @@
           <div><dt>{{ _('Comments') }}</dt><dd>{{ humanize_number(community.post_reply_count) }}</dd></div>
           <div><dt>{{ _('Active this month') }}</dt><dd>{{ humanize_number(community.active_monthly or 0) }}</dd></div>
         </dl>
+        {% endif -%}
         {% if rss_feed %}<p><a href="{{ rss_feed }}" rel="nofollow">{{ _('RSS feed') }}</a></p>{% endif %}
       {% endif -%}
     {% endcall %}

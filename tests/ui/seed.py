@@ -163,13 +163,19 @@ def seed() -> None:
     turning = make_community('turning', host='test.piefed.local')
     turning.ap_id, turning.title = None, 'Turning'
     turning.description = 'Bowls, spindles and the lathe.'
+    turning.description_html = '<p>Bowls, spindles and the lathe.</p><h2>Rules</h2><ol><li>Say which wood.</li></ol>'
     elsewhere = make_instance('lathe.example', software='lemmy')
     remote_turning = Community(name='turning', title='Turning', instance_id=elsewhere.id, user_id=ana.id,
                                ap_id='turning@lathe.example', ap_profile_id='https://lathe.example/c/turning',
                                ap_public_url='https://lathe.example/c/turning', ap_domain='lathe.example',
                                subscriptions_count=1, local_only=False, nsfw=False)
+    remote_turning.description_html = '<p>Turners.</p><h2>Rules</h2><p>No unmarked advertising.</p>'
+    remote_turning.ap_fetched_at = FIXED
     db.session.add(remote_turning)
     db.session.flush()
+    db.session.add_all([CommunityMember(user_id=founder.id, community_id=each.id, is_moderator=True)
+                        for each in (turning, remote_turning)])
+    db.session.add(CommunityMember(user_id=ben.id, community_id=remote_turning.id, is_moderator=True))
     bowl = make_post(turning, ana, None, title='A first bowl from green ash')
     bowl.posted_at = bowl.created_at = utcnow() - AGE
     for each in Community.query.all():

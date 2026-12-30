@@ -201,6 +201,10 @@ a.m-mode:hover { color: var(--m-color-text); }
 .m-front-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .m-front-facts { margin: 0; color: var(--m-color-text-muted); }
 .m-merged > summary { cursor: pointer; min-height: var(--m-target); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.m-merged-group h4 { margin: 0.5rem 0 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.m-merged-group > p { margin: 0.25rem 0; }
+.m-merged-rules > summary, .m-merged-rest > summary { cursor: pointer; min-height: var(--m-target); display: flex; align-items: center; overflow-wrap: anywhere; }
+.m-merged-rules a { display: inline-block; min-height: 1.5rem; }
 .m-link-like { color: var(--m-color-link); text-decoration: underline; }
 .m-breadcrumbs ol { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--m-color-text-muted); }
 .m-breadcrumbs li + li::before { content: "›" / ""; margin-inline-end: 0.25rem; }

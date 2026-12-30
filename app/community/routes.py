@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from flask import redirect, url_for, flash, request, make_response, current_app, abort, g, json
 from markupsafe import Markup, escape
+from flask_limiter import RateLimitExceeded
 from flask_login import current_user
 from flask_babel import _, ngettext
 from wtforms.validators import Length, Optional
@@ -20,6 +21,8 @@ from ics import Calendar, Event, DisplayAlarm
 import app.shared.community_flair as shared_flair
 from app.community.subscribe import do_subscribe
 from app import plugins, ui
+from app.community_rules import shown_rules
+from app.merged_page import OPEN_GROUPS, merged_page
 from app.community_access import in_readable_community_clause, may_read_community
 from app.extensions import db, cache, celery, limiter
 from app.branding import current_branding
@@ -407,29 +410,31 @@ def visible_community_or_abort(community: Community) -> None:
         abort(make_response(not_shown_here()))
 
 
+def refused_signed_out(community: Community):
+    """The redirect to the login page for a signed-out reader of a community marked for signed-in readers only (NSFL, and
+    NSFW without the site-wide content warning), or None when this reader may go on. For a page that shows the community
+    or its text, after `visible_community_or_abort`."""
+    if current_user.is_authenticated or not (
+            community.nsfl or (community.nsfw and not current_app.config['CONTENT_WARNING'])):
+        return None
+    flash(_('This community is only visible to logged in users.'))
+    return redirect(url_for('auth.login', next='/c/' + community.link()))
+
+
 # @bp.route('/c/<actor>', methods=['GET']) - defined in activitypub/routes.py, which calls this function for user requests. A bit weird.
 @login_required_if_private_instance
 @check_anoobis
 def show_community(community: Community, from_instance=None, merged=None):
     """The community page. `merged`, from a bare /c/<name> for a reader without instance details, is every
-    same-named community whose posts the page shows together, `community` first; the header, sidebar, moderators
-    and actions stay `community`'s."""
+    same-named community whose posts the page shows together, `community` first. app.merged_page has what the sidebar
+    says of them all; the header's name and pictures, and most actions, are `community`'s."""
     visible_community_or_abort(community)
     member_ids = [member.id for member in merged] if merged else None
 
     block_honey_pot()
 
-    if current_user.is_anonymous:
-        if current_app.config['CONTENT_WARNING']:
-            if community.nsfl:
-                flash(_('This community is only visible to logged in users.'))
-                next_url = "/c/" + community.link()
-                return redirect(url_for("auth.login", next=next_url))
-        else:
-            if community.nsfw or community.nsfl:
-                flash(_('This community is only visible to logged in users.'))
-                next_url = "/c/" + community.link()
-                return redirect(url_for("auth.login", next=next_url))
+    if (sent_to_login := refused_signed_out(community)) is not None:
+        return sent_to_login
 
     # If current user is logged in check if they have any feeds
     # if they have feeds, find the first feed that contains
@@ -476,11 +481,13 @@ def show_community(community: Community, from_instance=None, merged=None):
     if live and post_layout is not None:
         post_layout = 'list'  # Live inserts teasers into a list; masonry cannot take them
 
+    together = merged_page(merged) if merged else None
+
     # If nothing has changed since their last visit, return HTTP 304
     last_active = max((member.last_active for member in merged if member.last_active),
                       default=community.last_active) if merged else community.last_active
     current_etag = (f"{community.id}{'@' + str(from_instance.id) if from_instance is not None else ''}"
-                    f"{'+' + '+'.join(map(str, member_ids[1:])) if merged else ''}"
+                    f"{'+' + '+'.join(map(str, member_ids[1:])) + '+' + together.stamp if merged else ''}"
                     f"{sort}{post_layout}_{etag_stamp(last_active)}")
     if current_user.is_anonymous and request_etag_matches(current_etag):
         return return_304(current_etag)
@@ -842,7 +849,7 @@ def show_community(community: Community, from_instance=None, merged=None):
                                          post_layout=post_layout, content_type=content_type, current_app=current_app,
                                          microblog_mode=microblog_mode,
                                          user_has_feeds=user_has_feeds, current_feed_id=current_feed_id,
-                                         merged_members=merged or [],
+                                         merged_members=merged or [], merged_page=together, merged_open_groups=OPEN_GROUPS,
                                          merged_others_to_join=merged_others_to_join(community, merged),
                                          current_feed_title=current_feed_title, user_flair=user_flair, sticky_posts=sticky_posts))
     if ap_alternate:
@@ -959,6 +966,41 @@ def show_community_rss(actor):
         return response
     else:
         abort(404)
+
+
+RULES_FETCH_LIMIT = "100 per day;20 per 5 minutes"   # signed-out readers' searches have the same
+
+
+def _may_fetch_rules() -> bool:
+    """Whether this reader may make us ask another server for rules once more: always when signed in, else within
+    RULES_FETCH_LIMIT, which this counts against."""
+    if current_user.is_authenticated:
+        return True
+    try:
+        with limiter.limit(RULES_FETCH_LIMIT):
+            return True
+    except RateLimitExceeded:
+        return False
+
+
+@bp.route('/<actor>/rules', methods=['GET'])
+@login_required_if_private_instance
+@check_anoobis
+def community_rules(actor):
+    """One community's rules, another server's as that server has them now (app.community_rules). A page of its own, and
+    for htmx the fragment a merged page's sidebar opens in place."""
+    community = actor_to_community(actor)
+    if community is None:
+        abort(404)
+    visible_community_or_abort(community)
+    if (sent_to_login := refused_signed_out(community)) is not None:
+        return sent_to_login
+    response = make_response(render_template(
+        'community/community_rules.html', community=community, host=plain_names.host_of(community),
+        rules=shown_rules(community, may_fetch=_may_fetch_rules), noindex=True,
+        title=_('Rules of %(community)s', community=community.title)))
+    response.vary.add('HX-Request')
+    return response
 
 
 # iCal feed of the community
