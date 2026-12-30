@@ -69,7 +69,7 @@ from app.reading import home_caught_up
 from app.share_target import shared_actor
 from app.storefront import current_instance_id, current_storefront, primary_domain, domain_authority, \
     domain_base_url, hidden_instance_ids, hosted_instance_ids, local_feed_instance_ids, local_feed_instances_sql, \
-    local_feed_sql, on_domain, onion_domain, serves_site_pages, site_page_base, storefront_host, storefront_cache_key, storefront_link, \
+    local_feed_sql, on_domain, onion_page, serves_site_pages, site_page_base, storefront_host, storefront_cache_key, storefront_link, \
     storefront_url
 from app.utils import can_create_post, validation_required, approval_required, show_ban_message, user_ip_banned, quoted_etag
 from app.utils import render_template, ensure_rss_token, get_setting, request_etag_matches, return_304, blocked_domains, \
@@ -1929,10 +1929,8 @@ def anoobis():
         if current_user.is_anonymous:
             anoobis_challenge.note_challenged()
         trap = anoobis_challenge.classifier_configured() and bool(anoobis_challenge.tarpit_url())
-        onion = onion_domain()
-        onion_page = domain_base_url(onion) + (next if next.startswith('/') else '/') if onion else None
         return render_template('anoobis.html', next=next, challenge=anoobis_challenge.issue_challenge(),
-                               trap=anoobis_challenge.trap_token() if trap else None, onion_page=onion_page)
+                               trap=anoobis_challenge.trap_token() if trap else None, onion_page=onion_page(next))
     else:
         abort(403)
 

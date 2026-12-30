@@ -12,12 +12,13 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import math
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
 from functools import lru_cache
 from typing import NamedTuple
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import httpx
 from flask import Response, current_app, g, has_request_context, request
@@ -235,6 +236,22 @@ def default_domain() -> DomainInfo:
 def onion_domain() -> DomainInfo | None:
     """This site's onion domain, for a clearnet page that offers it; None when it has none."""
     return next((row for row in domain_rows() if row.is_onion), None)
+
+
+def onion_page(target: str) -> str | None:
+    """The onion address of `target`, a link on the current clearnet storefront, for a page that offers it; None when
+    this site has no onion. A bare name in a path is the storefront's own, and the onion would look for one of its own,
+    so it is written in full. The onion's home page stands in where its copy could be another page: a link that is not
+    a path, and a bare name under /community/ or /feed/, where names and other words share a place."""
+    onion = onion_domain()
+    if onion is None:
+        return None
+    path = target if target.startswith('/') else '/'
+    named = re.match(r'/(c|u|f|community|feed)/([^/?#]+)(.*)', path)
+    if named and '@' not in unquote(named[2]):
+        kind, name, rest = named.groups()
+        path = '/' if kind in ('community', 'feed') else f'/{kind}/{name}@{current_storefront().domain}{rest}'
+    return domain_base_url(onion) + path
 
 
 def domain_by_id(site_domain_id: int | None) -> DomainInfo:

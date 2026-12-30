@@ -127,19 +127,48 @@
 	}
 }
 
+# Tor Browser offers the page's onion copy to visitors of a clearnet site. A bare name in a path is the site's own (/c/art
+# on piefed.example is art@piefed.example), and the onion would look for one of its own, so it is written in full there.
+# The bot check offers the page it stands before, not itself. No header where the onion copy could be another page: names
+# this does not read, and the pages under /community/ and /feed/, whose names are bare too. Every pattern lists the
+# characters it takes, as Caddy matches decoded text and `next` is the visitor's.
+(piefed_onion_location) {
+	@onion_named path_regexp onion_named ^/(c|u|f)/([A-Za-z0-9_.-]+)(/[A-Za-z0-9_./-]*)?$
+	header @onion_named Onion-Location http://{$PIEFED_ONION}/{re.onion_named.1}/{re.onion_named.2}@{host}{re.onion_named.3}{http.request.uri.prefixed_query}
+
+	@onion_same {
+		not path /anoobis /anoobis/*
+		not path_regexp ^/(c|u|f|community|feed)/[^@/]+(/|$)
+	}
+	header @onion_same Onion-Location http://{$PIEFED_ONION}{uri}
+
+	@onion_next_named {
+		path /anoobis
+		vars_regexp onion_next {http.request.uri.query.next} ^/(c|u|f)/([A-Za-z0-9_.-]+)(/[A-Za-z0-9_./-]*)?(\?[A-Za-z0-9_.=&%+-]*)?$
+	}
+	header @onion_next_named Onion-Location http://{$PIEFED_ONION}/{re.onion_next.1}/{re.onion_next.2}@{host}{re.onion_next.3}{re.onion_next.4}
+
+	@onion_next_same {
+		path /anoobis
+		vars_regexp onion_page {http.request.uri.query.next} ^(/([A-Za-z0-9_.@-][A-Za-z0-9_./@-]*)?(\?[A-Za-z0-9_.=&%+-]*)?)$
+		not vars_regexp {http.request.uri.query.next} ^/(c|u|f|community|feed)/[^@/?]+([/?]|$)
+	}
+	header @onion_next_same Onion-Location http://{$PIEFED_ONION}{re.onion_page.1}
+}
+
 {$PIEFED_DOMAIN} {
 	# Only the onion site below may mark a request as onion; a client cannot forge the marker here.
 	request_header -X-PieFed-Via
-	# Tor Browser offers the onion address to visitors of the clearnet site.
-	header Onion-Location http://{$PIEFED_ONION}{uri}
+	import piefed_onion_location
 	import piefed_routes
 }
 
 # A second federating domain. Add the domain in the admin
 # Domains form first, point its DNS here, then uncomment this block, replace shop.example, and reload Caddy. It
-# gets the same routing as the first domain and no Onion-Location header: that header names the onion site of the first domain.
+# gets the same routing as the first domain, and offers the same onion.
 # shop.example {
 # 	request_header -X-PieFed-Via
+# 	import piefed_onion_location
 # 	import piefed_routes
 # }
 

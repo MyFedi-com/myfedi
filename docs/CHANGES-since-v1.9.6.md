@@ -2933,6 +2933,9 @@ choice, the owner ruled.
   JavaScript (`app/anoobis.py`).
 - **The bot challenge offers the onion.** On a site with an onion domain, the challenge page links to the requested page
   there, for a visitor without JavaScript or whose browser fails the check (Tor Browser's safest mode runs no script).
+  That link and the Caddyfile's `Onion-Location` header write a bare community, account or feed name in full
+  (`/c/art` as `/c/art@<this domain>`), since the onion would look for one of its own; the header offers the page behind
+  the challenge, and nothing where the onion's copy could be another page. A second domain's site block offers it too.
 - **The bot challenge can ask a classifier, and send crawlers to a tarpit.** Optional: with
   `ANOOBIS_CLASSIFIER_URL` set, each signed-out request to a guarded page is classed by an external service as
   likely-human (challenged), likely-legitimate-bot (served) or likely-malicious (redirected to `ANOOBIS_TARPIT_URL`,

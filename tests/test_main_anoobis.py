@@ -140,8 +140,13 @@ class TestThePageItself:
     def test_without_an_onion_domain_none_is_offered(self, env):
         assert '.onion' not in served(env, '/c/news').get_data(as_text=True)
 
-    @pytest.mark.parametrize('next_value, path', [('/c/news?page=2', '/c/news?page=2'), ('?x=1', '/'),
-                                                  ('https://test.piefed.local/c/news', '/')])
+    @pytest.mark.parametrize('next_value, path', [
+        ('/post/5?page=2', '/post/5?page=2'), ('/c/news?page=2', '/c/news@test.piefed.local?page=2'),
+        ('/c/news/p/5/a-title', '/c/news@test.piefed.local/p/5/a-title'), ('/u/alice', '/u/alice@test.piefed.local'),
+        ('/f/daily', '/f/daily@test.piefed.local'), ('/c/news@peer.example', '/c/news@peer.example'),
+        ('/c/news%40peer.example', '/c/news%40peer.example'), ('/community/news/submit', '/'),
+        ('/community/news@peer.example/submit', '/community/news@peer.example/submit'),
+        ('?x=1', '/'), ('https://test.piefed.local/c/news', '/')])
     def test_the_onion_is_offered_without_script_and_when_the_check_fails(self, env, next_value, path):
         db.session.add(SiteDomain(domain='abc.onion', scheme='http', federates=False, is_onion=True))
         db.session.commit()

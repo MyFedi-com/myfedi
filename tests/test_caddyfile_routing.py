@@ -295,17 +295,18 @@ def test_the_federating_domain_template_routes_like_the_main_block_once_uncommen
     uncommented = site_block_directives('shop.example', template)
 
     assert 'import piefed_routes' in uncommented and 'import piefed_routes' in main
-    assert not any(d.startswith('header Onion-Location') for d in uncommented)
-    assert any(d.startswith('header Onion-Location') for d in main)
+    assert 'import piefed_onion_location' in uncommented
     assert 'request_header -X-PieFed-Via' in uncommented
-    assert [d for d in main if not d.startswith('header Onion-Location') and d] == [d for d in uncommented if d]
+    assert [d for d in main if d] == [d for d in uncommented if d]
 
 
 def test_the_onion_address_comes_from_the_environment():
     live = [line.split('#', 1)[0].strip() for line in caddyfile_lines()]
     onion = ENV['PIEFED_ONION']
-    assert f'header Onion-Location http://{onion}{{uri}}' in site_block_directives(ENV['PIEFED_DOMAIN'], live)
+    offers = [line for line in live if line.startswith('header ') and ' Onion-Location ' in line]
+    assert len(offers) == 4 and all(f' Onion-Location http://{onion}' in line for line in offers)
     assert f'http://{onion}:8081 {{' in live
+    assert 'import piefed_onion_location' not in site_block_directives(f'http://{onion}:8081', live)
     assert 'request_header X-PieFed-Via onion' in site_block_directives(f'http://{onion}:8081', live)
 
 
