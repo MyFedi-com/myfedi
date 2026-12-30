@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from app.shared import ffmpeg
-from app.shared.ffmpeg import MediaToolError, extract_cover, extract_frame, run_ffprobe, transcode
+from app.shared.ffmpeg import MediaToolError, extract_cover, extract_frame, run_ffprobe, strip_metadata, transcode
 
 FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,ogg'
 FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')
@@ -282,3 +282,69 @@ def test_a_size_limit_is_one_byte_above_the_most_allowed_and_a_chosen_stream_is_
     cmd = seen[0][0]
     assert cmd[cmd.index('-fs') + 1] == '1001' and cmd.index('-fs') < cmd.index('-y')
     assert cmd[cmd.index('-map') + 1] == '0:2'
+
+
+def make_media(*arguments):
+    """Run ffmpeg to make a test's file."""
+    command = ['ffmpeg', '-nostdin', '-v', 'error', *arguments]
+    subprocess.run(command, check=True, stdin=subprocess.DEVNULL)  # noqa: S603 - the test's own arguments
+
+
+POSITION = '+48.8584+002.2945/'
+TAGS = {'location': POSITION, 'comment': 'filmed at home', 'title': 'IMG_0001', 'creation_time': '2026-01-02T03:04:05Z'}
+
+
+def tagged(tmp_path, fixture, *output):
+    """A copy of `fixture` that carries TAGS, on the file and on its sound."""
+    path = tmp_path / ('tagged' + os.path.splitext(fixture)[1])
+    tags = [part for name, value in TAGS.items() for part in ('-metadata', f'{name}={value}')]
+    make_media('-i', os.path.join(FIX, fixture), '-map', '0', '-c', 'copy',
+               *tags, '-metadata:s:a:0', 'comment=filmed at home', *output, '-y', str(path))
+    return str(path)
+
+
+@pytest.mark.parametrize('fixture', ['video_h264.mp4', 'video_vp9.webm', 'audio.mp3', 'audio_cover.mp3', 'audio.m4a',
+                                     'audio_opus.ogg'])
+def test_strip_metadata_leaves_the_sound_and_picture_alone(tmp_path, fixture):
+    source, clean = tagged(tmp_path, fixture), str(tmp_path / ('clean' + os.path.splitext(fixture)[1]))
+    video = fixture.startswith('video')
+    strip_metadata(source, clean, video)
+    before, after = run_ffprobe(source), run_ffprobe(clean)
+    for value in (POSITION, 'filmed at home', 'IMG_0001', '2026-01-02'):
+        assert value in str(before) and value not in str(after)
+    kept = [s['codec_name'] for s in before['streams'] if s['codec_type'] == 'audio' or video]
+    assert sorted(s['codec_name'] for s in after['streams']) == sorted(kept)
+    assert float(after['format']['duration']) == pytest.approx(float(before['format']['duration']), abs=0.1)
+
+
+def test_strip_metadata_puts_an_mp4s_index_first(tmp_path):
+    clean = tmp_path / 'clean.mp4'
+    strip_metadata(tagged(tmp_path, 'video_h264.mp4'), str(clean), True)
+    content = clean.read_bytes()
+    assert content.index(b'moov') < content.index(b'mdat')
+
+
+def test_strip_metadata_keeps_a_phone_videos_rotation(tmp_path):
+    turned, clean = tmp_path / 'turned.mov', tmp_path / 'clean.mov'
+    make_media('-display_rotation', '90', '-i',
+               os.path.join(FIX, 'video_h264.mp4'), '-c', 'copy', '-y', str(turned))
+    strip_metadata(str(turned), str(clean), True)
+    rotations = [[side.get('rotation') for s in run_ffprobe(str(path))['streams'] for side in s.get('side_data_list', [])]
+                 for path in (turned, clean)]
+    assert rotations[0] == rotations[1] == [90]
+
+
+def test_strip_metadata_keeps_chapters(tmp_path):
+    chapters = tmp_path / 'chapters.txt'
+    chapters.write_text(';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=500\ntitle=Opening\n')
+    source, clean = tmp_path / 'source.mp3', tmp_path / 'clean.mp3'
+    make_media('-i', os.path.join(FIX, 'audio.mp3'), '-i', str(chapters),
+               '-map', '0:a', '-map_chapters', '1', '-c', 'copy', '-y', str(source))
+    strip_metadata(str(source), str(clean), False)
+    assert b'Opening' in clean.read_bytes()
+
+
+def test_strip_metadata_of_a_broken_file_raises_without_its_path(tmp_path):
+    with pytest.raises(MediaToolError) as error:
+        strip_metadata(os.path.join(FIX, 'not_media.mp4'), str(tmp_path / 'clean.mp4'), True)
+    assert FIX not in str(error.value) and str(tmp_path) not in str(error.value)

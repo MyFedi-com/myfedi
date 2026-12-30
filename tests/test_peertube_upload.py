@@ -25,7 +25,7 @@ from app.peertube.entities import video_uuid
 from app.sealing import generate_key
 from app.shared import video_uploads
 from app.local_only import outbound_refusal
-from app.shared.media import with_media
+from app.shared.media import media_local_path, with_media
 from app.shared.tasks import media as media_tasks
 from app.utils import set_setting
 from tests.factories import make_community, make_community_member, make_instance, make_user
@@ -559,7 +559,8 @@ def test_a_video_from_a_peertube_app_goes_to_the_uploaders_youtube_channel_too(e
     assert (row.state, row.remote_url, row.last_error) == ('sent', 'https://www.youtube.com/watch?v=vid-1', None)
     snippet = json.loads(opened.calls.last.request.read())['snippet']
     assert snippet['title'] == 'Both places' and snippet['tags'] == ['one']
-    assert sent.calls.last.request.read() == _clip()
+    with open(media_local_path(db.session.get(Post, post.id)), 'rb') as stored:
+        assert sent.calls.last.request.read() == stored.read()   # the copy without metadata, not the upload
     assert poster.calls.last.request.read().startswith(b'\xff\xd8')   # our WebP poster, as a JPEG
 
 

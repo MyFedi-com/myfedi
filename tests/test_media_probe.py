@@ -8,6 +8,7 @@ post.
 import io
 import math
 import os
+import shutil
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -34,6 +35,7 @@ from app.shared.tasks import media as media_tasks
 from app.shared.tasks.media import _is_cover_art, _thumbnail, probe_media, publish_ready_post, requeue_stuck_media, validate_probe
 from app.utils import set_setting
 from app.s3_files import upload_file_to_s3
+from tests.test_media_ffmpeg import make_media
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_user
 
 FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')
@@ -192,7 +194,8 @@ def test_a_good_video_is_ready_thumbnailed_and_published(media_probe_env):
     assert media['status'] == 'ready'
     assert media['duration_s'] == ffprobe_duration('video_h264.mp4')
     assert (media['width'], media['height'], media['codec'], media['fps']) == (64, 64, 'h264', 10)
-    assert media['uuid'] == before['uuid'] and media['bytes'] == before['bytes'] and media['mime'] == 'video/mp4'
+    assert media['uuid'] == before['uuid'] and media['mime'] == 'video/mp4'
+    assert media['bytes'] == os.path.getsize(media_local_path(post))
     assert 'error' not in media
     assert post.status == POST_STATUS_PUBLISHED and post.posted_at is not None
 
@@ -204,6 +207,37 @@ def test_a_good_video_is_ready_thumbnailed_and_published(media_probe_env):
     assert media_probe_env.notified == [post.id]
     assert os.path.isfile(media_local_path(post))   # S3 is off: the media stays where it was stored
     assert os.listdir('app/static/tmp') == []
+
+
+def test_what_is_published_has_no_metadata(media_probe_env, tmp_path):
+    post = stored_post(media_probe_env)
+    path = media_local_path(post)
+    tagged = str(tmp_path / 'tagged.mp4')
+    make_media('-i', path, '-c', 'copy', '-metadata', 'location=+48.8584+002.2945/', '-y', tagged)
+    shutil.copyfile(tagged, path)
+    assert '+48.8584+002.2945/' in str(run_ffprobe(path))
+
+    post = run(post)
+
+    assert post.status == POST_STATUS_PUBLISHED and media_local_path(post) == path
+    assert '+48.8584+002.2945/' not in str(run_ffprobe(path))
+    assert os.listdir(os.path.dirname(path)) == [os.path.basename(path)]
+
+
+@pytest.mark.parametrize('error, reason', [(MediaToolError('ffmpeg failed: no'), 'ffmpeg failed: no'),
+                                           (OSError(28, 'No space left on device', '/secret/path'),
+                                            'the metadata could not be removed')])
+def test_an_upload_whose_metadata_cannot_be_removed_is_not_published(media_probe_env, monkeypatch, error, reason):
+    def half_written(path, out_path, video):
+        with open(out_path, 'wb') as f:
+            f.write(b'partial')
+        raise error
+    monkeypatch.setattr(media_tasks, 'strip_metadata', half_written)
+    post = run(stored_post(media_probe_env))
+
+    assert media_of(post)['status'] == 'failed' and media_of(post)['error'] == reason
+    assert_nothing_published(media_probe_env, post)
+    assert files_on_disk() == [] and File.query.count() == 0
 
 
 def test_an_audio_file_with_cover_art_gets_that_art_as_its_thumbnail(media_probe_env):
