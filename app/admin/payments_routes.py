@@ -43,12 +43,14 @@ from app.payments.adapters.paypal_adapter import REQUIRED_EVENTS as PAYPAL_EVENT
 from app.payments.credentials import CredentialsUnavailable, credentials_available, seal, unseal
 from app.payments.code_text import normalise
 from app.payments.core import end_refunded, refresh_access
+from app.member_sites import sync_owners_through
 from app.roles import describe_scopes, may_attach, may_manage_offer, permission_scopes, set_offer_roles
 from app.payments.discounts import DISCOUNT_KINDS
 from app.payments.gifts import AUTO, REFERRAL_BENEFIT_SETTING, Benefit, default_referral_choice, \
     deletable as gift_deletable, delete_gift_code, referral_benefit, referral_tiers
 from app.payments.offers import LINK, money, offers_changed, offers_on, period_text
 from app.storefront import clear_domain_cache, domain_rows
+from app.tables.member_sites import site_role_ids
 from app.tier_roles import offer_roles, sync_tier_roles
 from app.utils import get_setting, login_required, permission_required, render_template, roles_with, set_setting
 
@@ -909,6 +911,14 @@ def _signup_domain_refused(form, offer: Offer, subscription: bool) -> bool:
     return fault is not None
 
 
+def _membership_refused(form, offer: Offer, subscription: bool) -> bool:
+    """Whether what the form says members of `offer` get cannot be given, with the reasons on the form: a site to run or
+    a sign-up domain."""
+    if form.includes_site.data and not subscription:
+        form.includes_site.errors = [*form.includes_site.errors, _('Only a subscription can include a site.')]
+    return _signup_domain_refused(form, offer, subscription) or bool(form.includes_site.errors)
+
+
 def _signup_warnings() -> list[str]:
     """Each offer that cannot be chosen on another domain than its sign-up domain, with why."""
     offers = Offer.query.filter(Offer.active.is_(True), Offer.signup_domain_id.isnot(None)).order_by(Offer.id).all()
@@ -936,7 +946,7 @@ def _save_offer(form: OfferForm, offer: Offer) -> bool:
         except CurrencyRefused:
             form.price_id.errors.append(_('That price is in a different currency from the rest of this site.'))
             return False
-    if _signup_domain_refused(form, offer, offer.kind == 'subscription'):
+    if _membership_refused(form, offer, offer.kind == 'subscription'):
         return False
     offer.provider_kind = 'stripe'
     offer.title = form.title.data
@@ -947,6 +957,7 @@ def _save_offer(form: OfferForm, offer: Offer) -> bool:
     offer.position = form.position.data or 0
     offer.active = form.active.data
     offer.signup_domain_id = form.signup_domain_id.data or None
+    offer.includes_site = form.includes_site.data
     _save_domains(offer, form)
     return True
 
@@ -963,12 +974,14 @@ def _save_link(form: LinkOfferForm, link: Offer) -> None:
 
 
 def _save_domains(offer: Offer, form) -> None:
-    """Store `offer` with the domains its form names, commit, and tell the offer caches."""
+    """Store `offer` with the domains its form names, give or end the roles of the members who run a site through it,
+    commit, and tell the offer caches."""
     db.session.add(offer)
     db.session.flush()
     OfferDomain.query.filter_by(offer_id=offer.id).delete()
     for site_domain_id in form.domains.data or []:
         db.session.add(OfferDomain(offer_id=offer.id, site_domain_id=site_domain_id))
+    sync_owners_through(offer)
     db.session.commit()
     offers_changed()
 
@@ -988,7 +1001,7 @@ def _save_btcpay_offer(form: BtcpayOfferForm, offer: Offer) -> bool:
     if not form.active.data and _names_a_paid_domain(offer):
         form.active.errors.append(_('A paid domain charges this at registration. Change the domain first.'))
         return False
-    if _signup_domain_refused(form, offer, bool(form.interval.data)):
+    if _membership_refused(form, offer, bool(form.interval.data)):
         return False
     if not currency:
         set_setting(CURRENCY_SETTING, code.lower())
@@ -1004,6 +1017,7 @@ def _save_btcpay_offer(form: BtcpayOfferForm, offer: Offer) -> bool:
     offer.position = form.position.data or 0
     offer.active = form.active.data
     offer.signup_domain_id = form.signup_domain_id.data or None
+    offer.includes_site = form.includes_site.data
     _save_domains(offer, form)
     return True
 
@@ -1014,7 +1028,7 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
     if not form.active.data and _names_a_paid_domain(offer):
         form.active.errors.append(_('A paid domain charges this at registration. Change the domain first.'))
         return False
-    if _signup_domain_refused(form, offer, bool(form.plan_id.data)):
+    if _membership_refused(form, offer, bool(form.plan_id.data)):
         return False
     if form.plan_id.data:
         try:
@@ -1048,6 +1062,7 @@ def _save_paypal_offer(form: PaypalOfferForm, offer: Offer) -> bool:
     offer.position = form.position.data or 0
     offer.active = form.active.data
     offer.signup_domain_id = form.signup_domain_id.data or None
+    offer.includes_site = form.includes_site.data
     _save_domains(offer, form)
     return True
 
@@ -1238,7 +1253,7 @@ def admin_payments_offer_roles(offer_id):
     offer = db.session.get(Offer, offer_id)
     if offer is None or offer.kind != 'subscription':
         abort(404)
-    roles = Role.query.filter(Role.built_in.is_(False)).order_by(Role.name).all()
+    roles = Role.query.filter(Role.built_in.is_(False), Role.id.not_in(site_role_ids())).order_by(Role.name).all()
     carried = {role.id for role in offer_roles(offer)}
     changeable = {role.id for role in roles if may_attach(current_user, role)}
     if request.method == 'POST' and FlaskForm().validate_on_submit():

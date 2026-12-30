@@ -920,7 +920,13 @@ SHARED_STATIC_MODULES = frozenset({
     'tests/test_allowlist_html.py',
     'tests/test_ap_moderation.py',
     'tests/test_community_lifecycle.py',
+    'tests/test_custom_themes_admin.py',
+    'tests/test_custom_themes_files.py',
     'tests/test_shared_user_bans.py',
+    'tests/test_theme_cli.py',
+    'tests/test_theme_code.py',
+    'tests/test_theme_code_export.py',
+    'tests/test_theme_code_import.py',
     'tests/test_utils_context_globals.py',
 })
 

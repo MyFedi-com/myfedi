@@ -1,7 +1,8 @@
 """Roles carried by subscription tiers.
 
 A member holds the roles of the tiers they subscribe to while they have access: a grant marked `via_tier`, made here and
-ended here. It ends by its expiry: when a tier no longer gives the role, the grant expires when the member's access does
+ended here. The owner of a member site holds the site's own role in the same way, while a tier of theirs includes a site.
+A grant ends by its expiry: when a tier no longer gives the role, the grant expires when the member's access does
 (the lapse grace, where the account lapses on its domain; else at once). The checks ignore an expired grant and
 app.roles.remove_expired_grants deletes it. A role an admin granted is never touched here.
 
@@ -16,6 +17,7 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models import ModLog, Role, RoleGrant, User, utcnow
+from app.tables.member_sites import ACTIVE, FROZEN, MemberSite
 from app.tables.payments import MemberSubscription, Offer, offer_role
 from app.permission_cache import permissions_changed
 from app.permissions import home_domain_id
@@ -32,15 +34,23 @@ def offer_roles(offer: Offer) -> list[Role]:
 
 
 def _wanted(user: User) -> dict[int, str]:
-    """Each role the member's active subscriptions give, with the title of a tier that gives it."""
+    """Each role the member's active subscriptions give, with the title of a tier that gives it: the roles their tiers
+    carry, and their own site's where a tier includes one."""
     rows = db.session.execute(
         select(offer_role.c.role_id, Offer.title).select_from(MemberSubscription)
         .join(Offer, Offer.id == MemberSubscription.offer_id)
         .join(offer_role, offer_role.c.offer_id == Offer.id)
         .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active')
         .order_by(Offer.id)).all()
+    sites = db.session.execute(
+        select(MemberSite.role_id, Offer.title).select_from(MemberSite)
+        .join(MemberSubscription, MemberSubscription.user_id == MemberSite.owner_id)
+        .join(Offer, Offer.id == MemberSubscription.offer_id)
+        .where(MemberSite.owner_id == user.id, MemberSite.state.in_((ACTIVE, FROZEN)),
+               MemberSubscription.status == 'active', Offer.includes_site)
+        .order_by(Offer.id)).all()
     wanted = {}
-    for role_id, title in rows:
+    for role_id, title in [*rows, *sites]:
         wanted.setdefault(role_id, title)
     return wanted
 

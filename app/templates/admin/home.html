@@ -44,6 +44,7 @@
     {% endfor -%}
 </section>
 
+{% if server -%}
 <div class="row">
     <div class="col mt-4">
         <h3>{{ _('Resource usage') }}</h3>
@@ -312,4 +313,5 @@
         <p><div id="perf_test_result"></div></p>
     </div>
 </div>
+{% endif -%}
 {% endblock %}

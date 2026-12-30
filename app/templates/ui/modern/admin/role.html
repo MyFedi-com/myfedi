@@ -3,8 +3,9 @@
 {% set active_child = 'admin_permissions' %}
 {% block heading %}{{ role.name }}{% if role.built_in %} <span class="m-mark">{{ _('Built-in') }}</span>{% endif %}{% endblock %}
 {% block body %}
-<div class="m-row"><a class="m-button m-button-secondary" href="{{ url_for('admin.admin_roles') }}">{{ _('All roles') }}</a>{% if not role.built_in %} <a class="m-button" href="{{ url_for('admin.admin_role_edit', role_id=role.id) }}">{{ _('Edit') }}</a>{% endif %} <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_role_new', **{'from': role.id}) }}">{{ _('Duplicate') }}</a></div>
+<div class="m-row"><a class="m-button m-button-secondary" href="{{ url_for('admin.admin_roles') }}">{{ _('All roles') }}</a>{% if not role.built_in and not is_site %} <a class="m-button" href="{{ url_for('admin.admin_role_edit', role_id=role.id) }}">{{ _('Edit') }}</a>{% endif %} <a class="m-button m-button-secondary" href="{{ url_for('admin.admin_role_new', **{'from': role.id}) }}">{{ _('Duplicate') }}</a></div>
 {% if role.description %}<p>{{ role.description }}</p>{% endif %}
+{% if is_site %}<p id="site-role">{{ _('This role belongs to a member site. It comes and goes with the site, on the Domains page.') }}</p>{% endif %}
 <p>{{ _('Shown on the profiles of those who hold it.') if role.listed_publicly else _('Not shown on profiles.') }}</p>
 <p>{{ _("Its holders are named as the site's moderators.") if role.listed_on_about else _('Its holders are not named as moderators.') }}</p>
 <h2>{{ _('Permissions') }}</h2>
@@ -15,6 +16,6 @@
 {%- endif %}
 <h2>{{ _('Grants') }}</h2>
 {% with show='user', next=url_for('admin.admin_role', role_id=role.id) %}{% include 'ui/modern/admin/_grants.html' %}
-<h3>{{ _('Add a grant') }}</h3>
-<form method="post" action="{{ url_for('admin.admin_role_grant', role_id=role.id) }}" id="add-grant" class="m-stack">{{ token() }}<input type="hidden" name="next" value="{{ next }}">{{ field(grant_form.user) }}{{ field(grant_form.expires) }}<p>{{ field(grant_form.submit) }}</p></form>{% endwith %}
+{% if not is_site %}<h3>{{ _('Add a grant') }}</h3>
+<form method="post" action="{{ url_for('admin.admin_role_grant', role_id=role.id) }}" id="add-grant" class="m-stack">{{ token() }}<input type="hidden" name="next" value="{{ next }}">{{ field(grant_form.user) }}{{ field(grant_form.expires) }}<p>{{ field(grant_form.submit) }}</p></form>{% endif %}{% endwith %}
 {% endblock %}

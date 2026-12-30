@@ -433,22 +433,20 @@ def test_an_inherited_tagline_ending_inside_a_tag_never_reaches_the_onion(app, o
     site.description = f'Welcome <meta http-equiv="refresh" content="0;url={ELSEWHERE}/go" '
     db.session.commit()
     clear_domain_cache()
-    assert f'{ELSEWHERE}/go' not in visit(app, '/').get_data(as_text=True)
-    assert site.description in visit(app, '/', onion=False).get_data(as_text=True)
+    for onion in (True, False):   # nor any other page: only the tags a post may have are written
+        assert f'{ELSEWHERE}/go' not in visit(app, '/', onion=onion).get_data(as_text=True)
 
 
 def test_an_inherited_tagline_that_leaves_the_onion_is_stripped_on_the_onion_only(app, onion_site):
-    """The home page writes the tagline as HTML. A refresh in it would send an onion visitor to the open web, which no
-    CSP directive stops.
-    """
+    """The home page writes the tagline as HTML. An image in it would be fetched from the open web by an onion visitor."""
     site = db.session.get(Site, 1)
-    site.description = f'Welcome <meta http-equiv="refresh" content="0;url={ELSEWHERE}/go">'
+    site.description = f'Welcome <img src="{ELSEWHERE}/go.png">'
     db.session.commit()
     clear_domain_cache()
     onion_home = visit(app, '/').get_data(as_text=True)
     assert 'Welcome' in onion_home
-    assert f'{ELSEWHERE}/go' not in onion_home
-    assert site.description in visit(app, '/', onion=False).get_data(as_text=True)
+    assert f'{ELSEWHERE}/go.png' not in onion_home
+    assert f'src="{ELSEWHERE}/go.png"' in visit(app, '/', onion=False).get_data(as_text=True)
 
 
 def test_the_onions_own_offsite_value_is_stripped_too(app, onion_site):

@@ -7,10 +7,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import inspect
 
+from bs4 import BeautifulSoup
 from cachelib import SimpleCache
 
 from app import cache, db
-from app.branding import Branding, branding_for, current_branding
+from app.branding import Branding, _description_cleaned, branding_for, current_branding
 from app.domain_config import own_row
 from app.models import DomainConfig, SiteDomain, default_config
 from app.storefront import clear_domain_cache
@@ -195,3 +196,19 @@ def test_migration_creates_and_drops_the_table(db_session):
         db.session.commit()
     finally:
         db.session.rollback()
+
+
+@pytest.mark.parametrize('stored, shown', [
+    ('Plain & simple ~text~', 'Plain & simple ~text~'),
+    ('See <a href="https://example.org/x">this</a> <strong>now</strong>', None),
+    ('Hi<script>alert(1)</script>', None),
+    ('<img src=x onerror=alert(1) ', None)])
+def test_a_description_keeps_its_formatting_and_no_script(stored, shown):
+    """Pages write it as HTML, and somebody who only edits one domain's branding must not run a script there."""
+    values = Branding(**{**dict.fromkeys(Branding._fields, ''), 'description': stored})
+    cleaned = _description_cleaned(values).description
+    if shown is not None:
+        assert cleaned == shown
+    soup = BeautifulSoup(cleaned, 'html.parser')
+    assert soup.find('script') is None and not [tag for tag in soup.find_all(True) if 'onerror' in tag.attrs]
+    assert (soup.find('a') is not None and soup.find('strong') is not None) == ('<a ' in stored)

@@ -17,6 +17,7 @@ from app.admin.forms import ExpiryForm, GrantForm, RoleForm
 from app.local_names import local_clause
 from app.complimentary import KIND as COMPLIMENTARY
 from app.models import Role, RoleGrant, User
+from app.tables.member_sites import is_site_role, site_role_ids
 from app.tables.payments import Offer, offer_role
 from app.permissions import CATALOGUE, SCOPABLE_PERMISSIONS
 from app.roles import (RoleError, change_expiry, create_role, delete_role, grant_role, holder_ids, permission_scopes,
@@ -42,11 +43,11 @@ def role_rows():
     """The list page's rows: Admin first, then every role by name, with what the list shows of each."""
     holders = dict(db.session.execute(db.select(RoleGrant.role_id, func.count(func.distinct(RoleGrant.user_id)))
                                       .group_by(RoleGrant.role_id)).all())
-    tiers = tiers_by_role()
+    tiers, sites = tiers_by_role(), set(db.session.scalars(site_role_ids()))
     rows = []
     for role in Role.query.order_by(Role.built_in.desc(), Role.name).all():
         scopes = permission_scopes(role)
-        rows.append(dict(role=role, permission_count=len(scopes), holders=holders.get(role.id, 0),
+        rows.append(dict(role=role, is_site=role.id in sites, permission_count=len(scopes), holders=holders.get(role.id, 0),
                          limited=sum(domains is not None for domains in scopes.values()),
                          tiers=[name for name, _offer_id in tiers.get(role.id, [])]))
     return rows
@@ -135,6 +136,7 @@ def admin_role(role_id):
                    for p in CATALOGUE if p.name in scopes]
     grant_form = GrantForm(prefix='grant')
     return render_template('admin/role.html', title=role.name, role=role, permissions=permissions,
+                           is_site=is_site_role(role.id),
                            grants=grant_rows(RoleGrant.query.filter_by(role_id=role.id).all()),
                            grant_form=grant_form, revoke_form=FlaskForm(), tiers=tiers_by_role().get(role.id, []))
 
@@ -180,11 +182,14 @@ def admin_role_new():
 @admin_required
 def admin_role_edit(role_id):
     """Change a role. A change to what a role that people hold may do is shown for a second look before it is saved. The
-    built-in Admin role is refused.
+    built-in Admin role is refused, and a member site's.
     """
     role = role_or_404(role_id)
     if role.built_in:
         flash(_('The built-in Admin role holds every permission and cannot be edited.'), 'error')
+        return redirect(url_for('admin.admin_role', role_id=role.id))
+    if is_site_role(role.id):
+        flash(_('This role belongs to a member site, and cannot be edited.'), 'error')
         return redirect(url_for('admin.admin_role', role_id=role.id))
     form = RoleForm(obj=role) if request.method == 'GET' else RoleForm()
     scopes = permission_scopes(role) if request.method == 'GET' else submitted_scopes()
@@ -208,10 +213,13 @@ def admin_role_edit(role_id):
 @login_required
 @admin_required
 def admin_role_delete(role_id):
-    """Delete a role, after a page listing who holds it. The built-in Admin role is refused."""
+    """Delete a role, after a page listing who holds it. The built-in Admin role is refused, and a member site's."""
     role = role_or_404(role_id)
     if role.built_in:
         flash(_('The built-in Admin role cannot be deleted.'), 'error')
+        return redirect(url_for('admin.admin_role', role_id=role.id))
+    if is_site_role(role.id):
+        flash(_('This role belongs to a member site. Unlink the site on the Domains page.'), 'error')
         return redirect(url_for('admin.admin_role', role_id=role.id))
     form = FlaskForm()
     grants = RoleGrant.query.filter_by(role_id=role.id).all()

@@ -29,6 +29,7 @@ import app.domain_config as domain_config
 import app.models as models
 import app.storefront as storefront
 from app import storefront_links
+from app.utils import allowlist_html
 
 
 class Branding(NamedTuple):
@@ -116,7 +117,7 @@ def current_branding() -> Branding:
     """The request's domain's branding, as its pages show it. Pages must read branding only through this, so that
     nothing off-site gets past it on the onion."""
     domain = storefront.current_storefront()
-    effective = _style_kept_open(branding_for(domain))
+    effective = _description_cleaned(_style_kept_open(branding_for(domain)))
     return _onion_safe(effective, domain.domain) if domain.is_onion else effective
 
 
@@ -127,6 +128,15 @@ def _style_kept_open(branding: Branding) -> Branding:
     if '</' not in branding.additional_css:
         return branding
     return branding._replace(additional_css=branding.additional_css.replace('</', '<\\/'))
+
+
+def _description_cleaned(branding: Branding) -> Branding:
+    """`branding` with only the tags a post may have left in its description, which pages write as HTML. Whoever may edit
+    a domain's branding is not trusted to run a script on it. One with no tag stays as it is.
+    """
+    if '<' not in branding.description:
+        return branding
+    return branding._replace(description=allowlist_html(branding.description))
 
 
 _URL_FIELDS = ('logo', 'logo_180', 'logo_152', 'logo_32', 'logo_16', 'logo_dark', 'logo_dark_152')

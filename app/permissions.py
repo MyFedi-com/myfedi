@@ -285,13 +285,15 @@ def shown_as_admin_ids(domain_id: int | None) -> list[int]:
         {'domain_id': domain_id}).scalars())
 
 
-def _grant_held_sql(user_id_sql: str, from_tiers: bool = True) -> str:
+def _grant_held_sql(user_id_sql: str, from_tiers: bool = True, sites: bool = False) -> str:
     """SQL true when the account `user_id_sql` (a column or a bind parameter) holds an unexpired grant of a role that
-    confers something, the test `holds_any_grant` and `holds_given_grant` share. Without `from_tiers`, a grant that
-    came with a subscription does not count (`holds_given_grant`)."""
+    confers something, the test `holds_any_grant`, `holds_given_grant` and `holds_staff_grant` share. Without
+    `from_tiers`, a grant that came with a subscription does not count, but for a member site's own role with `sites`."""
+    given = 'AND (NOT rg.via_tier OR rg.role_id IN (SELECT ms.role_id FROM member_site ms)) ' if sites else \
+        'AND NOT rg.via_tier '
     return ('EXISTS (SELECT 1 FROM role_grant rg JOIN role r ON r.id = rg.role_id WHERE rg.user_id = ' + user_id_sql +
             " AND (rg.expires_at IS NULL OR rg.expires_at > timezone('utc', now())) "
-            + ('' if from_tiers else 'AND NOT rg.via_tier ') +
+            + ('' if from_tiers else given) +
             'AND (r.built_in OR EXISTS (SELECT 1 FROM role_permission rp WHERE rp.role_id = r.id)))')
 
 
@@ -314,8 +316,8 @@ def holds_any_grant(user_id: int) -> bool:
 
 def holds_given_grant(user_id: int) -> bool:
     """`holds_any_grant` without the roles that come with a subscription (`via_tier`): whether an admin gave the account
-    a role, or it is user 1. A member who pays for a tier is not staff. It is what protects staff from somebody who holds
-    a permission on one domain, from a community's moderators, and from being blocked.
+    a role, or it is user 1. A member who pays for a tier is not staff to other members: this is what protects staff from
+    a community's moderators and from being blocked.
     """
     if user_id == 1:
         return True
@@ -323,11 +325,21 @@ def holds_given_grant(user_id: int) -> bool:
                               {'user_id': user_id}).scalar()
 
 
+def holds_staff_grant(user_id: int) -> bool:
+    """`holds_given_grant`, or the user runs a member site (app.member_sites). It is what protects staff from somebody
+    who holds a permission on one domain: those who run one do not act on each other.
+    """
+    if user_id == 1:
+        return True
+    return db.session.execute(text('SELECT ' + _grant_held_sql(':user_id', from_tiers=False, sites=True)),
+                              {'user_id': user_id}).scalar()
+
+
 def may_act_on_user(actor, target, permission: str) -> bool:
     """Whether `actor` may take an action on the account `target`. The actor holds `permission` on the target's home
-    domain; and an actor who holds it only through a grant on a domain may not act on anyone an admin gave a role, nor
-    on user 1 -- only an instance-wide holder may. A role that comes with a subscription protects nobody
-    (`holds_given_grant`), or a domain's own admin could act on no paying member. A remote target belongs to no domain of ours, so only an
+    domain; and an actor who holds it only through a grant on a domain may not act on anyone an admin gave a role or
+    who runs a member site, nor on user 1 -- only an instance-wide holder may. Any other role that comes with a
+    subscription protects nobody (`holds_staff_grant`), or a domain's own admin could act on no paying member. A remote target belongs to no domain of ours, so only an
     instance-wide holder may act on one. Nobody but an Admin acts on an Admin.
     """
     if actor is None or target is None or not actor.id:
@@ -338,7 +350,7 @@ def may_act_on_user(actor, target, permission: str) -> bool:
         return True
     if not user_access(permission, actor.id, on=target):
         return False
-    return not holds_given_grant(target.id)
+    return not holds_staff_grant(target.id)
 
 
 def may_reset_password(actor, target) -> bool:

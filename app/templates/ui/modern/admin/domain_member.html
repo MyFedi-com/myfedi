@@ -1,0 +1,11 @@
+{#- Links a hosted domain to the member who is to run it (admin.admin_domain_member). -#}
+{% extends 'ui/modern/admin/_page.html' %}
+{% set active_child = 'admin_domains' %}
+{% block body %}
+{% if refusal %}<div class="m-notice m-notice-error" role="alert">{{ refusal }}</div>{% else -%}
+<p>{{ _('While their subscription includes a site, the member administers this domain, and no other. They may:') }}</p>
+<ul class="m-list" id="powers">{% for permission in powers %}<li><strong>{{ permission.name }}</strong>: {{ permission.guards }}</li>{% endfor %}</ul>
+{{ whole_form(form) }}
+{%- endif %}
+<p><a href="{{ url_for('admin.admin_domains') }}">{{ _('Back to Domains') }}</a></p>
+{% endblock %}

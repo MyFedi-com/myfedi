@@ -8,6 +8,7 @@
 {%- endif %}
 <section aria-labelledby="pages-heading"><h2 id="pages-heading">{{ _('Admin pages') }}</h2>
 <div class="m-cards">{% for part in sections %}<div><h3>{{ part.label }}</h3><ul class="m-list">{% for page in part.pages %}<li><a href="{{ page.url }}">{{ page.label }}</a></li>{% endfor %}</ul></div>{% endfor %}</div></section>
+{% if server -%}
 <h2>{{ _('Resource usage') }}</h2>
 <p>{{ _('Load average: ') }} {% for load in [load1, load5, load15] %}{% if load > num_cores %}<strong class="m-mark m-mark-warn">{{ '%.2f' % load }}</strong>{% else %}{{ '%.2f' % load }}{% endif %} {% endfor %}</p>
 <p>{{ disk_usage | safe }}</p>
@@ -189,4 +190,5 @@
 <h2 class="m-needs-script">{{ _('CPU speed test') }}</h2>
 <p class="m-needs-script"><button type="button" class="m-button m-button-secondary" hx-post="{{ url_for('admin.perf_test') }}" hx-target="#perf_test_result">{{ _('Run test') }}</button></p>
 <div id="perf_test_result" aria-live="polite"></div>
+{%- endif %}
 {% endblock %}

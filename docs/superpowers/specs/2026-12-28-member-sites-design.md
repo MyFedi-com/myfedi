@@ -117,6 +117,22 @@ subscription to an offer that includes a site and the site is `active` or `froze
 it, the grace, the modlog entry and the permission cache all work as they do for any tier's role, and a lapsed owner is
 locked like anyone else.
 
+**As built** (`app/member_sites.py`, `app/admin/member_site_routes.py`, migration `c3f8a5d1e7b4`):
+
+- Three more permissions are refused, which the tables above did not name: `manage domain connected accounts` (it holds
+  the secrets of apps that members sign in to), `approve registrations` and `view user details` (email and IP
+  addresses). The test that places every permission is in `tests/test_member_sites.py`.
+- The role is "Owner of <domain>", or numbered where that is too long or taken. Nobody can edit, delete or grant it. It
+  is left out of the names in a page's footer, which would tell one owner of the others.
+- The owner counts as staff to others who hold a permission on one domain (`holds_staff_grant`), and as a member to
+  everybody else.
+- Linking locks the member's subscription until it commits, so one that ends at the same moment leaves no role behind.
+- A site whose owner's account is gone can be linked to somebody else, which makes it afresh.
+- The hostile input test of §10 found that a domain's description was written to its pages as it was typed. It now
+  keeps only the formatting a post may have (`app/branding.py`).
+- The admin home page no longer shows how the server is doing to somebody whose only role comes with a subscription.
+- The Domains page names each site's owner. Its state, and the reason while frozen, come with the freeze (step 6).
+
 ## 6a. Silencing and reporting (MS9)
 
 **The existing silence is reused** (`app/shared/account_state.py`, `set_silenced`): the same columns, effects, refusals,

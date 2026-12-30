@@ -91,6 +91,7 @@ from app.models import SETTING_COLUMNS, emoji_filter_patterns, CronJobLog, Setti
     InstanceBan, Tag, Emoji, UserExtraField, RevokedToken, CommunityFavorite, UserFollower, CommunityFlairBlock, Role, \
     RolePermission, ServerViewMember
 from app.tables.email_blocks import user_email_refused
+from app.tables.member_sites import site_role_ids
 from app.media_paths import served_path
 from app.models import federation_base
 from app.local_names import local_named
@@ -98,7 +99,6 @@ from app.storefront import ON_DOMAIN_PARAM, DomainInfo, current_storefront, prim
     domain_base_url, act_in_this_request, acting_as_primary, boosted_order_by, boosted_top_sql, domain_by_id, \
     hosted_instance_ids, is_local_host, is_local_link, on_domain, storefront_host, storefront_url
 from app.storefront_links import URL_STRIPPED_BY_BROWSERS, canonicalise_links, canonicalise_text, storefront_html
-from app.branding import branding_for
 from app import theme_code
 from app import ui
 import app.domain_config as domain_config
@@ -4023,7 +4023,7 @@ def current_theme():
 def domain_default_theme(domain) -> str:
     """The theme `domain`'s pages default to: its own default theme, else the default domain's, the first that counts
     there (one no longer shipped does not); else piefed, which has no theme directory."""
-    themes = (branding_for(domain).default_theme, branding_for(default_domain()).default_theme)
+    themes = (domain_config.effective(each)['default_theme'] or '' for each in (domain, default_domain()))
     return next((theme for theme in themes if theme_counts(theme, domain)), 'piefed')
 
 
@@ -6607,12 +6607,13 @@ def get_event_start(post_id: int):
 
 
 def roles_with(permission: str | None) -> str:
-    """The roles that may reach a page, Admin first, for its footer. None: a page only Admin may reach."""
+    """The roles that may reach a page, Admin first, for its footer. None: a page only Admin may reach. Member sites'
+    roles are left out: their names would tell one site's owner of the others."""
     admin = Role.admin()
     if permission is None:
         return admin.name if admin else ''
     roles = Role.query.join(RolePermission, Role.id == RolePermission.role_id).\
-        filter(RolePermission.permission == permission).\
+        filter(RolePermission.permission == permission, Role.id.not_in(site_role_ids())).\
         order_by(Role.name)
     return ', '.join(([admin.name] if admin else []) + [role.name for role in roles.all() if not role.built_in])
 

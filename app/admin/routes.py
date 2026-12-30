@@ -75,7 +75,7 @@ from app.shared import account_state, sign_up_blocks, site_hidden, watched_words
 from app.shared.site import delete_emoji, save_emoji
 from app.shared.switch_notices import switches, tell_owners
 from app.oauth_server import admin_scopes
-from app.permissions import domains_for, holds_any_grant, home_domain_id, may_act_on_user, may_ban, may_reset_password
+from app.permissions import domains_for, holds_any_grant, holds_given_grant, home_domain_id, may_act_on_user, may_ban, may_reset_password
 from app.federation_urls import object_base
 from app.complimentary import complimentary_of
 from app.organizer_reward import free_until_by, paying_referrals_by
@@ -85,6 +85,8 @@ from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, IpBan, AllowedInst
     BlockedImage, CmsPage, Notification, Emoji, user_file, InstanceRole, Conversation, SiteDomain, \
     instance_row_referenced
 from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
+from app.member_sites import domain_refusal
+from app.tables.member_sites import MemberSite
 from app.tables.payments import Offer, Referral
 from app.referral import GENERATOR_CHOICES
 from app.storefront import clear_domain_cache, home_storefront, primary_domain, default_domain, storefront_url, \
@@ -139,8 +141,15 @@ def translation_service_languages(endpoint, api_key):
 @bp.route('/', methods=['GET', 'POST'])
 @login_required
 def admin_home():
+    """What waits for the viewer, and the pages they may open. How the server is doing is shown only to somebody an admin
+    gave a role: a member who holds one through a subscription is a customer.
+    """
     if not holds_any_grant(current_user.get_id()):
         abort(403)
+
+    if not holds_given_grant(current_user.get_id()):
+        return render_template('admin/home.html', title=_('Admin'), server=False, work_cards=work_cards(),
+                               sections=admin_sections())
 
     load1, load5, load15 = os.getloadavg()
     if current_app.config["NUM_CPU"] and current_app.config["NUM_CPU"] != 0:
@@ -189,7 +198,7 @@ def admin_home():
                  'maintenance': maintenance_page_24h(),
                  'maintenance_configured': bool(current_app.config.get('MAINTENANCE_LOG'))}
 
-    return render_template('admin/home.html', title=_('Admin'), load1=load1, load5=load5, load15=load15,
+    return render_template('admin/home.html', title=_('Admin'), server=True, load1=load1, load5=load5, load15=load15,
                            num_cores=num_cores, disk_usage=disk_usage,
                            usage=usage,
                            plugins=plugins, plugin_hooks=plugin_hooks,
@@ -379,7 +388,11 @@ def admin_domains():
         .order_by(SiteDomain.id).all()
     implicit_primary = primary_domain() if not rows and can_manage else None
     shown = rows + ([implicit_primary] if implicit_primary else [])
+    sites = {site.site_domain_id: site for site in MemberSite.query} if can_manage else {}
+    owners = {user.id: user for user in User.query.filter(User.id.in_({site.owner_id for site in sites.values()}))}
+    may_link = {row.id for row in rows if can_manage and current_user.is_admin() and domain_refusal(row) is None}
     return render_template('admin/domains.html', title=_('Domains'), form=form, rows=rows, can_manage=can_manage,
+                           sites=sites, owners=owners, may_link=may_link,
                            implicit_primary=implicit_primary, default_id=default_domain().id,
                            may_choose_default=can_manage and user_access('change instance settings', current_user.get_id()),
                            registration_modes={row.id: registration_mode_of(row) for row in shown},
@@ -456,6 +469,8 @@ def admin_domains_delete(domain_id):
         flash(_('The default domain cannot be deleted: make another domain the default first.'), 'error')
     elif Offer.query.filter_by(signup_domain_id=row.id).first() is not None:
         flash(_("An offer makes its members' accounts on this domain. Change the offer first."), 'error')
+    elif MemberSite.query.filter_by(site_domain_id=row.id).first() is not None:
+        flash(_('A member runs this domain. Unlink it from them first.'), 'error')
     elif domain_has_owners(row.id):
         flash(_('A domain with accounts or communities cannot be deleted.'), 'error')
     elif _drop_empty_microblogs(row.id) or instance_row_referenced(db.session.connection(), row.instance_id):

@@ -16,6 +16,7 @@ from app.api.alpha.views import user_view
 from app.complimentary import grant_complimentary
 from app.models import ModLog, Role, RoleGrant, RolePermission, RolePermissionDomain, Settings, SiteDomain, User, \
     utcnow
+from app.tables.member_sites import is_site_role
 from app.tables.payments import MemberSubscription, Offer, PromoCode, offer_role
 from app.payments.discounts import DISCOUNT_KINDS
 from app.permission_cache import permissions_changed
@@ -81,6 +82,12 @@ def _must_be_admin(actor: User) -> None:
     """
     if actor is None or not actor.is_admin():
         raise RoleError('Only an admin may change roles or grants.')
+
+
+def _not_a_sites(role: Role) -> None:
+    """A member site's role belongs to the site's owner, with powers that are the same for every site."""
+    if is_site_role(role.id):
+        raise RoleError('This role belongs to a member site. Link or unlink the site on the Domains page.')
 
 
 def _clean_name(name: str, role: Role | None = None) -> str:
@@ -185,6 +192,7 @@ def update_role(actor: User, role: Role, name: str, description: str, listed_pub
     _must_be_admin(actor)
     if role.built_in:
         raise RoleError('The built-in Admin role holds every permission and cannot be edited.')
+    _not_a_sites(role)
     name = _clean_name(name, role)
     scopes = _clean_scopes(permissions)
     role.permissions.clear()
@@ -205,6 +213,7 @@ def delete_role(actor: User, role: Role, revoke: bool) -> None:
     _must_be_admin(actor)
     if role.built_in:
         raise RoleError('The built-in Admin role cannot be deleted.')
+    _not_a_sites(role)
     grants = RoleGrant.query.filter_by(role_id=role.id).order_by(RoleGrant.id).all()
     if grants and not revoke:
         raise RoleError(f'This role has {len(grants)} grant(s); confirm revoking them to delete it.', grants)
@@ -232,6 +241,7 @@ def grant_role(actor: User, user: User, role: Role, expires_at: datetime | None 
     _must_be_admin(actor)
     if user is None or not user.is_local():
         raise RoleError('Roles are granted to local accounts only.')
+    _not_a_sites(role)
     expires_at = _clean_expiry(expires_at)
     grant = RoleGrant.query.filter_by(user_id=user.id, role_id=role.id).first()
     if grant is not None and not grant.via_tier:
@@ -343,11 +353,12 @@ def _held_scopes(actor: User) -> dict[str, set[int] | None]:
 
 
 def may_attach(actor: User, role: Role) -> bool:
-    """Whether `actor` may put `role` on a tier or take it off one: never Admin; an admin any other; anybody else only a
+    """Whether `actor` may put `role` on a tier or take it off one: never Admin or a member
+    site's; an admin any other; anybody else only a
     role whose every permission they hold, on at least the domains it reaches. Otherwise a monetization manager could
     give a tier a power they lack and a gift code for it to themselves.
     """
-    if role.built_in:
+    if role.built_in or is_site_role(role.id):
         return False
     if actor.is_admin():
         return True

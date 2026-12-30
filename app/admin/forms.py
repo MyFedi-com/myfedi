@@ -18,6 +18,7 @@ from app.project_links import MAX_LENGTH, UPSTREAM_BUG_REPORT, UPSTREAM_GET_INVO
 from app.extensions import db
 from app.constants import DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_MEMBERS, DOWNVOTE_ACCEPT_INSTANCE, \
     DOWNVOTE_ACCEPT_TRUSTED, DOWNVOTE_ACCEPT_NONE, MAX_ALBUM_IMAGES_CEILING
+from app.tables.member_sites import site_role_ids
 from app.models import Community, User, CmsPage, Instance, Role, SiteDomain, InstanceInUse, instance_row_to_take
 from app.utils import get_setting, REDIRECT_POLICY_ALL_REFERRERS, REDIRECT_POLICY_FEDERATED_SERVERS, \
     REDIRECT_POLICY_SAME_ORIGIN, REDIRECT_POLICY_TRUSTED_SERVERS
@@ -509,7 +510,7 @@ class AddUserForm(FlaskForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.grants.choices = select_choices([(role.id, role.name)
-                                              for role in Role.query.order_by(Role.built_in.desc(), Role.name)])
+                                              for role in grantable_roles()])
         rows = [row for row in domain_rows() if row.id is not None]
         # 0 stands for the synthesised default of an install whose site_domain table is empty
         self.site_domain.choices = select_choices([(row.id, row.domain) for row in rows] or [(0, primary_domain().domain)])
@@ -623,6 +624,11 @@ class RoleForm(FlaskForm):
     submit = SubmitField(_l('Save'))
 
 
+def grantable_roles() -> list[Role]:
+    """The roles an admin may give somebody, Admin first: all but member sites', which come with the site."""
+    return Role.query.filter(Role.id.not_in(site_role_ids())).order_by(Role.built_in.desc(), Role.name).all()
+
+
 class GrantForm(FlaskForm):
     """A grant of a role. On a role's page the user is named; on a user's page the role is chosen."""
     user = StringField(_l('User name'), validators=[Optional(), Length(max=255)])
@@ -633,8 +639,7 @@ class GrantForm(FlaskForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Nothing chosen by default: the first role is Admin, one click away from making somebody one
-        self.role.choices = select_choices([(0, _('Choose a role'))] + [(role.id, role.name) for role in
-                                            Role.query.order_by(Role.built_in.desc(), Role.name)])
+        self.role.choices = select_choices([(0, _('Choose a role'))] + [(role.id, role.name) for role in grantable_roles()])
 
 
 class ExpiryForm(FlaskForm):
@@ -805,6 +810,8 @@ TIER_TITLE = _l('Signing up asks for the tier, period and payment method separat
 
 SIGNUP_DOMAIN = _l('For a subscription that pays for membership: whoever joins with it gets their account on this domain, '
                    'whichever domain they sign up on.')
+INCLUDES_SITE = _l('For a subscription only. Its members may run a domain of their own here, once an admin links one to them on '
+                   'the Domains page.')
 
 
 class OfferForm(FlaskForm):
@@ -821,6 +828,7 @@ class OfferForm(FlaskForm):
     active = BooleanField(_l('Offered to members'), default=True)
     domains = SelectMultipleField(_l('Domains (none means all)'), choices=[], coerce=int, validators=[Optional()])
     signup_domain_id = SelectField(_l('Accounts of new members belong to'), choices=[], coerce=int, description=SIGNUP_DOMAIN)
+    includes_site = BooleanField(_l('Includes a site to run'), description=INCLUDES_SITE)
     save = SubmitField(_l('Save'))
 
 
@@ -869,6 +877,16 @@ _DOMAIN_CHARS = re.compile(r'[a-z0-9.-]+')
 class MakeDefaultDomainForm(FlaskForm):
     """Confirms making a domain the default domain."""
     submit = SubmitField(_l('Make it the default domain'))
+
+
+class LinkSiteForm(FlaskForm):
+    """Which member is to run a domain (app/admin/member_site_routes.py)."""
+
+    member = StringField(_l('User name'), validators=[DataRequired(), Length(max=255)],
+                         description=_l('A member whose subscription includes a site.'))
+    own_name = BooleanField(_l('The member brought this domain name'),
+                            description=_l('Its registration is theirs, not held for them.'))
+    submit = SubmitField(_l('Link'))
 
 
 class SiteDomainForm(FlaskForm):
@@ -992,6 +1010,7 @@ class BtcpayOfferForm(FlaskForm):
     active = BooleanField(_l('Offered to members'), default=True)
     domains = SelectMultipleField(_l('Domains (none means all)'), choices=[], coerce=int, validators=[Optional()])
     signup_domain_id = SelectField(_l('Accounts of new members belong to'), choices=[], coerce=int, description=SIGNUP_DOMAIN)
+    includes_site = BooleanField(_l('Includes a site to run'), description=INCLUDES_SITE)
     save = SubmitField(_l('Save'))
 
 
@@ -1024,6 +1043,7 @@ class PaypalOfferForm(FlaskForm):
     active = BooleanField(_l('Offered to members'), default=True)
     domains = SelectMultipleField(_l('Domains (none means all)'), choices=[], coerce=int, validators=[Optional()])
     signup_domain_id = SelectField(_l('Accounts of new members belong to'), choices=[], coerce=int, description=SIGNUP_DOMAIN)
+    includes_site = BooleanField(_l('Includes a site to run'), description=INCLUDES_SITE)
     save = SubmitField(_l('Save'))
 
 

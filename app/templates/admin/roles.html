@@ -30,7 +30,7 @@
             {% for row in rows -%}
             <tr>
                 <td><a href="{{ url_for('admin.admin_role', role_id=row.role.id) }}">{{ row.role.name }}</a>
-                    {% if row.role.built_in %}<span class="badge text-bg-secondary">{{ _('Built-in') }}</span>{% endif %}</td>
+                    {% if row.role.built_in %}<span class="badge text-bg-secondary">{{ _('Built-in') }}</span>{% elif row.is_site %}<span class="badge text-bg-secondary">{{ _('Member site') }}</span>{% endif %}</td>
                 <td>{{ row.role.description or '' }}</td>
                 <td class="text-center">{% if row.role.built_in %}{{ _('All') }}{% else %}{{ row.permission_count }}{% endif %}</td>
                 <td class="text-center">{{ row.limited if not row.role.built_in else _('None') }}</td>
@@ -40,7 +40,7 @@
                 <td>{{ row.tiers|join(', ') }}</td>
                 <td class="text-end">
                     <a href="{{ url_for('admin.admin_role', role_id=row.role.id) }}">{{ _('View') }}</a>
-                    {% if not row.role.built_in -%}
+                    {% if not row.role.built_in and not row.is_site -%}
                     | <a href="{{ url_for('admin.admin_role_edit', role_id=row.role.id) }}">{{ _('Edit') }}</a>
                     | <a href="{{ url_for('admin.admin_role_new', **{'from': row.role.id}) }}">{{ _('Duplicate') }}</a>
                     | <a href="{{ url_for('admin.admin_role_delete', role_id=row.role.id) }}">{{ _('Delete') }}</a>

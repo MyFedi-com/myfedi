@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.extensions import cache, db, shaped_memo_name
 import app.models as models
+from app.tables.member_sites import MemberSite
 
 # A domain with a logo of its own shows only its own sized copies: a blank size is PieFed's default, never the default
 # domain's icon beside the domain's own logo
@@ -153,6 +154,9 @@ def _refusal(old, new, others, new_default) -> str | None:
     if new.is_onion:
         return _('An onion domain cannot be the default domain: off the onion it is invisible, admins included, so its '
                  'settings could not be changed from anywhere else.')
+    if db.session.query(MemberSite.id).filter_by(site_domain_id=new.id).first() is not None:
+        return _('%(domain)s is a member site, so it cannot be the default domain. Unlink it from its member first.',
+                 domain=new.domain)
     # A federating domain may not come to require login, by its own value or the default domain's
     locked = [row.domain for row in others if row.federates and not effective(row)['private_instance'] and
               resolve(row.own_config, new_default)['private_instance']]

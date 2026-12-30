@@ -1,0 +1,29 @@
+{# Links a hosted domain to the member who is to run it (admin.admin_domain_member). -#}
+{% if theme() != 'piefed' and file_exists('app/templates/themes/' + theme() + '/base.html') -%}
+    {% extends 'themes/' + theme() + '/base.html' -%}
+{% else -%}
+    {% extends "base.html" -%}
+{% endif -%}
+{% from 'bootstrap5/form.html' import render_form %}
+{% set active_child = 'admin_domains' %}
+
+{% block app_content %}
+{% include 'admin/_tabbed_nav.html' %}
+<br>
+
+<div class="row">
+    <div class="col-12 col-md-10">
+        <h2>{{ title }}</h2>
+        {% if refusal %}
+        <div class="alert alert-danger" role="alert">{{ refusal }}</div>
+        {% else %}
+        <p>{{ _('While their subscription includes a site, the member administers this domain, and no other. They may:') }}</p>
+        <ul id="powers">
+            {% for permission in powers %}<li><strong>{{ permission.name }}</strong>: {{ permission.guards }}</li>{% endfor %}
+        </ul>
+        {{ render_form(form) }}
+        {% endif %}
+        <p><a href="{{ url_for('admin.admin_domains') }}">{{ _('Back to Domains') }}</a></p>
+    </div>
+</div>
+{% endblock %}

@@ -1199,6 +1199,21 @@ a role an admin gave still does (`holds_given_grant` in `app/permissions.py`). W
 staff could until now not ban, edit, delete or act on the reports of any paying member there. They still cannot reset
 the password of one, as the link would sign them in with the member's roles (`may_reset_password`).
 
+**Member sites** (2026-12-29, migration `c3f8a5d1e7b4`: the table `member_site`, and `offer.includes_site`, off on every
+offer until an admin sets it). An offer can include a site: on Admin > Domains an admin links a hosted domain to a member
+who subscribes to it, and the member administers that domain and no other (`app/member_sites.py`). Linking makes a role
+with fixed powers, which comes and goes with the subscription, grace included. It cannot be edited, deleted, granted to
+somebody else or put on an offer. A linked domain can be neither deleted nor made the default domain until it is
+unlinked. Somebody who runs a site is protected as staff are from others who hold a permission on one domain
+(`holds_staff_grant`), but may still be blocked by other members.
+
+A domain's description (the "Tagline" on Admin > Site) keeps only the formatting a post may have (`current_branding`).
+Pages wrote whatever was in it, so somebody who could only edit one domain's branding could run a script on its pages
+or send its visitors elsewhere.
+
+The admin home page shows the server's load, disk, plugins and usage only to somebody an admin gave a role, no longer to
+members who hold one through a subscription.
+
 Such a role makes nobody staff to other members either. A member can block a paying member through the client APIs and a
 shared blocklist, which refuse only somebody an admin gave a role, and a community's moderators can act on a report about
 one. A blocklist someone already follows blocks such a member once they are added to it again, or it is joined again.
