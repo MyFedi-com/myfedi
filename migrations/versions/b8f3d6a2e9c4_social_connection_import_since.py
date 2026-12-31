@@ -5,7 +5,7 @@ a member wrote before asking for it. The keys of earlier posts are not needed fo
 Those of posts and replies taken from other accounts are copied from atproto_record.
 
 Revision ID: b8f3d6a2e9c4
-Revises: e3a9c5d1f7b2
+Revises: b7e1c4f9a2d6
 Create Date: 2026-12-31 15:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = 'b8f3d6a2e9c4'
-down_revision = 'e3a9c5d1f7b2'
+down_revision = 'b7e1c4f9a2d6'
 branch_labels = None
 depends_on = None
 

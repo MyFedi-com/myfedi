@@ -47,9 +47,11 @@
     {{ merged_page.description|community_links|feed_links|safe }}
 {% endif -%}
 {% if merged_page.retention %}<p>{{ _('Posts older than %(number)s days will be removed.', number=merged_page.retention) }}</p>{% endif %}
+{% if merged_page.people is not none -%}
 <div id="merged_figures">
     <span class="badge text-bg-secondary">{{ _('Members here') }}: {{ humanize_number(merged_page.people) }}</span>
     <span class="badge text-bg-secondary">{{ _('Active this month') }}: {{ humanize_number(merged_page.active_monthly) }}</span>
     <span class="badge text-bg-secondary">{{ _('Posts') }}: {{ humanize_number(merged_page.posts) }}</span>
     <span class="badge text-bg-secondary">{{ _('Comments') }}: {{ humanize_number(merged_page.comments) }}</span>
 </div>
+{% endif -%}

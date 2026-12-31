@@ -43,9 +43,11 @@
 <div class="m-prose">{{ merged_page.description|community_links|feed_links|safe }}</div>
 {% endif -%}
 {% if merged_page.retention %}<p>{{ _('Posts older than %(number)s days will be removed.', number=merged_page.retention) }}</p>{% endif %}
+{% if merged_page.people is not none -%}
 <dl class="m-stats">
   <div><dt>{{ _('Members here') }}</dt><dd>{{ humanize_number(merged_page.people) }}</dd></div>
   <div><dt>{{ _('Active this month') }}</dt><dd>{{ humanize_number(merged_page.active_monthly) }}</dd></div>
   <div><dt>{{ _('Posts') }}</dt><dd>{{ humanize_number(merged_page.posts) }}</dd></div>
   <div><dt>{{ _('Comments') }}</dt><dd>{{ humanize_number(merged_page.comments) }}</dd></div>
 </dl>
+{% endif -%}

@@ -68,7 +68,10 @@ community.
   people who posted, replied or voted in any member, counting the same activity the nightly job counts. The job fills
   a temporary table for every community, so the page has a query of its own, and a test holds the two equal.
   - Other servers report totals only, which cannot be checked for overlap, so they are not shown or added.
-  - The counts are kept for an hour, by the set of members (**P2**) and by what the reader may be shown.
+  - The counts are kept by the set of members and by what the reader may be shown, and counted again once they are an
+    hour old (**P2**). Counting reads every comment in the communities, which took seconds on a large page, so a
+    worker does it: the page shows the last counts, up to a day old, while new ones are counted, and leaves the
+    figures out until there are some (§6).
   - Posts, comments and activity leave out what a reader like this one is never shown: followers-only and local-only
     content, and what the domain or a signed-out visit keeps out. A reader's own blocks and filters change no figure.
 - **Join and Leave (R4).** In none: Join, as now. In some: "Join the other N", as now, and Leave. In all: Leave.
@@ -191,6 +194,8 @@ name is shared, the moderators' heading names the host.
 - With 20 members the page makes a fixed number of queries: one each for moderators (with their users), counts, flair,
   tags and events, never one per member. A test holds the number equal for 2 and for 20 members.
 - No page view waits on another server. Only following a rules link fetches.
+- No page view waits for the counts. A reader who finds none, or old ones, asks a worker for new ones, at most once in
+  five minutes per page and kind of reader.
 
 ## 7. Security and privacy
 

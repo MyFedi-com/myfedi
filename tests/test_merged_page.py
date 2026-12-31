@@ -6,20 +6,23 @@ from bs4 import BeautifulSoup
 from flask_login import login_user
 from sqlalchemy import event
 
+import app as app_pkg
 from app import db
 from app.community_rules import ShownRules
-from app.merged_page import merged_page
-from app.models import Community, CommunityMember, PostReplyVote, PostVote, User, utcnow
+from app.merged_page import count_merged_page, merged_page
+from app.models import Community, CommunityMember, DomainConfig, PostReplyVote, PostVote, User, utcnow
 from app.plain_names import host_of, merged_view_members, name_is_shared
 from app.shared.tasks.maintenance import calculate_community_activity_stats
+from app.storefront import clear_domain_cache, current_storefront, domain_by_id, domain_storefront, primary_domain
 from tests.discovery_fixtures import fresh_cache  # noqa: F401
 from tests.factories import grant_permission, make_community, make_post, make_post_reply, make_user
 from tests.test_activitypub_util import real_cache  # noqa: F401 (fixture)
+from tests.test_domain_registration_mode import sister  # noqa: F401 (fixture)
 from tests.test_microblog_live import local_instance, login
 from tests.test_modern_ui import configure
 from tests.test_plain_names import as_user, instance_for, join, remote_community, world  # noqa: F401 (fixtures)
 
-pytestmark = pytest.mark.usefixtures('db_session', 'site', 'fresh_cache')
+pytestmark = pytest.mark.usefixtures('db_session', 'site', 'fresh_cache', 'redis_double')
 
 
 @pytest.fixture
@@ -49,12 +52,20 @@ def moderator(community, name, owner=False, **values):
     return user
 
 
-def built(app, members, reader=None):
+def seen(app, members, reader=None):
+    """The page as `reader` finds it now."""
     context = as_user(app, reader)
     try:
         return merged_page(list(members))
     finally:
         context.pop()
+
+
+def built(app, members, reader=None):
+    """The page with figures counted from the rows as they are: the first view has the worker count them."""
+    app_pkg.redis_client.flushdb()
+    seen(app, members, reader)
+    return seen(app, members, reader)
 
 
 def named(group):
@@ -219,8 +230,9 @@ class TestFigures:
         db.session.add(PostVote(user_id=world.id, author_id=posts[1].user_id, post_id=posts[1].id, effect=1))
         db.session.commit()
 
-        for reader, shown in ((None, signed_out), (world, signed_in)):   # each has figures of their own in the cache
-            page = built(app, memes, reader)
+        for reader, shown in ((None, signed_out), (world, signed_in)):   # each has figures of their own
+            seen(app, memes, reader)
+            page = seen(app, memes, reader)
             people = 1 if shown == 1 else 3   # with the one who voted on the second post
             assert (page.posts, page.comments, page.active_weekly, page.active_monthly) == (shown, shown, people, people)
 
@@ -270,6 +282,7 @@ class TestFigures:
         context = as_user(app, None)
         try:
             page = merged_page(merged_view_members('memes'))
+            page = merged_page(merged_view_members('memes'))
         finally:
             context.pop()
         assert page.people == 0 and page.groups == () and memes[2].id not in page.hosts
@@ -294,6 +307,74 @@ class TestFigures:
             moderator(community, f'mod{number}', last_seen=utcnow() - timedelta(days=61))
         queries(many[:1])   # what a site keeps between requests: its domains, this reader's permissions
         assert queries(many[:2]) == queries(many)
+
+
+class TestCountingInTheBackground:
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """What the worker was asked for, which it has not done."""
+        calls = []
+        monkeypatch.setattr(count_merged_page, 'delay', lambda *args: calls.append(args))
+        return calls
+
+    def test_a_first_view_asks_once_and_shows_no_figure(self, app, memes, asked):
+        pages = [seen(app, memes) for _ in range(2)]
+        assert [(page.people, page.active_weekly, page.active_monthly, page.posts, page.comments) for page in pages] == [
+            (None,) * 5] * 2
+        assert asked == [(sorted(community.id for community in memes), current_storefront().id, False)]
+
+    def test_old_figures_are_shown_while_new_ones_are_counted(self, app, memes, world, asked):  # noqa: F811
+        seen(app, memes)
+        count_merged_page(*asked[0])
+        join(world, memes[0])
+        assert seen(app, memes).people == 0 and len(asked) == 1   # fresh: nobody asks
+        for key in app_pkg.redis_client.keys('*:asked'):
+            assert app_pkg.redis_client.ttl(key) == 3600
+            app_pkg.redis_client.delete(key)   # an hour later
+        assert seen(app, memes).people == 0 and len(asked) == 2
+        count_merged_page(*asked[1])
+        assert seen(app, memes).people == 1
+
+    def test_figures_are_kept_a_day_and_a_lost_request_is_made_again(self, app, memes, asked):
+        seen(app, memes)
+        assert [app_pkg.redis_client.ttl(key) for key in app_pkg.redis_client.keys('merged_counts:*')] == [300]
+        count_merged_page(*asked[0])
+        assert sorted(app_pkg.redis_client.ttl(key) for key in app_pkg.redis_client.keys('merged_counts:*')) == [3600, 86400]
+
+    def test_a_failed_count_leaves_the_last_figures(self, app, memes, asked, monkeypatch):
+        seen(app, memes)
+        count_merged_page(*asked[0])
+
+        def fail(*args):
+            raise RuntimeError('no database')
+        monkeypatch.setattr('app.merged_page._counts', fail)
+        with pytest.raises(RuntimeError):
+            count_merged_page(*asked[0])
+        assert seen(app, memes).people == 0
+
+    @pytest.mark.parametrize('signed_in', [False, True])
+    def test_each_storefronts_readers_get_figures_by_its_rules(self, app, memes, world, site, asked, sister, signed_in):  # noqa: F811
+        """The worker, which has no request, counts what that domain shows and files it where its readers look."""
+        site.enable_nsfw = True
+        db.session.add(DomainConfig(site_domain_id=sister.id, enable_nsfw=False))
+        make_post(memes[0], world, 'https://a.example/post/1').nsfw = True
+        make_post(memes[0], world, 'https://a.example/post/2')
+        db.session.commit()
+        clear_domain_cache()
+        reader = world if signed_in else None
+        found = {}
+        for domain in (primary_domain(), domain_by_id(sister.id)):
+            for _ in range(2):
+                context = as_user(app, reader)
+                try:
+                    with domain_storefront(domain):
+                        page = merged_page(list(memes))
+                finally:
+                    context.pop()
+                while asked:
+                    count_merged_page(*asked.pop())
+            found[domain.domain] = page.posts
+        assert found == {primary_domain().domain: 2 if signed_in else 1, 'sister.example': 1}
 
 
 class TestRulesAndAbout:
@@ -354,6 +435,8 @@ class TestThePage:
         moderator(memes[2], 'bob')
         join(world, memes[0])
 
+        first = page(client, '/c/memes').find(id='about_community').get_text(' ', strip=True)
+        assert 'Moderators' in first and 'Members here' not in first   # nobody waits for the figures
         about = page(client, '/c/memes').find(id='about_community')
 
         rules = about.find(id='merged_rules')
@@ -429,7 +512,10 @@ class TestThePage:
         assert page(client, '/c/memes').find(id='merged_rules') is None
 
     def test_the_etag_follows_the_sidebar(self, client, memes):
-        etag = client.get('/c/memes').headers['ETag']
+        uncounted = client.get('/c/memes').headers['ETag']
+        counted = client.get('/c/memes', headers={'If-None-Match': uncounted})
+        assert counted.status_code == 200
+        etag = counted.headers['ETag']
         assert client.get('/c/memes', headers={'If-None-Match': etag}).status_code == 304
         moderator(memes[1], 'ann')
         assert client.get('/c/memes', headers={'If-None-Match': etag}).status_code == 200
@@ -440,6 +526,7 @@ def test_the_header_and_the_sidebar_give_one_figure(client, memes, world):  # no
     join(world, memes[0])
     memes[0].total_subscriptions_count = 5000
     db.session.commit()
+    assert 'here' not in page(client, '/c/memes').find(class_='m-front-facts').get_text()
     assert '1 member here' in page(client, '/c/memes').find(class_='m-front-facts').get_text(' ', strip=True)
 
 

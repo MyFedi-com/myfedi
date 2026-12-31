@@ -140,7 +140,7 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     """Mark the payment refunded. Adapters send this for a whole refund only, so a subscription's payment also ends the
     subscription at once. Returns what the provider must cancel, as (kind, reference), even where it was already set to
     stop at a period end, which the member could turn back on. Organizer reward periods following it end too, and who to
-    tell goes in `told`."""
+    tell goes in `told`. Time the subscription had taken over from an earlier one is given back."""
     payment = Payment.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
     if payment is None:
         return []
@@ -158,6 +158,8 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     source_refunded(user, payment)
     if bought is not None:
         _pull_back(bought, offer)
+        if bought.status != 'active':
+            _take_out(bought)
     held = MemberSubscription.query.filter_by(user_id=user.id, offer_id=offer.id, provider_kind=kind, status='active') \
         .order_by((MemberSubscription.provider_reference == event.reference).desc(), MemberSubscription.id.desc()).first()
     if bought is not None and bought.current_period_end is not None and bought.status != 'active':
@@ -166,7 +168,7 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
         return _end_unfounded(user, offer.offer_group)
     told += withdraw_rewards(held)
     end_now(held)
-    db.session.flush()
+    _give_back(held)
     return [(kind, held.provider_reference), *_end_unfounded(user, offer.offer_group)]
 
 
@@ -202,14 +204,55 @@ def _pull_back(refunded: MemberSubscription, offer: Offer) -> None:
     db.session.flush()
 
 
+def _replaced(subscription: MemberSubscription) -> list[MemberSubscription]:
+    """What `subscription` took over the unused time of, oldest first."""
+    db.session.flush()
+    return MemberSubscription.query.filter_by(replaced_by_id=subscription.id).order_by(MemberSubscription.id).all()
+
+
+def _take_out(refunded: MemberSubscription) -> None:
+    """`refunded` had been replaced already: what it had taken over passes to what replaced it, and it is not given back
+    itself. In the caller's transaction."""
+    for row in _replaced(refunded):
+        row.replaced_by_id = refunded.replaced_by_id
+    refunded.replaced_by_id = None
+    db.session.flush()
+
+
+def _give_back(ended: MemberSubscription) -> None:
+    """A refund ended `ended`: what it had taken over is held again for the time it still has, which was paid for or
+    given on its own. One that renewed by itself was cancelled at its provider when it was replaced, so it runs out at
+    the end of what was paid. Call it after `_pull_back`, in the caller's transaction."""
+    now = utcnow()
+    for row in _replaced(ended):
+        row.replaced_by_id = None
+        end = held_end(row)
+        if end is None or end <= now:
+            continue
+        row.status, row.ended_at = 'active', None
+        if row.current_period_end is None:
+            row.ends_at = end
+        elif row.ends_at is None:
+            row.cancelled_at = None   # set when it was replaced, not by a cancellation
+    db.session.flush()
+
+
+def _waits_for_replaced(row: MemberSubscription) -> bool:
+    """Whether the first charge of `row` waits for time still paid for that it took over."""
+    ends = [end for end in map(held_end, _replaced(row)) if end is not None]
+    return bool(ends) and row.renews_at <= max(ends) + SAME_CHECKOUT
+
+
 def _end_unfounded(user: User, group: str) -> list:
     """After a refund: end the subscriptions in `group` not yet charged, whose first charge waits for the time that was
-    refunded. Returns what the provider must cancel, as (kind, reference). In the caller's transaction."""
+    refunded, and give back what they had taken over. Returns what the provider must cancel, as (kind, reference). In
+    the caller's transaction."""
     ended = []
     for row, offer in held_in(user, group):
         if row.current_period_end is None and row.renews_at is not None and row.ends_at is None \
-                and held_end(row) is None and waits_too_long(user, offer, row.renews_at):
+                and held_end(row) is None and waits_too_long(user, offer, row.renews_at) and not _waits_for_replaced(row):
             end_now(row)
+            _give_back(row)
             ended.append((row.provider_kind, row.provider_reference))
     return ended
 
@@ -270,15 +313,18 @@ def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: s
     group, now = _group_of(offer), utcnow()
     if offer is not None:
         use_up_lower(user, offer, event.reference)
+    started = MemberSubscription.query.filter_by(provider_reference=event.reference).one()
     for other in MemberSubscription.query.filter(MemberSubscription.user_id == user.id,
                                                  MemberSubscription.status == 'active',
                                                  MemberSubscription.provider_reference != event.reference):
         held = _row(Offer, other.offer_id)
         if _group_of(held) == group:
-            end = held_end(other) if offer is not None and lower(offer, held) else None
-            if end is not None and end > now:
+            end = held_end(other)
+            has_time = end is not None and end > now
+            if has_time and offer is not None and lower(offer, held):
                 other.ends_at, other.cancelled_at = end, other.cancelled_at or now
             else:
+                other.replaced_by_id = started.id if has_time else None
                 other.status = 'ended'
                 other.ended_at = other.cancelled_at = now
             replaced.append((other.provider_kind, other.provider_reference))
@@ -364,10 +410,11 @@ def _renewed(kind: str, reference: str, paid_through) -> None:
 
 def _ended(kind: str, event: SubscriptionEnded, touched: set) -> None:
     """The provider says a subscription is over. One cancelled here that is paid for until later is left to the daily
-    task: some providers cancel at once. One its member cancelled at the provider counts as cancelled by them, unless it
+    task: some providers cancel at once. One replaced here has ended already, and keeps its dates in case its time is
+    given back. One its member cancelled at the provider counts as cancelled by them, unless it
     had already ended for want of payment, or the organizer reward is what stopped it renewing."""
     subscription = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
-    if subscription is None:
+    if subscription is None or subscription.replaced_by_id is not None:
         return
     if subscription.ends_at is not None and subscription.ends_at > utcnow():
         return
@@ -421,7 +468,7 @@ def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
 def end_refunded(subscription: MemberSubscription) -> None:
     """An admin ending a paid plan they refunded in full where its provider does not tell us (a bitcoin refund, made
     outside its invoice). As for a refund the provider reports: its settled payment is marked refunded, the organizer
-    reward periods following it end and the member is told, it ends now, and a provider that renews it is told to stop
+    reward periods following it end and the member is told, it ends now, what it had taken over is given back, and a provider that renews it is told to stop
     charging. The caller holds the row's lock."""
     user = db.session.get(User, subscription.user_id)
     payment = settled_payment(subscription)
@@ -434,7 +481,7 @@ def end_refunded(subscription: MemberSubscription) -> None:
     if offer is not None:
         _pull_back(subscription, offer)
     end_now(subscription)
-    db.session.flush()
+    _give_back(subscription)
     unfounded = _end_unfounded(user, offer.offer_group) if offer is not None else []
     db.session.flush()
     refresh_donor(user)

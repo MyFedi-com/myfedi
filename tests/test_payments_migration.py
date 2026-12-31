@@ -145,3 +145,24 @@ def test_tier_credits_makes_the_table_its_model_describes(app, db_session):
         migration.upgrade()
         assert described() == model
     db.session.rollback()
+
+
+def test_the_link_to_a_replacement_comes_and_goes_as_its_model_describes(app, db_session):
+    connection, migration = db.session.connection(), load('replaced_subscriptions')
+
+    def described():
+        found = inspect(connection)
+        return [(str(column['type']), column['nullable']) for column in found.get_columns('member_subscription')
+                if column['name'] == 'replaced_by_id'], \
+            [index['name'] for index in found.get_indexes('member_subscription')
+             if index['column_names'] == ['replaced_by_id']], \
+            [(key['referred_table'], key['options'].get('ondelete'))
+             for key in found.get_foreign_keys('member_subscription') if key['constrained_columns'] == ['replaced_by_id']]
+    model = described()
+    assert model == ([('INTEGER', True)], ['ix_member_subscription_replaced_by_id'], [('member_subscription', 'SET NULL')])
+    with Operations.context(MigrationContext.configure(connection)):
+        migration.downgrade()
+        assert described() == ([], [], [])
+        migration.upgrade()
+        assert described() == model
+    db.session.rollback()

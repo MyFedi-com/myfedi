@@ -14,8 +14,10 @@ from app.activitypub.util import find_microblogging_community
 from app.clock import utcnow
 from app.constants import (COMMUNITY_KIND_PODCAST, COMMUNITY_KIND_VIDEO_CHANNEL, NOTIF_COMMUNITY, NOTIF_POST, POST_TYPE_LINK,
                            POST_TYPE_VIDEO)
+from app.merged_page import count_merged_page
 from app.models import (Community, CommunityMember, MediaCaption, Notification, PostBoost, ProfileFeature, ProfilePin,
                         UserExtraField, UserFollower, default_config)
+from app.storefront import current_storefront
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_site, make_user
 
 # Dates a page prints as dates. Never for anything whose age matters: a fixed day grows older, and the page changes
@@ -183,6 +185,8 @@ def seed() -> None:
     config = default_config()
     config.default_ui, config.offer_modern_ui, config.private_instance = 'modern', True, False
     db.session.commit()
+    for signed_in in (False, True):   # there is no worker to count them when the page is first seen
+        count_merged_page(sorted((turning.id, remote_turning.id)), current_storefront().id, signed_in)
     print(f'seeded: community {community.id}, post {post.id}, user {ana.user_name}, channel {channel.id}')
 
 
