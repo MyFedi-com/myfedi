@@ -1552,6 +1552,9 @@ def is_bot_actor(activity_json) -> bool:
 def actor_json_to_model(activity_json, address, server):
     if 'type' not in activity_json:  # some Akkoma instances return an empty actor?! e.g. https://donotsta.re/users/april
         return None
+    # Pages link to an actor's id, and 'javascript://<its own host>/...' would pass the host check below
+    if _as_url(activity_json['id']) is None:
+        return None
     # `server` may carry a port, so both sides go through host_of; the '//' makes urlparse read it as an authority.
     # host_of gives '' for what urlparse refuses, so `not id_host` keeps two unparseable values from comparing equal:
     # httpx strips the userinfo of 'https://[@banned.example/u/alice' and would fetch it.
