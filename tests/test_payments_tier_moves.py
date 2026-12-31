@@ -20,13 +20,13 @@ from app import db
 from app.models import Notification, Site, utcnow
 from app.tables.payments import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, \
     PromoCodeUse, TierCredit
-from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, end_subscriptions_of, \
+from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, end_refunded, end_subscriptions_of, \
     remind_expiring_prepaid
 from app.payments.credentials import seal
 from app.payments.credits import SMALLEST_CHARGE, TierMove, move_to, reserve_credit, settle_credit
 from app.payments.discounts import reserve
 from app.payments.ending import months_after
-from app.payments.events import Paid, SubscriptionStarted
+from app.payments.events import Paid, Refunded, SubscriptionStarted
 from app.payments.holding import first_charge_after, starts_after
 from app.payments.offers import offers_changed
 from app.payments.refunds import SUBTYPE, refund_due
@@ -375,6 +375,93 @@ class TestMovingDown:
         assert starts_after(env.member, env.three_year) == old.ends_at
         buys(env, env.three_year, reference='again', renews_at=old.ends_at)
         assert waiting.status == 'ended' and refunds_told(env) == []
+
+
+class TestWhatARefundTakesWithIt:
+    """Time refunded can't pay for anything else: not through a page opened before, nor a plan waiting for it, nor a
+    credit already given."""
+
+    def refund(self, env, how, row):
+        if how == 'reported':
+            apply_event(row.provider_kind, 'evt_refund', [Refunded(row.provider_reference)])
+        else:
+            end_refunded(row)
+
+    @pytest.mark.parametrize('offer', ['two_year', 'three_month'], ids=['lower', 'same'])
+    def test_a_page_opened_before_cancelling_gives_nothing_free(self, env, cancelled, offer):
+        old = holds(env, env.three_year, 335, created_at=utcnow() - timedelta(days=30))
+        first_charge = first_charge_after(env.member, getattr(env, offer))
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
+            assert cancel_subscription(old).amount_minor > 70000
+        new = buys(env, getattr(env, offer), renews_at=first_charge)
+        assert new.status == 'mismatch' and old.status == 'active'
+        cancelled.assert_called_once_with('stripe', 'new')
+
+    def test_one_that_waits_only_for_what_is_still_held_starts(self, env):
+        old = holds(env, env.three_month, 1)
+        assert buys(env, env.two_month, renews_at=utcnow() + timedelta(hours=47)).status == 'active'
+        assert old.status == 'active'
+
+    @pytest.mark.parametrize('how', ['reported', 'by_an_admin'])
+    def test_a_plan_waiting_for_it_ends_too(self, env, cancelled, how):
+        old = holds(env, env.three_year, 335)
+        waiting = buys(env, env.two_year, renews_at=old.renews_at)
+        cancelled.reset_mock()
+        self.refund(env, how, old)
+        assert old.status == waiting.status == 'ended'
+        assert {call.args for call in cancelled.call_args_list} == {('stripe', 'old'), ('stripe', 'new')}
+
+    def test_so_does_one_that_had_replaced_it(self, env):
+        old = holds(env, env.three_year, 335)
+        waiting = buys(env, env.three_month, renews_at=old.renews_at)
+        assert old.status == 'ended'
+        self.refund(env, 'reported', old)
+        assert waiting.status == 'ended'
+
+    @pytest.mark.parametrize('how', ['reported', 'by_an_admin'])
+    def test_a_credit_held_for_an_open_page_is_forgotten(self, env, how):
+        old = holds(env, env.one_year, 335)
+        move = reserve_credit(env.member, env.three_month, 10000)
+        self.refund(env, how, old)
+        assert buys(env, env.three_month, 10000 - move.credit_minor).status == 'mismatch'
+
+    def test_a_credit_already_given_is_worth_that_much_less(self, env):
+        """Else the time would be paid back twice: with its own payment, and in the higher tier's refund."""
+        first = holds(env, env.one_month_btc, 15, reference='first', status='ended')
+        holds(env, env.one_month_btc, 45, reference='second')
+        move = reserve_credit(env.member, env.three_month_btc, 10000)
+        buys(env, env.three_month_btc, 10000 - move.credit_minor)
+        credit = TierCredit.query.one()
+        before, taken = credit.amount_minor, credit.sources[str(Payment.query.filter_by(provider_reference='first').one().id)]
+        self.refund(env, 'reported', first)
+        assert 95 <= taken <= 100 and credit.amount_minor == before - taken and len(credit.sources) == 1
+
+    def test_free_time_funds_no_credit_and_another_refund_leaves_it_alone(self, env):
+        holds(env, env.one_month, 45, reference='gift:1', paid=False, provider_kind='gift')
+        paid = holds(env, env.one_month_btc, 15, reference='first')
+        new = buys(env, env.three_month_btc, 10000 - reserve_credit(env.member, env.three_month_btc, 10000).credit_minor)
+        credit = TierCredit.query.one()
+        source = Payment.query.filter_by(provider_reference=paid.provider_reference).one()
+        assert credit.sources == {str(source.id): credit.amount_minor}
+        self.refund(env, 'reported', new)
+        assert credit.amount_minor == sum(credit.sources.values()) > 0
+
+    def test_a_credit_over_the_price_names_only_what_it_took(self, env):
+        holds(env, env.two_year_btc, 100, reference='first', status='ended')
+        holds(env, env.two_year_btc, 465, reference='second')
+        buys(env, env.three_month_btc, 10000 - reserve_credit(env.member, env.three_month_btc, 10000).credit_minor)
+        assert sum(TierCredit.query.one().sources.values()) == 9950
+
+    def test_a_code_spent_on_another_page_is_not_used_again(self, env):
+        holds(env, env.one_year, 335)
+        code = PromoCode(code='spring', kind='percent', percent=20)
+        db.session.add(code)
+        db.session.commit()
+        use = reserve(env.member, code, env.three_month)
+        move = reserve_credit(env.member, env.three_month, use.expected_minor, use)
+        reserve(env.member, code, env.two_month)
+        assert buys(env, env.three_month, 8000 - move.credit_minor).status == 'mismatch'
+        assert PromoCodeUse.query.one().payment_id is None
 
 
 @pytest.fixture

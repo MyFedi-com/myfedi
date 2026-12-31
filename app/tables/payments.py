@@ -172,7 +172,8 @@ class PromoCodeUse(db.Model):
 class TierCredit(db.Model):
     """What a member's unused time on a lower tier takes off a higher one's first payment. Reserved at checkout with the
     price expected; `payment_id` is set once it is paid, and `subscription_id` once the higher tier has started. A
-    discount code taken off the same payment is `promo_code_use_id`."""
+    discount code taken off the same payment is `promo_code_use_id`. `sources` is what it took from each payment for the
+    lower tier, by that payment's id, so that one refunded later no longer counts."""
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
     offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='CASCADE'), nullable=False)
@@ -182,6 +183,7 @@ class TierCredit(db.Model):
     promo_code_use_id = db.Column(db.Integer, db.ForeignKey('promo_code_use.id', ondelete='SET NULL'))
     payment_id = db.Column(db.Integer, db.ForeignKey('payment.id', ondelete='CASCADE'), index=True)
     subscription_id = db.Column(db.Integer, db.ForeignKey('member_subscription.id', ondelete='CASCADE'))
+    sources = db.Column(db.JSON)
 
 
 class PaymentEvent(db.Model):

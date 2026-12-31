@@ -18,7 +18,7 @@ from app.tables.payments import Offer, Payment, PaymentProvider
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.credentials import CredentialsUnavailable, unseal
 from app.payments.discounts import discounted
-from app.payments.holding import first_charge_after
+from app.payments.holding import LEAST_WAIT, first_charge_after
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
 
@@ -244,7 +244,7 @@ class StripeAdapter:
             after = first_charge_after(user, offer)
             if after is not None:
                 params['subscription_data']['trial_end'] = int(
-                    max(after, utcnow() + timedelta(hours=48)).replace(tzinfo=timezone.utc).timestamp())
+                    max(after, utcnow() + LEAST_WAIT).replace(tzinfo=timezone.utc).timestamp())
         off = credit_minor
         if discount is not None:
             # The exact amount reserved, once: Stripe's own percent rounding could differ

@@ -22,10 +22,10 @@ from app.email import send_prepaid_reminder, send_verification_email
 from app.models import User, utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent, TierCredit
 from app.payments.adapters import adapter_for
-from app.payments.credits import drop_reserved, settle_credit, use_up_lower
+from app.payments.credits import drop_reserved, settle_credit, source_refunded, use_up_lower
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end, end_now
-from app.payments.holding import PERIOD_DAYS, held_end, held_until, starts_after
+from app.payments.holding import PERIOD_DAYS, held_end, held_in, held_until, starts_after, waits_too_long
 from app.payments.refunds import RefundDue, refund_due, settled_payment, tell_refund_due
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
@@ -82,7 +82,8 @@ def apply_event(provider_kind: str, event_id: str, events: list) -> bool:
             elif isinstance(event, Refunded):
                 to_cancel += _refunded(provider_kind, event, touched, told)
             elif isinstance(event, SubscriptionStarted):
-                to_cancel += _started(provider_kind, event, mismatched, touched, joined)
+                unpaid = not any(isinstance(other, Paid) for other in events)
+                to_cancel += _started(provider_kind, event, mismatched, touched, joined, unpaid)
             elif isinstance(event, SubscriptionEnded):
                 _ended(provider_kind, event, touched)
             elif isinstance(event, Renewed):
@@ -152,13 +153,28 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     offer = _row(Offer, payment.offer_id)
     if offer is None or offer.kind != 'subscription':
         return []
+    db.session.flush()
+    source_refunded(user, payment)
     held = MemberSubscription.query.filter_by(user_id=user.id, offer_id=offer.id, provider_kind=kind, status='active') \
         .order_by((MemberSubscription.provider_reference == event.reference).desc(), MemberSubscription.id.desc()).first()
     if held is None:
-        return []
+        return _end_unfounded(user, offer.offer_group)
     told += withdraw_rewards(held)
     end_now(held)
-    return [(kind, held.provider_reference)]
+    db.session.flush()
+    return [(kind, held.provider_reference), *_end_unfounded(user, offer.offer_group)]
+
+
+def _end_unfounded(user: User, group: str) -> list:
+    """After a refund: end the subscriptions in `group` not yet charged, whose first charge waits for the time that was
+    refunded. Returns what the provider must cancel, as (kind, reference). In the caller's transaction."""
+    ended = []
+    for row, offer in held_in(user, group):
+        if row.current_period_end is None and row.renews_at is not None and row.ends_at is None \
+                and held_end(row) is None and waits_too_long(user, offer, row.renews_at):
+            end_now(row)
+            ended.append((row.provider_kind, row.provider_reference))
+    return ended
 
 
 def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
@@ -175,15 +191,23 @@ def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
     return []
 
 
-def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: set, joined: list) -> list:
+def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: set, joined: list,
+             unpaid: bool = False) -> list:
     """Record a subscription and end the others in its group: at once, or for a higher tier than the new one when what is
     paid for of it runs out, as nobody loses what they have. Returns what the provider must now cancel, as (kind, ref).
-    One whose first payment did not match its offer is kept for the admin to see, and neither grants nor replaces. One
+    One whose first payment did not match its offer is kept for the admin to see, and neither grants nor replaces; so is
+    one `unpaid` whose first charge waits for time no longer held (waits_too_long), which is cancelled as well. One
     for an account that is gone is cancelled; its payment stays on the ledger, for the admin to refund. A subscription
     activates a pending account."""
     user, offer = _row(User, event.user_id), _row(Offer, event.offer_id)
     if user is None:
         return [(kind, event.reference)]
+    stale = unpaid and offer is not None and event.renews_at is not None \
+        and waits_too_long(user, offer, event.renews_at)
+    if stale:
+        current_app.logger.warning(f'Payments: {kind} subscription {event.reference} of account {user.id} would first be '
+                                   'charged after the time it was to follow, which is no longer held; cancelled')
+    mismatched = mismatched or stale
     db.session.execute(insert(MemberSubscription).values(user_id=user.id, offer_id=offer.id if offer else None,
                                                          provider_kind=kind, provider_reference=event.reference,
                                                          status='mismatch' if mismatched else 'active',
@@ -194,7 +218,7 @@ def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: s
         _renewed(kind, event.reference, event.renews_at)
     touched.add(user)
     if mismatched:
-        return []
+        return [(kind, event.reference)] if stale else []
     if user.registration_pending_since is not None:
         user.registration_pending_since = None
         joined.append(user)
@@ -359,14 +383,20 @@ def end_refunded(subscription: MemberSubscription) -> None:
     payment = settled_payment(subscription)
     if payment is not None:
         payment.status, payment.settled_at = 'refunded', utcnow()
+        db.session.flush()
+        source_refunded(user, payment)
     told = withdraw_rewards(subscription)
     end_now(subscription)
+    db.session.flush()
+    offer = _row(Offer, subscription.offer_id)
+    unfounded = _end_unfounded(user, offer.offer_group) if offer is not None else []
     db.session.flush()
     refresh_donor(user)
     refresh_access(user)
     sync_tier_roles(user)
     db.session.commit()
-    cancel_at_provider(subscription.provider_kind, subscription.provider_reference)
+    for kind, reference in [(subscription.provider_kind, subscription.provider_reference), *unfounded]:
+        cancel_at_provider(kind, reference)
     for outcome in told:
         tell(*outcome)
 

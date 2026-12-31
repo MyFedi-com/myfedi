@@ -86,6 +86,18 @@ def _worth(rows: list[tuple[MemberSubscription, Offer]], now: datetime) -> Count
     return worth
 
 
+def _sources(rows: list[tuple[MemberSubscription, Offer]], amount: int, currency: str, now: datetime) -> dict[str, int]:
+    """Which payments a credit of `amount` came from, and how much from each: the oldest first, until it is made up."""
+    sources = {}
+    for row, held in rows:
+        unused = _unused(row, held, now)
+        if unused is not None and unused[1] == currency and amount > 0:
+            taken = min(unused[0], amount)
+            sources[str(_payment_for(row).id)] = taken
+            amount -= taken
+    return sources
+
+
 def move_to(user: User | None, offer: Offer, price_minor: int | None) -> TierMove:
     """What choosing `offer` at `price_minor` (after any discount code) would do now. Changes nothing."""
     if user is None or offer.kind != 'subscription':
@@ -125,22 +137,39 @@ def reserve_credit(user: User, offer: Offer, price_minor: int | None, code_use: 
 
 def settle_credit(user_id: int | None, offer: Offer, amount_minor: int, payment_id: int) -> bool:
     """Whether a payment of `amount_minor` for `offer` was a reserved credit's price: if so, the credit is marked paid,
-    and so is the discount code taken off with it."""
+    and so is the discount code taken off with it. Not where that code has been used elsewhere since."""
     credit = TierCredit.query.filter_by(user_id=user_id, offer_id=offer.id, expected_minor=amount_minor,
-                                        payment_id=None).first() if user_id is not None else None
+                                        payment_id=None).with_for_update().first() if user_id is not None else None
     if credit is None:
         return False
-    credit.payment_id = payment_id
     if credit.promo_code_use_id is not None:
-        db.session.get(PromoCodeUse, credit.promo_code_use_id).payment_id = payment_id
+        use = PromoCodeUse.query.filter_by(id=credit.promo_code_use_id).with_for_update().first()
+        # Reserving the code again moves its one use to another checkout, and paying that one spends it
+        if use.payment_id is not None or use.offer_id != offer.id \
+                or use.expected_minor != credit.expected_minor + credit.amount_minor:
+            return False
+        use.payment_id = payment_id
+    credit.payment_id = payment_id
     db.session.flush()   # the session does not autoflush, and use_up_lower looks for it in this transaction
     return True
 
 
 def drop_reserved(user: User) -> None:
     """Forget the credits held for checkouts not yet paid, when what they were worth changes hands another way: a
-    cancelled plan's refund, or a credit used by another checkout. In the caller's transaction."""
+    refund, or a credit used by another checkout. In the caller's transaction."""
     TierCredit.query.filter_by(user_id=user.id, payment_id=None).delete()
+
+
+def source_refunded(user: User, payment: Payment) -> None:
+    """`payment` was refunded in whole: no checkout may still take its time off, and a credit it already funded is worth
+    that much less, so that the time is not paid back again with the higher tier's refund. In the caller's
+    transaction."""
+    drop_reserved(user)
+    for credit in TierCredit.query.filter_by(user_id=user.id):
+        taken = (credit.sources or {}).get(str(payment.id), 0)
+        if taken:
+            credit.amount_minor -= taken
+            credit.sources = {key: minor for key, minor in credit.sources.items() if key != str(payment.id)}
 
 
 def use_up_lower(user: User, offer: Offer, reference: str) -> None:
@@ -154,6 +183,7 @@ def use_up_lower(user: User, offer: Offer, reference: str) -> None:
                                      TierCredit.payment_id.isnot(None), TierCredit.subscription_id.is_(None)).first()
     if credit is not None:
         credit.subscription_id = started.id
+        credit.sources = _sources(rows, credit.amount_minor, (offer.currency or '').lower(), now)
         worth[(offer.currency or '').lower()] -= credit.amount_minor
     drop_reserved(user)
     through = max((row.current_period_end or row.renews_at or now for row, _lower in rows), default=now)

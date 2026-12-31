@@ -99,6 +99,10 @@ Time left was carried over whatever the tier, so a cheap year bought as many day
   renewing at once. The lower tier is first charged then. Nothing is refunded, and it counts as cancelled.
 - A payment's worth, for a later refund or credit, includes the credit it took. A bitcoin period is valued by its own
   payment, so days given free between paid ones add nothing.
+- **Refunds and open checkouts.** A first charge that waits is checked again when the subscription starts: if the time it
+  was to follow has been cancelled or refunded since, it grants nothing and is cancelled. A whole refund also ends a
+  subscription still waiting for the time refunded, forgets credits held for checkouts not yet paid, and takes itself
+  off a credit it had funded (`tier_credit.sources`). A discount code taken with a credit still counts once.
 - The page before paying says which of these happens, with the amounts and dates.
 - PayPal: a subscription first charged later starts on `BILLING.SUBSCRIPTION.ACTIVATED`, so the webhook needs that event.
   Before, the old plan went on renewing until the new one's first payment. Not tried against PayPal itself.

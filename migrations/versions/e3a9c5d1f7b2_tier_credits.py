@@ -25,7 +25,8 @@ def upgrade():
                     sa.Column('promo_code_use_id', sa.Integer(), sa.ForeignKey('promo_code_use.id', ondelete='SET NULL')),
                     sa.Column('payment_id', sa.Integer(), sa.ForeignKey('payment.id', ondelete='CASCADE')),
                     sa.Column('subscription_id', sa.Integer(),
-                              sa.ForeignKey('member_subscription.id', ondelete='CASCADE')))
+                              sa.ForeignKey('member_subscription.id', ondelete='CASCADE')),
+                    sa.Column('sources', sa.JSON()))
     op.create_index('ix_tier_credit_user_id', 'tier_credit', ['user_id'])
     op.create_index('ix_tier_credit_payment_id', 'tier_credit', ['payment_id'])
 
