@@ -19,14 +19,14 @@ from flask import current_app
 from sqlalchemy import or_
 
 from app.extensions import db
-from app.atproto import actors, ingest
+from app.atproto import actors, imports, ingest
 from app.models import Instance, User, UserFollower
 from app.tables.connections import AtprotoCursor, SocialConnection
 
 COLLECTIONS = (ingest.POST, ingest.REPOST, 'app.bsky.feed.like', 'app.bsky.actor.profile', 'app.bsky.graph.follow')
 SHARD = 5000
 RECHECK = 60           # seconds between looks at the wanted DIDs; ATPROTO_JETSTREAM_RECHECK overrides it
-CATCH_UP = 10          # an actor's latest posts, read when it joins the filter
+CATCH_UP = 10          # an account's latest posts, read when the stream may not replay them
 SAVE_EVERY = 5         # seconds between writes of the cursor
 BACKOFF = (1, 5, 15, 60)
 MAX_FRAME = 4 * 1024 * 1024
@@ -181,22 +181,30 @@ class Consumer:
 
 
 def catch_up(added: set[str]) -> None:
-    """Actors that joined the filter: what they wrote between the follow and their socket opening is read from
-    their PDS (a cursor replays it too when there is one; `atproto_record` makes each record once)."""
+    """Accounts whose events the stream may not replay: their latest posts are read from their PDS, those of members'
+    own accounts only where they bring them in (app.atproto.imports). A cursor may replay some of them too; each record
+    is made once."""
     for user in User.query.filter(User.ap_profile_id.in_([actors.profile_url(did) for did in added])).all():
         actors.followed(None, user.id, CATCH_UP)
+    own = db.session.query(SocialConnection.remote_id).filter(
+        SocialConnection.service == 'bluesky', SocialConnection.import_own.is_(True),
+        SocialConnection.remote_id.in_(added)).distinct()
+    for (did,) in own.all():
+        imports.catch_up_later(did, CATCH_UP)
 
 
 async def run_once(recheck: float = RECHECK, previous: list[str] | None = None) -> list[str]:
     """One filter's run: the sockets for the DIDs wanted now, from the cursor; or, with none wanted, a wait. The DIDs
-    it ran for; those not in `previous` (the last run's) are caught up first."""
-    dids = wanted_dids()
-    if previous is not None:
+    it ran for; those not in `previous` (the last run's) are caught up first, and every one when there is no cursor, as
+    the stream then starts at the present."""
+    dids, cursor = wanted_dids(), load_cursor()
+    if cursor is None:
+        catch_up(set(dids))
+    elif previous is not None:
         catch_up(set(dids) - set(previous))
     if not dids:
         await asyncio.sleep(recheck)
         return dids
-    cursor = load_cursor()
     current_app.logger.info(f'atproto: jetstream: {len(dids)} DIDs on {len(shards(dids))} sockets from {cursor}')
     await Consumer(dids, cursor).run(recheck)
     return dids
@@ -218,7 +226,6 @@ def run_forever(runs: int | None = None, recheck: float | None = None) -> None:
             if cursor_too_old(failure):
                 current_app.logger.warning('atproto: jetstream: the cursor is too old; starting at the present')
                 forget_cursor()
-                previous = []
             time.sleep(BACKOFF[min(failures, len(BACKOFF) - 1)])
             failures += 1
 

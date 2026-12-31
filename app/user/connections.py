@@ -12,6 +12,7 @@ from flask_babel import _
 from flask_login import current_user
 
 from app import storefront
+from app.clock import utcnow
 from app.extensions import db
 from app.cms import connections_help_url
 from app.connections import KEY, SERVICES, Account, ServiceError, sealing_available
@@ -284,11 +285,13 @@ def user_connection_default(connection_id):
 @bp.route('/user/settings/connections/<int:connection_id>/import-own', methods=['POST'])
 @login_required
 def user_connection_import_own(connection_id):
-    """Whether posts the member writes on this Bluesky account outside PieFed become theirs here."""
+    """Whether posts the member writes on this Bluesky account outside PieFed become theirs here, from now on."""
     connection = _own_connection_or_404(connection_id)
     if connection.service != 'bluesky':
         abort(404)
-    connection.import_own = request.form.get('import_own') == '1'
+    wanted = request.form.get('import_own') == '1'
+    if wanted != connection.import_own:
+        connection.import_own, connection.import_since = wanted, utcnow() if wanted else None
     db.session.commit()
     return redirect(url_for('user.user_connections'))
 

@@ -114,6 +114,7 @@ Owner rulings, 2026-11-23:
 - `social_connection` gains:
   - `variant` `hosted | oauth` for Bluesky. Existing Bluesky rows are migrated to `oauth`.
   - `is_identity` (bool). A partial unique index on (user_id) WHERE is_identity enforces one identity per member.
+  - `import_since` (datetime): when `import_own` was last switched on; a catch-up brings in nothing older.
   - `import_own` (bool; A7): import posts written outside PieFed. On by default for hosted, offered and off by
     default for oauth.
   - `slot_state` for hosted rows: `active | waiting | deactivated | moved`. The waiting list itself is
@@ -199,7 +200,9 @@ and `graph.follow`, plus `identity` and `account` events. Its DIDs are every ATP
 plus every identity's DID and every account that brings its posts in (for A7 imports and for follows of our
 members). When that set changes, it reconnects
 with the new filter, at most once a minute (`ATPROTO_JETSTREAM_RECHECK`), and reads the latest posts of any actor that
-joined it (what it wrote between the follow and its socket opening, when there is no cursor to replay it). Each event
+joined it (what it wrote between the follow and its socket opening, when there is no cursor to replay it). With no
+cursor at all the stream starts at the present, so every account's latest posts are read; a member's own account only
+gives those written since `import_own` was switched on (`import_since`). Each event
 goes to a Celery task (`app.atproto.ingest.event_task`), which both worker entry points import. Each socket carries at most 5,000 DIDs, and more DIDs mean more sockets.
 The filter travels in the URL: Jetstream's cap is 10,000 query parameters, DIDs and collections together, and the
 harness took 9,000 DIDs (a 342 KB URL). 5,000 leaves headroom for proxies in front of a public endpoint (§16).

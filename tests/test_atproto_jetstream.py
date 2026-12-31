@@ -10,7 +10,7 @@ import pytest
 import websockets
 
 from app import db
-from app.atproto import actors, ingest, jetstream
+from app.atproto import actors, imports, ingest, jetstream
 from app.models import User, UserFollower
 from app.tables.connections import AtprotoCursor, SocialConnection
 from tests.atproto_fake import plc
@@ -71,7 +71,7 @@ def an_actor(did):
 @pytest.fixture
 def follows(app, db_session, monkeypatch):
     """A member who follows one account, waits on another, and has one connected identity and one hosted account still
-    waiting for its DID. Returns the list of events handed to ingestion, which is stubbed.
+    waiting for its DID. Returns the list of events handed to ingestion, which is stubbed, as are the catch-ups.
     """
     member = make_user(instance(), 'member', local=True)
     db.session.commit()
@@ -87,6 +87,8 @@ def follows(app, db_session, monkeypatch):
     db.session.commit()
     taken = []
     monkeypatch.setattr(ingest, 'take', taken.append)
+    monkeypatch.setattr(actors, 'followed', lambda *args: None)
+    monkeypatch.setattr(imports, 'catch_up_later', lambda *args: None)
     return taken
 
 
@@ -198,6 +200,7 @@ def test_actors_that_join_the_filter_are_caught_up(follows, app, monkeypatch):
     """Whoever joins the filter after the first run has posts from before its socket opened, which are read once. An
     account with no user row here is passed over.
     """
+    jetstream.save_cursor(5)
     caught = []
     monkeypatch.setattr(actors, 'followed', lambda user_id, actor_id, limit: caught.append((user_id, actor_id, limit)))
 
@@ -218,6 +221,39 @@ def test_actors_that_join_the_filter_are_caught_up(follows, app, monkeypatch):
     asyncio.run(jetstream.run_once(0, [plc('new')]))
     followed = User.query.filter_by(ap_profile_id=actors.profile_url('did:plc:abcdefghijklmnopqrstuvwx')).one()
     assert caught == [(None, followed.id, jetstream.CATCH_UP)]
+
+
+def test_a_members_own_account_is_caught_up_only_where_it_brings_posts_in(follows, monkeypatch):
+    """The identity in `follows` does not; two members may have connected the same account, which is read once."""
+    caught = []
+    monkeypatch.setattr(imports, 'catch_up_later', lambda did, limit: caught.append((did, limit)))
+    identity = SocialConnection.query.filter_by(is_identity=True).one()
+    jetstream.catch_up({identity.remote_id})
+    assert caught == []
+    identity.import_own = True
+    other = make_user(instance(), 'other', local=True)
+    db.session.commit()
+    db.session.add(SocialConnection(user_id=other.id, service='bluesky', variant='oauth', remote_id=identity.remote_id,
+                                    remote_name='o', sealed_tokens='x', import_own=True))
+    db.session.commit()
+    jetstream.catch_up({identity.remote_id, plc('new')})
+    assert caught == [(identity.remote_id, jetstream.CATCH_UP)]
+
+
+@pytest.mark.parametrize('previous', [None, ['did:plc:abcdefghijklmnopqrstuvwx', 'did:plc:cccccccccccccccccccccccc']])
+def test_with_no_cursor_everyone_is_caught_up(follows, monkeypatch, previous):
+    """The stream starts at the present then, after a restart as after a change of filter; a cursor replays the rest."""
+    caught = []
+
+    async def ran(self, recheck):
+        pass
+    monkeypatch.setattr(jetstream, 'catch_up', caught.append)
+    monkeypatch.setattr(jetstream.Consumer, 'run', ran)
+    asyncio.run(jetstream.run_once(0, previous))
+    assert caught == [{'did:plc:abcdefghijklmnopqrstuvwx', 'did:plc:cccccccccccccccccccccccc'}]
+    jetstream.save_cursor(5)
+    asyncio.run(jetstream.run_once(0, previous))
+    assert [did for dids in caught[1:] for did in dids] == []
 
 
 def test_a_socket_that_fails_is_tried_again_after_a_wait(follows, app, monkeypatch):

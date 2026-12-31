@@ -7,7 +7,8 @@ from app.extensions import db
 
 class SocialConnection(db.Model):
     """A member's account on another service that their posts are published to. The tokens are sealed under
-    CONNECTIONS_SECRETS_KEY (app.connections.tokens), never stored plain."""
+    CONNECTIONS_SECRETS_KEY (app.connections.tokens), never stored plain. `import_since` is when `import_own` was last
+    switched on: a catch-up (app.atproto.imports) brings in nothing older."""
     __tablename__ = 'social_connection'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -29,6 +30,7 @@ class SocialConnection(db.Model):
     # written outside PieFed come in as theirs; and a hosted account's place: active | waiting | deactivated | moved
     is_identity = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     import_own = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
+    import_since = db.Column(db.DateTime)
     slot_state = db.Column(db.String(12))
     slot_pinned = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # an admin's grant: kept whatever the policy
 

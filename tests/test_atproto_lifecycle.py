@@ -4,12 +4,16 @@
 tests/atproto_fake.py plays the PLC directory and the PDS: the author's Bluesky account is hosted there, and bob is
 another account there.
 """
+import importlib.util
 import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 
 from app import db
+from app.clock import utcnow
 from app.atproto import actors, identity, imports, ingest, jetstream, lifecycle
 from app.connections import bluesky_hosted as hosted
 from app.connections.tokens import REAUTH, seal_tokens
@@ -32,6 +36,7 @@ def world(inbound, monkeypatch):
     """The `inbound` world, with a hosted Bluesky account that is the author's identity and brings their posts in."""
     make_site()  # make_post reads the site
     monkeypatch.setattr(identity, 'LOCK', f'test:{uuid.uuid4().hex}:identity:')
+    monkeypatch.setattr(imports, 'LOCK', f'test:{uuid.uuid4().hex}:import:')
     inbound.identity = a_hosted(inbound, inbound.author, is_identity=True, import_own=True)
     inbound.me = inbound.identity.remote_id
     return inbound
@@ -222,7 +227,16 @@ def test_badges_and_the_import_switch(world):
     world.client.post(f'/user/settings/connections/{world.identity.id}/import-own',
                       data={'csrf_token': world.token, 'import_own': '0'})
     db.session.expire_all()
-    assert db.session.get(SocialConnection, world.identity.id).import_own is False
+    connection = db.session.get(SocialConnection, world.identity.id)
+    assert (connection.import_own, connection.import_since) == (False, None)
+    before = utcnow()
+    since = []
+    for _press in range(2):
+        world.client.post(f'/user/settings/connections/{world.identity.id}/import-own',
+                          data={'csrf_token': world.token, 'import_own': '1'})
+        db.session.expire_all()
+        since.append(db.session.get(SocialConnection, world.identity.id).import_since)
+    assert connection.import_own is True and before <= since[0] == since[1]
     other = SocialConnection(user_id=world.author.id, service='fake', remote_id='x', remote_name='x',
                              sealed_tokens=seal_tokens({}))
     db.session.add(other)
@@ -343,3 +357,131 @@ def test_a_blocked_network_takes_no_identity_records(world):
     actors.instance().defederated = True
     db.session.commit()
     assert identity.sync(world.author.id, 'follow', actors.actor_for(world.bob, fetch_new=True).id) is None
+
+
+@pytest.fixture
+def missed(world):
+    """`world`, its import switched on at noon on 2026-11-20. `missed.wrote(rkey, hour)` puts a post written that day in
+    the account's repo, as if the stream had been down.
+    """
+    world.identity.import_since = datetime(2026, 11, 20, 12)
+    db.session.commit()
+
+    def wrote(rkey, hour, **fields):
+        return world.pds.put(world.me, POST, rkey, note(rkey, **{'createdAt': f'2026-11-20T{hour:02}:00:00.000Z',
+                                                               **fields}))
+    world.wrote = wrote
+    return world
+
+
+def brought_in(world) -> list[str]:
+    """The text of the author's posts here, in the order they were made."""
+    return [post.body for post in Post.query.filter_by(user_id=world.author.id).order_by(Post.id)]
+
+
+def test_a_catch_up_brings_in_what_was_written_since_the_import_was_switched_on(missed):
+    """Once each, oldest first. Nothing older, no reply, nothing PieFed sent there and nothing without a believable
+    date.
+    """
+    missed.wrote('3k1', 11)
+    missed.wrote('3k2', 12)
+    missed.wrote('3k3', 14, createdAt='2026-11-20T15:00:00+01:00')
+    missed.wrote('3k4', 15, reply={'parent': {'uri': 'at://x/y/z'}})
+    copy = missed.wrote('3k5', 16)
+    for rkey, date in (('3k6', None), ('3k7', 'yesterday'), ('3k8', '2026-11-20T16:00:00'),
+                       ('3k9', (utcnow() + timedelta(days=1)).isoformat() + 'Z'), ('3ka', '0001-01-01T00:00:00+05:00')):
+        missed.wrote(rkey, 0, createdAt=date)
+    own = a_microblog(missed)
+    own.body = 'sent from here'
+    db.session.add(SocialCrosspost(post_id=own.id, connection_id=missed.identity.id, service='bluesky', state='sent',
+                                   remote_id=copy))
+    db.session.commit()
+    assert imports.catch_up(missed.me, 10) == 2
+    assert brought_in(missed) == ['sent from here', '3k2', '3k3']
+    assert imports.catch_up(missed.me, 10) == 0
+
+
+def test_a_catch_up_takes_the_latest_and_replies_do_not_use_it_up(missed):
+    for number in range(1, 5):
+        missed.wrote(f'3k{number}', 12 + number)
+        missed.wrote(f'3kr{number}', 12 + number, reply={'parent': {'uri': 'at://x/y/z'}})
+    assert imports.catch_up(missed.me, 2) == 2 and brought_in(missed) == ['3k3', '3k4']
+
+
+def test_a_catch_up_passes_over_odd_records(missed):
+    missed.pds.fail['com.atproto.repo.listRecords'] = httpx.Response(200, json={'records': [
+        'odd', {'uri': 3, 'value': note()}, {'uri': f'at://{missed.me}/{POST}/3k', 'value': 'odd'}]})
+    assert imports.catch_up(missed.me, 10) == 0
+    missed.pds.fail['com.atproto.repo.listRecords'] = httpx.Response(200, json={})
+    assert imports.catch_up(missed.me, 10) == 0
+
+
+def test_no_catch_up_without_the_import_or_its_date(missed):
+    missed.wrote('3k1', 13)
+    missed.identity.import_since = None
+    db.session.commit()
+    assert imports.catch_up(missed.me, 10) == 0
+    missed.identity.import_own, missed.identity.import_since = False, datetime(2026, 11, 20)
+    db.session.commit()
+    assert imports.catch_up(missed.me, 10) == 0
+    assert 'com.atproto.repo.listRecords' not in missed.pds.calls and brought_in(missed) == []
+
+
+def test_a_post_another_worker_is_bringing_in_is_left_to_it(world):
+    """The stream and a catch-up can carry the same post at once, and a member's post must not be published twice."""
+    import app.extensions as app_pkg
+    other = app_pkg.redis_client.lock(f'{imports.LOCK}at://{world.me}/{POST}/3kboth', timeout=30)
+    assert other.acquire(blocking=False)
+    assert imports.imported(world.me, '3kboth', note()) is None and brought_in(world) == []
+    other.release()
+    assert imports.imported(world.me, '3kboth', note()) is not None
+    assert imports.imported(world.me, '3kboth', note()) is None
+
+
+def test_a_lock_that_ran_out_is_no_error(world, monkeypatch):
+    import app.extensions as app_pkg
+    monkeypatch.setattr(imports, 'made_here',
+                        lambda did, rkey: app_pkg.redis_client.delete(f'{imports.LOCK}at://{did}/{POST}/{rkey}'))
+    assert imports.imported(world.me, '3klate', note()) is None
+
+
+def test_the_catch_up_task(missed, monkeypatch):
+    missed.wrote('3k1', 13)
+    missed.pds.fail['com.atproto.repo.listRecords'] = httpx.Response(502)
+    imports.catch_up_task(missed.me, 10)  # logged, not raised
+    assert brought_in(missed) == []
+    imports.catch_up_task(missed.me, 10)
+    db.session.expire_all()
+    assert brought_in(missed) == ['3k1']
+    ran = []
+    monkeypatch.setattr(imports.catch_up_task, 'delay', lambda *args: ran.append(('later', *args)))
+    imports.catch_up_later(missed.me, 10)
+    monkeypatch.setattr(missed.app, 'debug', True)
+    monkeypatch.setattr(imports.catch_up_task, 'run', lambda *args: ran.append(('now', *args)))
+    imports.catch_up_later(missed.me, 10)
+    assert ran == [('later', missed.me, 10), ('now', missed.me, 10)]
+
+
+@pytest.mark.serial  # it alters a table every worker reads, so run_tests.sh runs it alone
+def test_the_migration_counts_an_existing_import_from_the_upgrade(world):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    path = Path(__file__).resolve().parent.parent / 'migrations/versions/b8f3d6a2e9c4_social_connection_import_since.py'
+    spec = importlib.util.spec_from_file_location('import_since_migration', path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    off = SocialConnection(user_id=world.author.id, service='bluesky', variant='oauth', remote_id=plc('off'),
+                           remote_name='off', sealed_tokens='x')
+    db.session.add(off)
+    db.session.commit()
+    on_id, off_id, before = world.identity.id, off.id, utcnow()
+    db.session.close()  # no lock of this session's on the table the migration alters
+    with db.engine.connect() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert 'import_since' not in {found['name'] for found in
+                                          db.inspect(connection).get_columns('social_connection')}
+            migration.upgrade()
+        since = dict(connection.execute(db.text('SELECT id, import_since FROM social_connection')).all())
+        assert since[off_id] is None and abs(since[on_id] - before) < timedelta(minutes=1)
+        connection.rollback()

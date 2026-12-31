@@ -2955,6 +2955,10 @@ choice, the owner ruled.
   (`data-onion-offer`).
 - **Bluesky comes back after a long stop.** Jetstream refuses a cursor older than it keeps, and the consumer asked with
   the same one for ever. It now starts at the present and reads each followed account's latest posts.
+  Members' own accounts that bring their posts in are caught up too: the latest posts written there since the member
+  switched that on (`social_connection.import_since`, migration `b8f3d6a2e9c4`; an import already on counts from the
+  upgrade), oldest first. Both happen whenever there is no cursor to resume from, a restart included. A post that the
+  stream and a catch-up carry at once is brought in once.
 - **The bot challenge can ask a classifier, and send crawlers to a tarpit.** Optional: with
   `ANOOBIS_CLASSIFIER_URL` set, each signed-out request to a guarded page is classed by an external service as
   likely-human (challenged), likely-legitimate-bot (served) or likely-malicious (redirected to `ANOOBIS_TARPIT_URL`,

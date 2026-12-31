@@ -252,6 +252,7 @@ def test_creating_makes_the_account_its_identity_and_sends_profile_and_posts(hos
     connection = hosted.request_account(hosted_world.author)
     assert (connection.slot_state, connection.is_identity, connection.import_own, connection.default_on) == \
         (hosted.ACTIVE, True, True, False)
+    assert connection.import_since is not None
     assert db.session.get(SocialConnection, oauth.id).is_identity is False
     did = connection.remote_id
     assert hosted_world.pds.accounts[did]['handle'] == f'author.{hosted_world.home}' == connection.remote_name

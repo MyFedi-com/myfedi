@@ -402,7 +402,8 @@ def request_account(user, label: str | None = None) -> SocialConnection:
         return connection
     label = own_label(user, label)
     connection = SocialConnection(user_id=user.id, service='bluesky', variant=HOSTED, default_on=False,
-                                  import_own=True, remote_id=f'waiting:{user.id}', remote_name=handle_of(user, label),
+                                  import_own=True, import_since=utcnow(), remote_id=f'waiting:{user.id}',
+                                  remote_name=handle_of(user, label),
                                   sealed_tokens=seal_tokens({'label': label}), slot_state=WAITING)
     if slot_free(new_account=True):
         tokens = create_account(user, label)

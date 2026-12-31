@@ -5,25 +5,39 @@ by app.shared.post.make_post, so it federates by ActivityPub, but it is not copi
 `social_crosspost` row (progress `imported`) ties it to its record, so that a delete on either side deletes the other.
 Replies written there are not brought in.
 
+They come from the stream (app.atproto.ingest) or, when it may not replay them, from `catch_up`, which reads the
+account's own server and takes only what was written since the member switched this on (`import_since`).
+
 A record PieFed wrote itself is never brought back: its copy row names it (`remote_id`, or `progress.rkey` while the
 copy is being made), and an identity's other records have rows of their own.
 """
+import contextlib
+from datetime import datetime, timezone
+
+import redis
 from flask import current_app, g
 
-from app.extensions import db
+import app.extensions as app_pkg
+from app.clock import utcnow
+from app.extensions import celery, db
 from app.activitypub.util import find_microblogging_community
 from app.atproto import actors
 from app.atproto.records import web_url
 from app.atproto.resolve import did_document, pds_of
+from app.connections import ServiceError
+from app.connections.http import call
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_LINK, SRC_API
 from app.models import Language, Post, Site
 from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.shared.post import delete_post, make_post
-from app.utils import Authorised
+from app.utils import Authorised, get_task_session, patch_db_session
 
 POST = 'app.bsky.feed.post'
 NSFW = {'porn', 'sexual', 'nudity', 'graphic-media'}
 MAX_ALBUM = 4
+PAGE = 100
+LOCK = 'atproto:import:'
+LOCK_SECONDS = 120
 
 
 def importing(did: str) -> SocialConnection | None:
@@ -76,10 +90,24 @@ def shape(did: str, record: dict) -> tuple[int, dict, list | None]:
 
 def imported(did: str, rkey: str, record: dict) -> Post | None:
     """A post the member's account wrote outside PieFed, as the member's own microblog post: the post, or None when
-    it is not brought in (a reply, a connection that does not bring posts in, one of PieFed's own)."""
+    it is not brought in (a reply, a connection that does not bring posts in, one of PieFed's own). Each record has a
+    lock of its own, since the stream and a catch-up may bring the same one at once: the second leaves it to the
+    first."""
     connection = importing(did)
-    if connection is None or record.get('reply') or made_here(did, rkey):
+    if connection is None or record.get('reply'):
         return None
+    lock = app_pkg.redis_client.lock(f'{LOCK}at://{did}/{POST}/{rkey}', timeout=LOCK_SECONDS)
+    if not lock.acquire(blocking=False):
+        return None
+    try:
+        return None if made_here(did, rkey) else _bring_in(connection, did, rkey, record)
+    finally:
+        with contextlib.suppress(redis.exceptions.LockError):   # it outlived LOCK_SECONDS: another may hold it now
+            lock.release()
+
+
+def _bring_in(connection: SocialConnection, did: str, rkey: str, record: dict) -> Post | None:
+    """Make the post and its copy row, for `imported`, which holds the record's lock."""
     member = connection.user
     if member is None or member.banned or member.deleted:
         return None
@@ -98,6 +126,60 @@ def imported(did: str, rkey: str, record: dict) -> Post | None:
                                    progress={'imported': True}))
     db.session.commit()
     return post
+
+
+def written_at(record: dict) -> datetime | None:
+    """When the record says it was written, in UTC as the database keeps times; None when it does not say, or names a
+    time still to come."""
+    try:
+        moment = datetime.fromisoformat(str(record.get('createdAt')).replace('Z', '+00:00'))
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None) if moment.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+    return moment if moment is not None and moment <= utcnow() else None
+
+
+def catch_up(did: str, limit: int) -> int:
+    """Bring in what the account wrote that the stream may not replay: its latest `limit` posts written since the member
+    switched the import on, oldest first, so that they keep their order here. They are looked for among the account's
+    latest PAGE records, the most a server lists at once. How many were brought in."""
+    connection = importing(did)
+    if connection is None or connection.import_since is None:
+        return 0
+    since, missed = connection.import_since, []
+    answer = call('GET', f'{pds_of(did_document(did))}/xrpc/com.atproto.repo.listRecords',
+                  params={'repo': did, 'collection': POST, 'limit': PAGE}).json()
+    for item in answer.get('records') or []:
+        record = item.get('value') if isinstance(item, dict) else None
+        uri = item.get('uri') if isinstance(item, dict) else None
+        if not isinstance(record, dict) or not isinstance(uri, str) or record.get('reply'):
+            continue
+        written, rkey = written_at(record), uri.rsplit('/', 1)[-1]
+        if written is not None and written >= since and not made_here(did, rkey):
+            missed.append((rkey, record))
+    return sum(imported(did, rkey, record) is not None for rkey, record in reversed(missed[:limit]))
+
+
+@celery.task
+def catch_up_task(did: str, limit: int) -> None:
+    """`catch_up` in a worker; a failure is logged and not retried."""
+    session = get_task_session()
+    try:
+        with patch_db_session(session):
+            try:
+                catch_up(did, limit)
+            except ServiceError as failure:
+                current_app.logger.info(f'atproto: catch-up of {did} failed: {failure.message}')
+    finally:
+        session.close()
+
+
+def catch_up_later(did: str, limit: int) -> None:
+    """Hand a catch-up to a worker (the consumer never waits on another server)."""
+    if current_app.debug:
+        catch_up_task(did, limit)
+    else:
+        catch_up_task.delay(did, limit)
 
 
 def deleted(did: str, rkey: str) -> bool:
