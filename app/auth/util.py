@@ -43,6 +43,7 @@ from app.payments.code_text import normalise
 from app.payments.offers import money
 from app.payments.discounts import discounted, find_discount_code, usable as discount_usable
 from app.payments.gifts import GiftUnavailable, checking_codes, find_gift_code, sold_on, start_gift
+from app.payments.referral_note import referral_note
 from app.payments.registration import registration_checkout, registration_offer, registration_tiers
 from app.payments.signup_domain import account_domain
 from app.payments.tier_choice import ask_in_groups, tier_name
@@ -683,7 +684,8 @@ def render_registration_form(form, paid_offer=None, tiers=(), tier_groups=False)
     if not paid and (g.site.tos_url is None or not g.site.tos_url.strip()):
         del form.terms
 
-    return render_template("auth/register.html", title=_("Register"), form=form, site=g.site,
+    note = referral_note(form.question.data, current_storefront(), tiers, tier_groups) if paid_offer is not None else None
+    return render_template("auth/register.html", title=_("Register"), form=form, site=g.site, referral_note=note,
                            registration_open=registration_open, paid_offer=paid_offer, tiers=tiers,
                            tier_groups=tier_groups, elsewhere=tiers_elsewhere(tiers, tier_groups),
                            paid_price=money(paid_offer.amount_minor, paid_offer.currency) if paid_offer else None,

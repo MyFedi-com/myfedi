@@ -16,9 +16,10 @@ from sqlalchemy import func
 from app.extensions import db
 from app.models import User, utcnow
 from app.tables.payments import PromoCode, PromoCodeUse, Referral
+from app.payments.discounts import usable as discount_usable
 from app.organizer_reward import code_quota, lifetime_cap, qualifies_for_quota
-from app.payments.gifts import GiftUnavailable, default_referral_benefit, referral_benefit, referral_gift_code, \
-    start_gift, tier_sold_on, usable
+from app.payments.gifts import Benefit, GiftUnavailable, default_referral_benefit, referral_benefit, \
+    referral_gift_code, start_gift, tier_sold_on, usable
 from app.storefront import REFERRAL_MODE, DomainInfo, current_storefront, domain_base_url, open_registrations, \
     paid_registration, signup_open_to  # noqa: F401 (re-exported)
 from app.utils import get_setting
@@ -123,14 +124,16 @@ def normalise_code(text: str | None) -> str | None:
         return None
 
 
-def referrer_for(text: str | None, storefront: DomainInfo) -> User | None:
+def referrer_for(text: str | None, storefront: DomainInfo, lock: bool = True) -> User | None:
     """The account whose current code `text` is, if that code may be used to sign up on `storefront` now; else None.
 
-    The referrer's row is locked until the caller's commit, so two signups at once cannot both slip under a cap."""
+    The referrer's row is locked until the caller's commit, so two signups at once cannot both slip under a cap. Pass
+    `lock=False` only to describe a code, never to make an account with it."""
     code = normalise_code(text)
     if code is None:
         return None
-    user = User.query.filter(User.referral_code == code).with_for_update(of=User).first()
+    query = User.query.filter(User.referral_code == code)
+    user = (query.with_for_update(of=User) if lock else query).first()
     if user is None or not may_generate(user):
         return None
     # Checked here, not left to callers, so the API and the web form refuse alike
@@ -199,6 +202,21 @@ def referral_discount_refused(referrer: User, domain: DomainInfo) -> bool:
     """
     code = referral_gift_code(referrer)
     return code is not None and referral_discount(referrer, domain) is not None and not usable(code)
+
+
+def signup_benefit(text: str | None, domain: DomainInfo) -> Benefit | None:
+    """What joining `domain`, where joining is paid for, with the referral code `text` would give now; None for a code
+    that would be refused. For telling a visitor before they join: it locks nothing, so joining asks everything again.
+    The caller commits.
+    """
+    referrer = referrer_for(text, domain, lock=False)
+    code = referral_gift_code(referrer) if referrer is not None else None
+    if code is None or not usable(code):
+        return None
+    benefit = benefit_on(referrer, code, domain)
+    if benefit is not None and benefit.discount is not None and not discount_usable(benefit.discount):
+        return None
+    return benefit
 
 
 def takes_referral_codes(storefront: DomainInfo) -> bool:

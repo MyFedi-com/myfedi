@@ -43,6 +43,7 @@ class Summary:
     rate_day: object = None
     lapsed: Lapsed | None = None
     move: TierMove = TierMove()
+    by_referral: bool = False   # the code is what a referral code gave: the member never saw its own name
 
     @property
     def off_minor(self) -> int | None:
@@ -84,8 +85,9 @@ def lapse_of(code: PromoCode | None, user: User, offer: Offer) -> Lapsed | None:
 
 
 def summarise(offer: Offer, user: User | None, discount: PromoCode | None, pay_url: str,
-              lapsed: Lapsed | None = None, move: TierMove | None = None) -> Summary:
-    """The summary of a checkout just made at `pay_url`, with what `move` does to the tier the member holds."""
+              lapsed: Lapsed | None = None, move: TierMove | None = None, by_referral: bool = False) -> Summary:
+    """The summary of a checkout just made at `pay_url`, with what `move` does to the tier the member holds. Pass
+    `by_referral` where the code came with a referral code, so that the page calls it that."""
     move = move or TierMove()
     price = offer.amount_minor
     total = discounted(discount, offer) if discount is not None and price is not None else price
@@ -105,5 +107,5 @@ def summarise(offer: Offer, user: User | None, discount: PromoCode | None, pay_u
             btc, rate_day = btc_text(invoice.sats), invoice.rate_day
             rate = row.rate if row is not None else None
     return Summary(offer=offer, price_minor=price, discount=discount, total_minor=total, starts=starts, ends=ends,
-                   btc=btc, rate=rate, rate_day=rate_day, lapsed=lapsed, move=move)
+                   btc=btc, rate=rate, rate_day=rate_day, lapsed=lapsed, move=move, by_referral=by_referral)
 

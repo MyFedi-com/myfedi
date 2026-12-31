@@ -13,11 +13,13 @@
                     <div class="card-body p-6" id="registration_form">
                         {% if registration_open and site.registration_mode != 'Closed' %}
                             <h1 class="card-title text-center">{{ _('Create new account') }}</h1>
-                            {% if paid_offer and tiers|length > 1 -%}
+                            {% if referral_note and referral_note.gift -%}
+                            {% elif paid_offer and tiers|length > 1 -%}
                             <p class="text-center">{{ _('Choose a tier below. You will pay on the next page, and your account starts once the payment is confirmed.') }}</p>
                             {% elif paid_offer -%}
                             <p class="text-center">{{ _('Joining costs %(price)s, for %(plan)s. You will pay on the next page, and your account starts once the payment is confirmed.', price=paid_price, plan=paid_offer.title) }}</p>
                             {% endif -%}
+                            {% with note_class='alert alert-info' %}{% include 'auth/_referral_note.html' %}{% endwith %}
                             {% if google_oauth -%}
                             <p align="center">
                                 <a href="/auth/google_login" class="btn btn-outline-primary">{{ _('Continue with Google') }}

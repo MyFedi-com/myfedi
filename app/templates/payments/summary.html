@@ -14,7 +14,8 @@
         {% if summary.lapsed -%}
             {% set lapsed = summary.lapsed -%}
             <div class="alert alert-warning" role="alert">
-                {% if lapsed.reason == 'expired' -%}
+                {% if summary.by_referral %}{{ _('The discount from your referral code can no longer be used, so it takes nothing off. The full price applies.') }}
+                {%- elif lapsed.reason == 'expired' -%}
                     {{ _('Code %(code)s expired on %(date)s, so it takes nothing off. The full price applies.', code=lapsed.code, date=lapsed.when.strftime('%Y-%m-%d')) }}
                 {%- elif lapsed.reason == 'used_up' -%}
                     {{ _('Code %(code)s was used up on %(date)s, so it takes nothing off. The full price applies.', code=lapsed.code, date=lapsed.when.strftime('%Y-%m-%d')) }}
@@ -31,6 +32,7 @@
         {% if move.waits_for %}<p class="alert alert-info">{{ _('You keep %(held)s until %(date)s. After that you have %(offer)s.', held=move.waits_for, date=move.waits_until.strftime('%Y-%m-%d'), offer=offer.title) }}{% if move.waits_paid_yearly %} {{ _('To have the rest of your year refunded instead, go back and cancel %(held)s first.', held=move.waits_for) }}{% endif %}</p>{% endif %}
         {% if move.gives_up %}<p class="alert alert-info">{{ _('Your free time on %(held)s ends when you pay. It was free, so there is nothing to refund.', held=move.gives_up) }}</p>{% endif %}
         {% for minor, unit in move.refunds %}<p class="alert alert-info">{{ _('We will refund %(amount)s for unused time that this payment does not take off.', amount=money(minor, unit)) }}</p>{% endfor %}
+        {% if summary.by_referral and summary.discount %}<p class="alert alert-info">{{ _('Your referral code takes %(off)s off this payment. Later payments are at the full price, %(price)s.', off=money(summary.off_minor, offer.currency), price=money(summary.price_minor, offer.currency)) }}</p>{% endif %}
         <table class="table">
             <tbody>
                 {% if account %}<tr><th scope="row">{{ _('Your account') }}</th><td>{{ account }}</td></tr>{% endif %}
@@ -47,7 +49,7 @@
                 {% if summary.price_minor is not none -%}
                 <tr><th scope="row">{{ _('Price') }}</th><td>{{ money(summary.price_minor, offer.currency) }}</td></tr>
                 {% if summary.discount -%}
-                <tr><th scope="row">{{ _('Code %(code)s', code=summary.discount.code) }}</th><td>&minus;{{ money(summary.off_minor, offer.currency) }}{% if summary.discount.kind == 'percent' %} ({{ summary.discount.percent }}%){% endif %}{{ _(', first payment only') if offer.kind == 'subscription' and not summary.ends }}</td></tr>
+                <tr><th scope="row">{{ _('Referral discount') if summary.by_referral else _('Code %(code)s', code=summary.discount.code) }}</th><td>&minus;{{ money(summary.off_minor, offer.currency) }}{% if summary.discount.kind == 'percent' %} ({{ summary.discount.percent }}%){% endif %}{{ _(', first payment only') if offer.kind == 'subscription' and not summary.ends }}</td></tr>
                 {% endif -%}
                 {% if summary.move.credit_minor %}<tr><th scope="row">{{ _('Unused time on your plan') }}</th><td>&minus;{{ money(summary.move.credit_minor, offer.currency) }}{{ _(', first payment only') if not summary.ends }}</td></tr>{% endif %}
                 <tr><th scope="row">{{ _('Total') }}</th><td><strong>{{ money(summary.total_minor, offer.currency) }}</strong></td></tr>

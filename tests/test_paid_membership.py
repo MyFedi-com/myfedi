@@ -1283,6 +1283,159 @@ class TestJoiningWithAReferralBenefit:
         assert joiner() is None and Referral.query.count() == 0 and not provider.called
 
 
+class TestTheVisitorIsToldWhatTheirReferralCodeGives:
+    """On the registration form, from the link they followed, and on the page before paying; in both interfaces."""
+
+    @pytest.fixture(params=['modern', 'classic'], autouse=True)
+    def look(self, env, rendering, request):
+        configure(env.home, default_ui=request.param)
+        db.session.commit()
+        clear_domain_cache()
+
+    def give(self, referrer, discount):
+        """Make the referrer's code give `discount`."""
+        row = row_of(referrer)
+        row.benefit, row.discount_code_id = 'discount', discount.id
+        db.session.commit()
+        return row
+
+    def page(self, env, code, **posted):
+        """The registration page: from the link carrying `code`, or posted with it when there are other fields."""
+        response = join_with(env, question=code, csrf_token=csrf(env), **posted) if posted \
+            else env.client.get(f'/auth/register?ref={code}', base_url=env.base)
+        assert response.status_code == 200
+        return BeautifulSoup(response.get_data(as_text=True), 'html.parser')
+
+    def note(self, page):
+        """The note's text, its spaces evened out, or None."""
+        found = page.find(id='referral_note')
+        return ' '.join(found.get_text(' ').split()) if found is not None else None
+
+    def summary(self, env, referrer):
+        """The text of the page before paying, reached by joining with the referral code."""
+        answer = join_with(env, question=referrer.referral_code, tier=env.knight.id, csrf_token=csrf(env))
+        assert pay_link(answer) == CHECKOUT
+        return ' '.join(BeautifulSoup(answer.get_data(as_text=True), 'html.parser').get_text(' ').split())
+
+    def test_a_discount_is_priced_for_every_tier(self, env, referrer):
+        self.give(referrer, a_discount(env))
+        note = self.note(self.page(env, referrer.referral_code))
+        assert 'Your referral code gives you 20% off your first payment. After that you pay the full price.' in note
+        assert 'Furcas: $5.32 for the first month, then $6.66 a month' in note
+        assert 'Astaroth: $13.32 for the first month, then $16.66 a month' in note
+        assert 'cannot be used' not in note and 'spring-twenty' not in note
+
+    def test_an_amount_off_a_yearly_tier(self, env, referrer):
+        env.knight.interval = 'year'
+        discount = PromoCode(code='one-off', kind='amount', amount_minor=100)
+        db.session.add(discount)
+        self.give(referrer, discount)
+        note = self.note(self.page(env, referrer.referral_code))
+        assert '$1.00 off your first payment' in note
+        assert 'Furcas: $5.66 for the first year, then $6.66 a year' in note
+
+    def test_a_discount_for_one_tier_says_the_others_are_not_covered(self, env, referrer):
+        self.give(referrer, a_discount(env, offer_id=env.duke.id))
+        note = self.note(self.page(env, referrer.referral_code))
+        assert 'Astaroth: $13.32' in note and 'Furcas' not in note
+        assert 'The code cannot be used with the other choices below.' in note
+
+    @pytest.mark.parametrize('second, lines', [
+        ('btcpay', ['Gold: $1.60 for the first month, then $2.00 a month']),
+        ('paypal', ['Gold (Card): $1.60 for the first month, then $2.00 a month'])], ids=['covered', 'not_covered'])
+    def test_a_tier_sold_two_ways_is_one_line_unless_one_takes_no_code(self, env, referrer, monkeypatch, second, lines):
+        """PayPal takes no codes, so there the way of paying is named."""
+        for adapter in ('stripe_adapter.StripeAdapter', 'paypal_adapter.PaypalAdapter', 'btcpay_adapter.BtcpayAdapter'):
+            monkeypatch.setattr(f'app.payments.adapters.{adapter}.available', lambda self: True)
+        env.duke.active = False
+        env.knight.title, env.knight.amount_minor = 'Gold, monthly (card)', 200
+        db.session.add(Offer(provider_kind=second, kind='subscription', title=f'Gold, monthly ({second})',
+                             offer_group='tiers', provider_price_id='other', amount_minor=200, currency='usd',
+                             interval='month', position=3))
+        self.give(referrer, a_discount(env))
+        page = self.page(env, referrer.referral_code)
+        assert page.find(attrs={'name': 'tier_name'}) is not None
+        assert [line.get_text() for line in page.find(id='referral_note').find_all('li')] == lines
+
+    def test_a_gift_costs_nothing_now(self, env, referrer):
+        page = self.page(env, referrer.referral_code)
+        note = self.note(page)
+        assert 'Your referral code gives you 1 month of Furcas, free.' in note
+        assert 'You pay nothing now, whichever tier is chosen below.' in note
+        assert 'you will need to subscribe to carry on' in note
+        assert 'You will pay on the next page' not in page.get_text()
+
+    def test_a_gift_where_there_is_one_tier(self, env, referrer):
+        env.duke.active = False
+        db.session.commit()
+        assert 'You pay nothing now. When' in self.note(self.page(env, referrer.referral_code))
+
+    def test_it_is_still_there_when_the_form_comes_back(self, env, referrer, provider):
+        self.give(referrer, a_discount(env))
+        page = self.page(env, referrer.referral_code, tier=env.knight.id, password2='another-password')
+        assert joiner() is None and '20% off your first payment' in self.note(page)
+
+    @pytest.mark.parametrize('code', ['', 'spring-twenty', '6f1c1f0e-0000-4000-8000-000000000000'],
+                             ids=['none', 'a_discount_code', 'unknown'])
+    def test_any_other_code_says_nothing(self, env, referrer, code):
+        a_discount(env)
+        page = self.page(env, code)
+        assert self.note(page) is None and 'You will pay on the next page' in page.get_text()
+
+    def test_with_referral_codes_off_it_says_nothing(self, env, referrer):
+        env.site.registration_mode = 'Open'
+        db.session.commit()
+        assert self.note(self.page(env, referrer.referral_code)) is None
+
+    @pytest.mark.parametrize('broken', ['referral_code_off', 'discount_off', 'no_tier_covered', 'nothing_to_give'])
+    def test_a_code_that_would_be_refused_says_nothing(self, env, referrer, broken):
+        discount = a_discount(env, offer_id=env.gift.id if broken == 'no_tier_covered' else None)
+        row = self.give(referrer, discount)
+        row.active, discount.active = broken != 'referral_code_off', broken != 'discount_off'
+        db.session.commit()
+        if broken == 'nothing_to_give':
+            with patch('app.referral.referral_benefit', return_value=None):
+                assert self.note(self.page(env, referrer.referral_code)) is None
+        else:
+            assert self.note(self.page(env, referrer.referral_code)) is None
+
+    def test_reading_the_note_uses_nothing_up(self, env, referrer, provider):
+        discount = a_discount(env, max_uses=1)
+        row = self.give(referrer, discount)
+        row.max_uses = 1
+        db.session.commit()
+        for _visit in range(2):
+            assert self.note(self.page(env, referrer.referral_code)) is not None
+        assert PromoCodeUse.query.count() == 0
+        g.pop('csrf_token', None)   # csrf() again, after the page made a token of its own
+        assert '$5.32' in self.summary(env, referrer)
+
+    def test_before_paying_it_is_the_referral_discount(self, env, referrer, provider):
+        self.give(referrer, a_discount(env))
+        text = self.summary(env, referrer)
+        assert 'Your referral code takes $1.34 off this payment. Later payments are at the full price, $6.66.' in text
+        assert 'Referral discount −$1.34 (20%), first payment only' in text and 'Total $5.32' in text
+        assert 'spring-twenty' not in text
+
+    def test_a_discount_code_they_typed_keeps_its_name(self, env, referrer, provider):
+        a_discount(env)
+        answer = join_with(env, question='spring-twenty', tier=env.knight.id, csrf_token=csrf(env))
+        text = answer.get_data(as_text=True)
+        assert 'Code spring-twenty' in text and 'Referral discount' not in text and 'Your referral code' not in text
+
+    def test_a_referral_discount_gone_before_paying_is_told_without_its_name(self, env, referrer, provider):
+        discount = a_discount(env)
+        self.give(referrer, discount)
+        self.summary(env, referrer)
+        discount.active = False
+        db.session.commit()
+        with env.app.test_request_context('/', base_url=env.base):
+            g.site = env.site
+            page = registration_checkout(joiner()).get_data(as_text=True)
+        assert 'The discount from your referral code can no longer be used' in page and 'spring-twenty' not in page
+        assert 'Referral discount' not in page and '$6.66' in page
+
+
 @pytest.fixture
 def treasurer(env):
     """A signed-in manager of monetization."""

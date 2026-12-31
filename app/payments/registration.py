@@ -12,7 +12,7 @@ from flask_babel import _
 from app.extensions import celery, db
 from app.models import User, utcnow
 from app.onion import is_onion_request
-from app.tables.payments import MemberSubscription, Offer, PromoCode
+from app.tables.payments import MemberSubscription, Offer, PromoCode, Referral
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import ProviderError
 from app.payments.discounts import reserve, usable
@@ -83,12 +83,13 @@ def registration_checkout(user: User):
             return refusal
         url = adapter_for(offer.provider_kind).checkout(
             offer, user, _result_url(user, 'success'), _result_url(user, 'failure'), discount=discount)
+        by_referral = code is not None and Referral.query.filter_by(referred_id=user.id).first() is not None
         if lapsed is not None:
             user.pending_promo_code_id = None
             db.session.commit()
         return render_template('payments/summary.html', title=_('Before you pay'),
-                               summary=summarise(offer, user, discount, url, lapsed), pay_url=url, back_url=None,
-                               account=user.lemmy_link())
+                               summary=summarise(offer, user, discount, url, lapsed, by_referral=by_referral),
+                               pay_url=url, back_url=None, account=user.lemmy_link())
     except ProviderError as error:
         current_app.logger.warning(f'Registration checkout for offer {offer.id} ({offer.provider_kind}) by user '
                                    f'{user.id} failed: {error}')

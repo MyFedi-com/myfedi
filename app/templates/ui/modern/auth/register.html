@@ -5,11 +5,13 @@
 {% block heading %}{{ _('Create new account') if open else _('Register') }}{% endblock %}
 {% block entry %}
 {% if open -%}
-{% if paid_offer and tiers|length > 1 -%}
+{% if referral_note and referral_note.gift -%}
+{%- elif paid_offer and tiers|length > 1 -%}
 <p>{{ _('Choose a tier below. You will pay on the next page, and your account starts once the payment is confirmed.') }}</p>
 {%- elif paid_offer -%}
 <p>{{ _('Joining costs %(price)s, for %(plan)s. You will pay on the next page, and your account starts once the payment is confirmed.', price=paid_price, plan=paid_offer.title) }}</p>
 {%- endif %}
+{% with note_class='m-notice m-notice-info m-stack' %}{% include 'auth/_referral_note.html' %}{% endwith %}
 {% with words=[_('Continue with Google'), _('Continue with Mastodon'), _('Continue with Discord')] %}{% include 'ui/modern/auth/_services.html' %}{% endwith %}
 {% if (google_oauth or mastodon_oauth or discord_oauth) and not paid_offer %}<p>{{ _('or use a username and password:') }}</p>{% endif %}
 {{ errors_summary(form) }}

@@ -9,14 +9,14 @@ from app.organizer_reward import free_until, paying_referrals, qualifies_for_quo
 from app.payments.discounts import DISCOUNT_KINDS, usable as discount_usable
 from app.payments.gifts import Benefit, default_referral_benefit, deletable as gift_deletable, delete_gift_code, \
     join_domain, referral_gift_code, usable as gift_usable
-from app.payments.offers import money, period_text
+from app.payments.referral_note import gift_text, off_text
 from app.permissions import user_access
 from app.referral import (assigned_codes, benefit_on, caps, generate_code, lifetime_referrals, referral_domain,
                           referral_link, referral_page_available, referral_qr_png, referral_qr_svg, referrals_available,
                           remaining_signups, uses_of_current_code)
 from app.storefront import domain_base_url, paid_registration
 from app.user import bp
-from app.utils import get_setting, login_required, render_template
+from app.utils import login_required, render_template
 
 
 def _available_or_404():
@@ -90,12 +90,10 @@ def _gives(benefit) -> str | None:
     if benefit is None:
         return None
     if benefit.offer is not None:
-        return _('%(length)s of %(tier)s, free', length=period_text(benefit.periods, benefit.offer.interval),
-                 tier=benefit.offer.title)
+        return gift_text(benefit.offer, benefit.periods)
     discount = benefit.discount
     tier = db.session.get(Offer, discount.offer_id) if discount.offer_id else None
-    off = _('%(percent)d%% off', percent=discount.percent) if discount.kind == 'percent' \
-        else _('%(amount)s off', amount=money(discount.amount_minor, get_setting('payment_currency') or 'usd'))
+    off = off_text(discount)
     return _('%(off)s their first payment for %(tier)s', off=off, tier=tier.title) if tier is not None \
         else _('%(off)s their first payment for any plan', off=off)
 

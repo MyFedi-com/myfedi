@@ -1,0 +1,14 @@
+{# What the referral code in the registration form gives (app/payments/referral_note.py). Included by both UIs'
+   auth/register.html, which set `note_class`, the notice's look. -#}
+{% if referral_note -%}
+<div class="{{ note_class }}" id="referral_note">
+    {% if referral_note.gift -%}
+    <p>{{ _('Your referral code gives you %(gift)s.', gift=referral_note.gift) }} {{ _('You pay nothing now, whichever tier is chosen below.') if tiers|length > 1 else _('You pay nothing now.') }}</p>
+    <p>{{ _('When the free time ends, you will need to subscribe to carry on using this site.') }}</p>
+    {%- else -%}
+    <p>{{ _('Your referral code gives you %(off)s your first payment. After that you pay the full price.', off=referral_note.off) }}</p>
+    <ul>{% for line in referral_note.prices %}<li>{{ line }}</li>{% endfor %}</ul>
+    {% if referral_note.partly %}<p>{{ _('The code cannot be used with the other choices below.') }}</p>{% endif %}
+    {%- endif %}
+</div>
+{%- endif %}

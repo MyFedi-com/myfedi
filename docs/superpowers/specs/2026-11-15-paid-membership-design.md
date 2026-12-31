@@ -75,6 +75,12 @@ of kind `gift`; using it still records a `Referral`.
   still taken on the default domain only (G4). The link to join with a code made for a member (their referral page)
   names the domain they are viewing it on when the code admits there, else the first that it admits to, the default
   domain first (`join_domain`); none where it admits nowhere.
+- **Saying what a referral code gives** (owner 2026-12-31): the registration form of a paid domain, opened from a
+  referral link or shown again with its errors, says what the code gives (`app/payments/referral_note.py`): the discount
+  and, for each tier it covers, the first payment and the price after it; or the gift's length and tier, and that nothing
+  is paid now. Only a member's referral code is described, and only while it would be accepted: it can't be guessed,
+  where an admin's code is a word that could be. The page before paying says "Referral discount" and never the discount
+  code's own name, and that later payments are at the full price.
 - **Deleting a gift code** (owner 2026-11-19): an admin (Admin → Payments → Codes, or the code's own page) and the
   member an admin made it for (their referral page) can delete a gift code. It stops working at once and leaves every
   list. Whoever used it keeps the period it gave: a gift subscription names no code. Its `promo_code_use` rows go with
