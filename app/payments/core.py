@@ -239,8 +239,15 @@ def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: s
     user, offer = _row(User, event.user_id), _row(Offer, event.offer_id)
     if user is None:
         return [(kind, event.reference)]
-    stale = unpaid and offer is not None and event.renews_at is not None \
-        and waits_too_long(user, offer, event.renews_at)
+    stale = False
+    if unpaid and offer is not None and event.renews_at is not None:
+        # A cancellation holds its row's lock while it asks the provider: wait for it, and read what it left
+        db.session.flush()
+        MemberSubscription.query.filter_by(user_id=user.id, status='active').order_by(MemberSubscription.id) \
+            .populate_existing().with_for_update(of=MemberSubscription).all()
+        # A provider can report one start twice, even at once: the first report decided, so look only when it is done
+        known = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
+        stale = known.status == 'mismatch' if known else waits_too_long(user, offer, event.renews_at)
     if stale:
         current_app.logger.warning(f'Payments: {kind} subscription {event.reference} of account {user.id} would first be '
                                    'charged after the time it was to follow, which is no longer held; cancelled')

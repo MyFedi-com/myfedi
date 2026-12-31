@@ -19,6 +19,7 @@ from app.models import utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment, PaymentProvider, PromoCode
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
+from app.payments.core import apply_event
 from app.payments.credentials import seal
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
@@ -646,3 +647,31 @@ class TestTheRest:
     def test_bad_credentials_fail(self, adapter):
         with patch('stripe.Price.list', side_effect=stripe.AuthenticationError('bad')), pytest.raises(ProviderError):
             adapter.check_credentials({})
+
+
+class TestAFirstChargeThatWaited:
+    """From Stripe's signed event on: the plan it was to follow must still be held when the checkout is finished."""
+
+    @pytest.mark.parametrize('cancelled_since', [True, False])
+    def test_only_time_still_held_lets_it_start(self, adapter, member, offer, cancelled_since):
+        old = MemberSubscription(user_id=member.id, offer_id=offer.id, provider_kind='stripe', provider_reference='sub_old',
+                                 status='active', renews_at=utcnow() + timedelta(days=335), created_at=utcnow())
+        db.session.add_all([old, Payment(user_id=member.id, offer_id=offer.id, provider_kind='stripe', status='paid',
+                                         provider_reference='in_old', amount_minor=500, currency='usd', created_at=utcnow())])
+        db.session.commit()
+        with patch('stripe.checkout.Session.create', return_value=SimpleNamespace(url='https://pay.example/s')) as create:
+            adapter.checkout(offer, member, 'https://x.example/ok', 'https://x.example/no')
+        trial_end = create.call_args.kwargs['subscription_data']['trial_end']
+        if cancelled_since:
+            old.ends_at = old.renews_at = utcnow() + timedelta(days=30)
+            db.session.commit()
+        session = {**SESSION, 'payment_status': 'no_payment_required', 'client_reference_id': str(member.id),
+                   'amount_subtotal': 0, 'metadata': {'offer_id': str(offer.id)}, 'subscription': 'sub_new'}
+        found = a_subscription({'items': {'data': [{'current_period_end': trial_end}]}})
+        with patch('stripe.Subscription.retrieve', return_value=found):
+            event_id, events = parse(adapter, 'checkout.session.completed', session)
+        with patch('stripe.Subscription.cancel') as cancel:
+            apply_event('stripe', event_id, events)
+        new = MemberSubscription.query.filter_by(provider_reference='sub_new').one()
+        assert (new.status, old.status) == (('mismatch', 'active') if cancelled_since else ('active', 'ended'))
+        cancel.assert_called_once_with('sub_new' if cancelled_since else 'sub_old', api_key=KEY)

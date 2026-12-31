@@ -66,8 +66,8 @@ LEAST_WAIT = timedelta(hours=48)   # Stripe asks for a first charge at least thi
 def waits_too_long(user: User, offer: Offer, first_charge: datetime) -> bool:
     """Whether a first charge of `offer` on `first_charge` waits for time `user` no longer holds: the plan it was to
     follow has been cancelled or refunded since the checkout, and until then `offer` would be free. A provider may
-    round the time it was given, so a little later is no difference."""
-    return first_charge > max(starts_after(user, offer), utcnow() + LEAST_WAIT) + SAME_CHECKOUT
+    round the time it was given, so a little later is no difference. An offer that costs nothing is never charged."""
+    return offer.amount_minor != 0 and first_charge > max(starts_after(user, offer), utcnow() + LEAST_WAIT) + SAME_CHECKOUT
 
 
 def first_charge_after(user, offer: Offer) -> datetime | None:

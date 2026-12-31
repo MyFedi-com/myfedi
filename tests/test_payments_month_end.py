@@ -16,7 +16,7 @@ from app.models import Notification, Site, utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, remind_expiring_prepaid
 from app.payments.ending import end_at_month_end, month_end, months_after, scheduled_end
-from app.payments.events import Paid, Refunded, SubscriptionEnded
+from app.payments.events import Paid, Refunded, SubscriptionEnded, SubscriptionStarted
 from app.payments.holding import first_charge_after, held_until, starts_after
 from app.payments.offers import money
 from app.payments.refunds import SUBTYPE, refund_due
@@ -473,3 +473,104 @@ class TestRefundDue:
         later = utcnow() + timedelta(days=200)
         row = self.row(env, env.yearly, ends_at=later - timedelta(days=800), renews_at=later)
         assert refund_due(row, env.yearly).amount_minor == 7500
+
+
+class TestAFirstChargeThatWaits:
+    """A plan bought while time is held is first charged when that time runs out. The time is checked again when the plan
+    starts, as the checkout may have been opened before the old plan was cancelled for its refund.
+    """
+
+    def yearly(self, env, days=335):
+        row = held(env, env.yearly, 365 - days, renews_at=utcnow() + timedelta(days=days))
+        payment(env, env.yearly, 7500, 'in_1', days_ago=365 - days)
+        return row
+
+    def finishes(self, env, first_charge, *paid):
+        apply_event('stripe', 'evt_new', [*paid, SubscriptionStarted('sub_2', env.member.id, env.monthly.id,
+                                                                     renews_at=first_charge)])
+        return MemberSubscription.query.filter_by(provider_reference='sub_2').one()
+
+    def test_time_refunded_since_gives_nothing_free(self, env, told):
+        old = self.yearly(env)
+        first_charge = first_charge_after(env.member, env.monthly)
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
+            assert cancel_subscription(old).amount_minor > 6000
+        assert self.finishes(env, first_charge).status == 'mismatch'
+        assert old.status == 'active' and old.ends_at < utcnow() + timedelta(days=32)
+        told.assert_called_once_with('stripe', 'sub_2')
+
+    def test_time_still_held_lets_it_start(self, env, told):
+        old = self.yearly(env)
+        assert self.finishes(env, first_charge_after(env.member, env.monthly)).status == 'active'
+        assert old.status == 'ended'
+        told.assert_called_once_with('stripe', 'sub_1')
+
+    def test_the_48_hours_stripe_asks_for_are_no_fault(self, env):
+        self.yearly(env, days=1)
+        assert self.finishes(env, utcnow() + timedelta(hours=48)).status == 'active'
+
+    def test_one_paid_for_now_is_never_held_to_it(self, env):
+        assert self.finishes(env, utcnow() + timedelta(days=30),
+                             Paid('in_2', 666, 'usd', env.member.id, env.monthly.id)).status == 'active'
+
+    @pytest.mark.parametrize('cancelled_since, status', [(False, 'active'), (True, 'mismatch')])
+    def test_a_start_reported_twice_is_decided_once(self, env, told, cancelled_since, status):
+        old = self.yearly(env)
+        first_charge = first_charge_after(env.member, env.monthly)
+        if cancelled_since:
+            old.renews_at = old.ends_at = utcnow() + timedelta(days=30)
+            db.session.commit()
+        self.finishes(env, first_charge)
+        told.reset_mock()
+        apply_event('stripe', 'evt_again', [SubscriptionStarted('sub_2', env.member.id, env.monthly.id, renews_at=first_charge)])
+        assert MemberSubscription.query.filter_by(provider_reference='sub_2').one().status == status
+        assert old.status == ('active' if cancelled_since else 'ended')
+        assert [call.args for call in told.call_args_list] == ([('stripe', 'sub_2')] if cancelled_since else [])
+
+    def test_a_plan_that_costs_nothing_starts(self, env):
+        env.monthly.amount_minor = 0
+        db.session.commit()
+        assert self.finishes(env, utcnow() + timedelta(days=30)).status == 'active'
+
+    def test_a_cancellation_made_at_the_same_moment_is_waited_for(self, env, told):
+        """The rows are locked, and read again once they are: what was loaded before the lock may be out of date."""
+        old = self.yearly(env)
+        first_charge = first_charge_after(env.member, env.monthly)
+        end = utcnow() + timedelta(days=30)
+        statements = []
+
+        def note(_connection, _cursor, statement, *_rest):
+            statements.append(statement)
+
+        db.session.execute(db.update(MemberSubscription).where(MemberSubscription.id == old.id).values(ends_at=end)
+                           .execution_options(synchronize_session=False))
+        assert old.ends_at is None
+        event.listen(db.engine, 'before_cursor_execute', note)
+        try:
+            assert self.finishes(env, first_charge).status == 'mismatch'
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', note)
+        assert any('FROM member_subscription' in ' '.join(sql.split()) and 'FOR UPDATE' in sql for sql in statements)
+
+    def test_a_start_reported_twice_at_once_is_not_cancelled(self, env, told):
+        """The other report is done while this one waits for the lock: the plan has started, and the old one ended."""
+        old = self.yearly(env)
+        first_charge = first_charge_after(env.member, env.monthly)
+        old_id, member_id, offer_id, done = old.id, env.member.id, env.monthly.id, []
+
+        def the_other_report(connection, _cursor, statement, *_rest):
+            if 'FOR UPDATE' in statement and not done:
+                done.append(statement)
+                connection.execute(db.update(MemberSubscription).where(MemberSubscription.id == old_id)
+                                   .values(status='ended'))
+                connection.execute(db.insert(MemberSubscription).values(
+                    user_id=member_id, offer_id=offer_id, provider_kind='stripe', provider_reference='sub_2',
+                    status='active', renews_at=first_charge, created_at=utcnow()))
+
+        event.listen(db.engine, 'before_cursor_execute', the_other_report)
+        try:
+            assert self.finishes(env, first_charge).status == 'active'
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', the_other_report)
+        assert done
+        told.assert_not_called()
