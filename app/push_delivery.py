@@ -13,8 +13,11 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app import webpush
+from app.activitypub.person import conversation_url
+from app.constants import NOTIF_MESSAGE
 from app.extensions import celery, db
 import app.mastodon.notifications as notifications_gate
+from app.mastodon.chats import find_chat
 from app.mastodon.kinds import KINDS, TYPES
 from app.models import Notification, OAuthToken, PushSubscription, User, UserFollower
 from app.oauth_server.tokens import usable_token
@@ -106,11 +109,27 @@ def message(notification: Notification, base: str) -> bytes:
     named = notification.author_id and notification.notif_type in TYPES
     author = db.session.get(User, notification.author_id) if named else None
     icon = (author.avatar_image() or '') if author is not None else ''
-    return json.dumps({'access_token': '', 'preferred_locale': 'en', 'notification_id': str(notification.id),
-                       'notification_type': TYPES.get(notification.notif_type, KINDS[notification.notif_type]),
-                       'piefed_kind': KINDS[notification.notif_type],
-                       'title': author.display_name() if author is not None else '', 'body': notification.title or '',
-                       'icon': base + icon if icon.startswith('/') else icon}).encode()
+    payload = {'access_token': '', 'preferred_locale': 'en', 'notification_id': str(notification.id),
+               'notification_type': TYPES.get(notification.notif_type, KINDS[notification.notif_type]),
+               'piefed_kind': KINDS[notification.notif_type],
+               'title': author.display_name() if author is not None else '', 'body': notification.title or '',
+               'icon': base + icon if icon.startswith('/') else icon}
+    return json.dumps(payload | _conversation(notification)).encode()
+
+
+def _conversation(notification: Notification) -> dict:
+    """For a direct message's notification, where it was written: `piefed_conversation`, its conversation's address as
+    the person's conversations collection names it, and `piefed_message`, the message's read position there, as the
+    conversation's items give it. Empty for any other kind, or a message not found (docs/superpowers/specs/
+    2026-12-31-c2s-push-conversation-design.md)."""
+    if notification.notif_type != NOTIF_MESSAGE:
+        return {}
+    message = find_chat((notification.targets or {}).get('message_id'))
+    person = db.session.get(User, notification.user_id)
+    if message is None or message.conversation_id is None or person is None:
+        return {}
+    address = conversation_url(person, message.conversation_id)
+    return {'piefed_conversation': address, 'piefed_message': f'{address}#{message.id}'}
 
 
 def _told_on(domain, notification: Notification) -> bool:

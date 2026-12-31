@@ -9,14 +9,15 @@ import pytest
 import app.mastodon.notifications as gate
 import app.push_delivery as delivery
 from app import db
-from app.activitypub.c2s_reading import unread_notifications_count
+from app.activitypub.c2s_reading import message_item, unread_notifications_count
+from app.activitypub.person import conversation_url
 from app.activitypub.util import create_activity_of
 from app.constants import NOTIF_ANSWER, NOTIF_BAN, NOTIF_COMMUNITY, NOTIF_DEFAULT, NOTIF_FEED, NOTIF_FOLLOW, \
     NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_MESSAGE, NOTIF_MODERATION, NOTIF_NEW_MOD, NOTIF_NEW_POST, NOTIF_POST, \
     NOTIF_REGISTRATION, NOTIF_REMINDER, NOTIF_REPLY, NOTIF_REPORT, NOTIF_REPORT_ESCALATION, NOTIF_TOPIC, NOTIF_UNBAN, \
     NOTIF_USER, SRC_API
 from app.mastodon.kinds import KINDS
-from app.models import Notification, PushSubscription
+from app.models import ChatMessage, Notification, PushSubscription
 from app.oauth_server import tokens
 from app.shared.user import mute_user
 from app.utils import Authorised
@@ -270,3 +271,53 @@ def test_piefed_is_kept_once_asked_and_answered(pusher):
 def test_a_mastodon_apps_subscription_answers_without_piefed(pusher):
     response = _subscribe(pusher, {'mention': True})
     assert 'piefed' not in response.get_json()['alerts']
+
+
+def _conversation_of(world, row) -> str:
+    """The conversation the message of `row` is in, as the owner's conversations collection names it."""
+    message = db.session.get(ChatMessage, row.targets['message_id'])
+    return conversation_url(world['me'], message.conversation_id)
+
+
+def test_a_pushed_message_names_its_conversation_and_its_read_position(world, subscribed):
+    """P1: the addresses the conversations collection and its items give."""
+    row = _message(world)
+    [body] = _payloads(row)
+    conversation = _conversation_of(world, row)
+    assert conversation.startswith(f"{world['me'].public_url()}/conversations/")
+    assert (body['piefed_conversation'], body['piefed_message']) == (
+        conversation, f"{conversation}#{row.targets['message_id']}")
+    assert message_item(world['me'], db.session.get(ChatMessage, row.targets['message_id']))['message'] == \
+        body['piefed_message']
+
+
+def test_a_subscription_without_piefed_is_told_the_conversation_too(world, subscribed):
+    """P2: like `piefed_kind`, to every subscription."""
+    subscribed.alerts = {'mention': True}
+    db.session.commit()
+    row = _message(world)
+    [body] = _payloads(row)
+    assert body['piefed_conversation'] == _conversation_of(world, row)
+
+
+def test_other_kinds_and_a_message_not_found_name_no_conversation(world, subscribed):
+    """P2: a reply carries neither; nor would a message whose row is gone, which the gate keeps from being pushed."""
+    post = _post(world)
+    reply = _row(world, NOTIF_REPLY, post_id=post.id, comment_id=_comment(world, post).id)
+    [body] = _payloads(reply)
+    assert 'piefed_conversation' not in body and 'piefed_message' not in body
+    for gone in (_row(world, NOTIF_MESSAGE, message_id=2 ** 31 - 1), _row(world, NOTIF_MESSAGE)):
+        assert 'piefed_conversation' not in json.loads(delivery.message(gone, 'https://test.piefed.local'))
+    assert _payloads(_row(world, NOTIF_MESSAGE, message_id=2 ** 31 - 1)) == []
+
+
+def test_a_message_outside_a_conversation_or_to_a_person_gone_names_none(world, subscribed):
+    """P2: an old message row with no conversation, or a notification whose person is gone, carries neither."""
+    row = _message(world)
+    message = db.session.get(ChatMessage, row.targets['message_id'])
+    message.conversation_id = None
+    db.session.commit()
+    assert 'piefed_conversation' not in json.loads(delivery.message(row, 'https://test.piefed.local'))
+    orphan = Notification(title='x', url='/n/1', user_id=2 ** 31 - 1, notif_type=NOTIF_MESSAGE,
+                          targets={'message_id': message.id})
+    assert 'piefed_conversation' not in json.loads(delivery.message(orphan, 'https://test.piefed.local'))
