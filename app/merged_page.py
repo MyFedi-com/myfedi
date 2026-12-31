@@ -4,10 +4,13 @@ communities to a reader without instance details (docs/superpowers/specs/2026-12
 `merged_page` builds it once from the page's members, and nothing here looks for other communities:
 `plain_names.merged_view_members` has already left out what the reader may not see, so no moderator, rule or count can
 tell them of one. Counts are of distinct people, and leave out the posts and comments a reader like this one is never
-shown. Another server's totals cannot be checked for overlap, so they are never used.
+shown. Another server's totals cannot be checked for overlap, so they are never used. Counting reads every comment of
+the communities, so a worker does it and the page shows the last figures known, or none until there are some.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -15,17 +18,21 @@ from flask import current_app
 from flask_login import current_user
 from sqlalchemy import func, or_, text
 
+import app.extensions as app_pkg
 from app.community_rules import local_rules
 from app.constants import POST_STATUS_REVIEWING
-from app.extensions import cache, db
+from app.extensions import celery, db
 from app.local_only import unlisted_sql, without_local_only_actors
 from app.models import Community, CommunityMember, Post, PostReply, User, utcnow
 from app.plain_names import host_of
 from app.rules_text import without_rules
-from app.utils import etag_stamp, user_access
+from app.storefront import current_storefront, domain_by_id, domain_storefront
+from app.utils import etag_stamp, get_task_session, user_access
 from app.visibility import listable_sql
 
-COUNTS_KEPT_SECONDS = 3600
+COUNTS_FRESH_SECONDS = 3600   # older figures are still shown, and counted again
+COUNTS_KEPT_SECONDS = 86400   # as old as the nightly job's figures for one community can be
+COUNTING_SECONDS = 300   # a request for new figures not answered by then is made again
 OPEN_GROUPS = 3   # moderator groups shown before "Show more"
 _AWAY = timedelta(days=60)   # a moderator unseen this long is inactive, as on a single community's page
 
@@ -55,7 +62,8 @@ class ModeratorGroup:
 class MergedPage:
     """The merged page of `members`. `elsewhere` are those whose rules a link leads to; `description_host` names the
     server the description is from, None when it is ours. `retention` is the days posts are kept when every member keeps
-    them as long, else None. `stamp` changes when anything here does, for the page's ETag."""
+    them as long, else None. `stamp` changes when anything here does, for the page's ETag. The figures are all None
+    until they have been counted."""
     members: tuple[Community, ...]
     hosts: dict[int, str]
     rules: str | None
@@ -63,13 +71,13 @@ class MergedPage:
     description: str
     description_host: str | None
     groups: tuple[ModeratorGroup, ...]
-    people: int
-    active_weekly: int
-    active_monthly: int
-    posts: int
-    comments: int
     retention: int | None
     stamp: str
+    people: int | None = None
+    active_weekly: int | None = None
+    active_monthly: int | None = None
+    posts: int | None = None
+    comments: int | None = None
 
 
 def merged_page(members: list[Community]) -> MergedPage:
@@ -82,7 +90,7 @@ def merged_page(members: list[Community]) -> MergedPage:
     if first is local and rules is not None and not (local.rules or '').strip():
         description = without_rules(description)
     groups = _moderator_groups(sorted(members, key=lambda member: member is not local), hosts)
-    counts = _counts(tuple(sorted(hosts)), *_shown_sql())
+    counts = _last_counts(sorted(hosts))
     kept_for = {member.content_retention for member in members}
     retention = kept_for.pop() if len(kept_for) == 1 else None
     shown = [counts, rules, description, sorted(member.content_retention or 0 for member in members), [(group.community.id, [moderator.user.id for moderator in group.moderators],
@@ -90,7 +98,7 @@ def merged_page(members: list[Community]) -> MergedPage:
     return MergedPage(members=tuple(members), hosts=hosts, rules=rules,
                       elsewhere=tuple(member for member in members if member is not local), description=description,
                       description_host=None if first is local else hosts[first.id], groups=groups,
-                      retention=retention if retention != -1 else None, stamp=etag_stamp(shown), **counts)
+                      retention=retention if retention != -1 else None, stamp=etag_stamp(shown), **(counts or {}))
 
 
 def _moderator_groups(members: list[Community], hosts: dict[int, str]) -> tuple[ModeratorGroup, ...]:
@@ -131,12 +139,13 @@ def _all_away(community: Community, moderators: list[User]) -> bool:
         and user_access('moderate all communities', current_user.id, on=community)
 
 
-def _shown_sql() -> tuple[str, str]:
-    """The conditions that this request's reader may be shown the post aliased p, and the comment aliased pr on it: the
-    ones community_post_query lists by, without what is one person's choice (their blocks, filters and hidden marks)."""
-    post = f"{listable_sql('p')} AND NOT {unlisted_sql('p', Post)}"
-    comment = f"{listable_sql('pr')} AND NOT {unlisted_sql('pr', PostReply)}"
-    if not current_user.is_authenticated:
+def _shown_sql(signed_in: bool) -> tuple[str, str]:
+    """The conditions that a reader of this storefront, signed in or not, may be shown the post aliased p, and the
+    comment aliased pr on it: the ones community_post_query lists by, without what is one person's choice (their blocks,
+    filters and hidden marks)."""
+    post = f"{listable_sql('p')} AND NOT {unlisted_sql('p', Post, signed_in)}"
+    comment = f"{listable_sql('pr')} AND NOT {unlisted_sql('pr', PostReply, signed_in)}"
+    if not signed_in:
         post += ' AND p.nsfl IS NOT TRUE'
         if not current_app.config['CONTENT_WARNING']:
             post += ' AND p.nsfw IS NOT TRUE'
@@ -144,18 +153,52 @@ def _shown_sql() -> tuple[str, str]:
     return post, comment
 
 
-@cache.memoize(timeout=COUNTS_KEPT_SECONDS)
-def _counts(community_ids: tuple[int, ...], post_shown: str, comment_shown: str) -> dict[str, int]:
-    """The page's figures, by the name MergedPage has for each. The key is the ids and the conditions of `_shown_sql`
-    themselves, so readers who are shown different things have figures of their own."""
-    ids = list(community_ids)
-    people = db.session.query(func.count(CommunityMember.user_id.distinct())).join(
+def _counts_key(ids: list[int], shown: tuple[str, str]) -> str:
+    """Where the figures of the communities `ids` are kept: by the conditions of `_shown_sql` themselves, so readers who
+    are shown different things have figures of their own."""
+    return 'merged_counts:' + hashlib.sha256(repr((ids, shown)).encode()).hexdigest()
+
+
+def _last_counts(ids: list[int]) -> dict[str, int] | None:
+    """The last figures for this request's reader, by the name MergedPage has for each, or None when there are none.
+    Asks a worker for new ones when they are missing or no longer fresh; the reader never waits for it."""
+    signed_in = current_user.is_authenticated
+    key = _counts_key(ids, _shown_sql(signed_in))
+    counts = app_pkg.redis_client.get(key)
+    if app_pkg.redis_client.set(f'{key}:asked', 1, nx=True, ex=COUNTING_SECONDS):
+        count_merged_page.delay(ids, current_storefront().id, signed_in)
+    return json.loads(counts) if counts else None
+
+
+@celery.task
+def count_merged_page(ids: list[int], site_domain_id: int | None, signed_in: bool) -> None:
+    """Count the figures of the communities `ids` for the readers of one storefront, signed in or not, and keep them for
+    `_last_counts`, which asks for no others while they are fresh. The conditions are built again here, so that no SQL
+    passes through the queue."""
+    with domain_storefront(domain_by_id(site_domain_id)):
+        shown = _shown_sql(signed_in)
+    session = get_task_session()
+    try:
+        counts = _counts(session, ids, *shown)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    key = _counts_key(ids, shown)
+    app_pkg.redis_client.set(key, json.dumps(counts), ex=COUNTS_KEPT_SECONDS)
+    app_pkg.redis_client.set(f'{key}:asked', 1, ex=COUNTS_FRESH_SECONDS)
+
+
+def _counts(session, ids: list[int], post_shown: str, comment_shown: str) -> dict[str, int]:
+    """The figures of the communities `ids`, by the name MergedPage has for each, under the conditions of `_shown_sql`."""
+    people = session.query(func.count(CommunityMember.user_id.distinct())).join(
         User, User.id == CommunityMember.user_id).filter(
         CommunityMember.community_id.in_(ids), CommunityMember.is_banned.is_(False), User.ap_id.is_(None),
         User.bot.is_(False), User.banned.is_(False)).scalar()
     now = utcnow()
     # The four kinds of activity calculate_community_activity_stats counts for one community
-    active = db.session.execute(text(f'''
+    active = session.execute(text(f'''
         SELECT count(DISTINCT user_id) FILTER (WHERE active_at > :week) AS weekly, count(DISTINCT user_id) AS monthly
         FROM (
             SELECT p.user_id, p.posted_at AS active_at FROM post p
@@ -177,14 +220,14 @@ def _counts(community_ids: tuple[int, ...], post_shown: str, comment_shown: str)
         ) activity'''),  # noqa: S608 (_shown_sql's own text)
         {'ids': ids, 'week': now - timedelta(days=7), 'month': now - timedelta(weeks=4)}).one()
     # A cross-post counts once, as community_post_query lists it once
-    posts = db.session.execute(text(f'''
+    posts = session.execute(text(f'''
         SELECT count(*) FROM post p
         WHERE p.community_id = ANY(:ids) AND p.deleted IS FALSE AND p.status > :reviewing AND {post_shown}
         AND NOT EXISTS (
             SELECT 1 FROM post copy WHERE copy.id = ANY(p.cross_posts) AND copy.id < p.id
             AND copy.community_id = ANY(:ids) AND copy.deleted IS FALSE AND copy.status > :reviewing)'''),  # noqa: S608
         {'ids': ids, 'reviewing': POST_STATUS_REVIEWING}).scalar()
-    comments = db.session.execute(text(f'''
+    comments = session.execute(text(f'''
         SELECT count(*) FROM post_reply pr JOIN post p ON p.id = pr.post_id
         WHERE pr.community_id = ANY(:ids) AND pr.deleted IS FALSE AND p.deleted IS FALSE AND p.status > :reviewing
         AND {post_shown} AND {comment_shown}'''),  # noqa: S608

@@ -360,6 +360,7 @@ def clear_stale_redis_keys():
                         'usage:*',    # the admin home's usage counts (app/usage_stats.py), recorded by every request
                         'emoji-relay-fetch:*',   # a relayed reaction's origin backing off, per relay and instance
                         'profile-links*', 'profile-update:*',   # a person's links checked, or profile sent, just now
+                        'merged_counts:*',   # a merged community page's figures, by community ids (app/merged_page.py)
                         'refreshing_*',   # an actor's refresh under way, per user, community and feed id
                         'gone-inbox:*'):   # an inbox that answered a delivery 410 Gone (app/activitypub/signature.py)
             stale.extend(redis_client.keys(pattern))

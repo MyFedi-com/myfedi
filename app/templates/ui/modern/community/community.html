@@ -69,8 +69,10 @@
         {%- if community.nsfw %}<span class="m-chip m-chip-warn">{{ _('NSFW') }}</span> {% endif -%}
         {%- if community.nsfl %}<span class="m-chip m-chip-warn">{{ _('NSFL') }}</span> {% endif -%}
         {%- if merged_page %}
+        {%- if merged_page.people is not none %}
         {{ ngettext('%(count)s member here', '%(count)s members here', round_invisible_digits(merged_page.people), count=humanize_number(merged_page.people)) }}
         · {{ ngettext('%(count)s here this week', '%(count)s here this week', round_invisible_digits(merged_page.active_weekly), count=humanize_number(merged_page.active_weekly)) }}
+        {%- endif %}
         {%- else %}
         {{ ngettext('%(count)s member', '%(count)s members', round_invisible_digits(community.total_subscriptions_count or community.subscriptions_count), count=community.humanize_subscribers(total=True)) }}
         · {{ ngettext('%(count)s here this week', '%(count)s here this week', round_invisible_digits(community.active_weekly or 0), count=humanize_number(community.active_weekly or 0)) }}

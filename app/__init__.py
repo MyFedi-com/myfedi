@@ -293,6 +293,7 @@ def create_app(config_class=Config):
         'app.activitypub.signature.post_request': {'queue': 'send'},
         # Maintenance tasks - all go to background queue
         'app.shared.tasks.maintenance.*': {'queue': 'background'},
+        'app.merged_page.count_merged_page': {'queue': 'background'},
         'app.admin.routes.*': {'queue': 'background'},
         'app.admin.util.*': {'queue': 'background'},
         'app.shared.tasks.media.*': {'queue': 'background'},
