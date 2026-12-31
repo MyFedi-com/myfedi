@@ -203,7 +203,9 @@ def test_a_media_address_names_its_file_for_an_hour(app, monkeypatch):
     assert url.startswith('https://test.piefed.local/connections/media/') and url.endswith('.jpg')
     token = url.rsplit('/', 1)[1].removesuffix('.jpg')
     assert media_file_id(token) == 42
-    assert media_file_id(token[:-2] + 'xx') is None
+    # the signature's first character, never its last: that one holds two unused bits, so another may mean the same
+    signed, signature = token.rsplit('.', 1)
+    assert media_file_id(f"{signed}.{'B' if signature[0] == 'A' else 'A'}{signature[1:]}") is None
     assert media_file_id(instagram._signer().dumps(['not', 'a', 'dict'])) is None
     assert media_file_id(instagram._signer().dumps({'f': True})) is None
     monkeypatch.setattr(instagram, 'MEDIA_SECONDS', -1)
