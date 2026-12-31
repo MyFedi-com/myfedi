@@ -236,10 +236,13 @@ still works then; no other save, and no edit by a moderator elsewhere, clears it
 | `frozen`, cancelled | The same | Stays `frozen`, and staff are told that the name is to be handed over |
 | `kept` | Staff link it to a member again | `active` |
 
-**Cancelled or unpaid.** `cancelled` when the member used Cancel, was refunded in full, or moved to an offer without a
-site. `unpaid` when a prepaid period ran out or the provider ended the subscription by itself. A member can also cancel
-at the provider, which looks the same as a failed payment to us, so staff can correct the reason while the site is
-frozen. A wrong `unpaid` would cost the member their name: the notice sent on freezing says which reason was recorded.
+**Cancelled or unpaid.** `cancelled` when the member used Cancel here, cancelled at the provider, was refunded in full, or
+moved to an offer without a site. `unpaid` when a prepaid period ran out or the provider ended the subscription because
+payments failed. The provider says which (`SubscriptionEnded.by_member`): Stripe by the reason
+`cancellation_requested`, PayPal by its CANCELLED event, where failed payments give SUSPENDED. An ending with no reason
+counts as `unpaid`, and cancelling what had already ended unpaid changes nothing. Staff can still correct the reason
+while the site is frozen, since a wrong `unpaid` would cost the member their name: the notice sent on freezing says
+which was recorded.
 
 **An own name** (`own_name`) is never `kept`, since the instance does not hold it. After the freeze the instance's admins run it while the name points here (Q2).
 

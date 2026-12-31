@@ -80,7 +80,8 @@ class MemberSubscription(db.Model):
     cancelled: paid up until then. The daily task reminds the holder of a prepaid one from 10 days before its end
     (`reminded_at`). `renewal_noticed_at` is when the holder of an organizer reward period was told that the next one
     will not follow; `reward_stopped_at` when the reward stopped a subscription renewing at its provider.
-    `cancelled_at` is when its member chose to end it: cancelled it, had it refunded in whole or moved to another tier.
+    `cancelled_at` is when its member chose to end it: cancelled it here or at the provider, had it refunded in whole or
+    moved to another tier.
     """
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)

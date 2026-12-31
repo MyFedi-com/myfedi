@@ -471,6 +471,15 @@ class TestOtherEvents:
     def test_a_subscription_ending(self, adapter):
         assert parse(adapter, 'customer.subscription.deleted', {'id': 'sub_1'})[1] == [SubscriptionEnded('sub_1')]
 
+    @pytest.mark.parametrize('details, by_member', [
+        ({'reason': 'cancellation_requested'}, True), ({'reason': 'payment_failed'}, False),
+        ({'reason': 'payment_disputed'}, False), ({'reason': 'canceled_by_retention_policy'}, False),
+        ({'reason': None}, False), ({'reason': 7}, False), ('cancellation_requested', False), (None, False)],
+        ids=['requested', 'unpaid', 'disputed', 'retention', 'no-reason', 'number', 'text', 'nothing'])
+    def test_an_ending_says_whether_it_was_asked_for(self, adapter, details, by_member):
+        ending = {'id': 'sub_1', 'cancellation_details': details}
+        assert parse(adapter, 'customer.subscription.deleted', ending)[1] == [SubscriptionEnded('sub_1', by_member=by_member)]
+
     @pytest.mark.parametrize('obj', [{}, {'id': None}, {'id': 7}], ids=['empty', 'none', 'number'])
     def test_an_ending_naming_nothing(self, adapter, obj):
         assert parse(adapter, 'customer.subscription.deleted', obj)[1] == []

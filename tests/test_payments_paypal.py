@@ -350,11 +350,12 @@ class TestEvents:
             'billing_info': {'next_billing_time': '2026-12-15T12:00:00+02:00'}}))
         assert self.events(adapter, 'PAYMENT.SALE.COMPLETED', sale(env))[-1] == Renewed('I-1', NEXT_BILLING_AT)
 
-    @pytest.mark.parametrize('kind', ['BILLING.SUBSCRIPTION.CANCELLED', 'BILLING.SUBSCRIPTION.EXPIRED', 'BILLING.SUBSCRIPTION.SUSPENDED'],
+    @pytest.mark.parametrize('kind, by_member', [('CANCELLED', True), ('EXPIRED', False), ('SUSPENDED', False)],
                              ids=['cancelled', 'expired', 'suspended'])
-    def test_it_ending(self, env, adapter, paypal, kind):
+    def test_it_ending(self, env, adapter, paypal, kind, by_member):
         connect()
-        assert self.events(adapter, kind, {'id': 'I-1'}) == [SubscriptionEnded(reference='I-1')]
+        assert self.events(adapter, f'BILLING.SUBSCRIPTION.{kind}', {'id': 'I-1'}) == \
+            [SubscriptionEnded(reference='I-1', by_member=by_member)]
 
     def test_an_ending_naming_nothing(self, env, adapter, paypal):
         connect()

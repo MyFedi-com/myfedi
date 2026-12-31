@@ -1213,8 +1213,9 @@ administering it, nobody new can join it, and its members carry on. Subscribing 
 (30, set on Admin > Domains) gives it back. After that a site that was not paid for is kept, and the admins run it; one
 whose member cancelled, or brought the name, stays frozen, and those who manage domains are told whose the name is. The
 member is told by notification and email when it freezes, 7 days before the end and at the end, and sees the dates on
-their Subscription page. Admin > Domains shows each site's state, and corrects the reason where a cancellation made at
-the payment provider looked like a failed payment.
+their Subscription page. Admin > Domains shows each site's state, and corrects the reason where it was recorded wrongly.
+A cancellation made in Stripe's billing portal or at PayPal counts as the member's own (`SubscriptionEnded.by_member`,
+from what the provider says); it was recorded as a failed payment, which would have cost them the name.
 
 A domain's description (the "Tagline" on Admin > Site) keeps only the formatting a post may have (`current_branding`).
 Pages wrote whatever was in it, so somebody who could only edit one domain's branding could run a script on its pages

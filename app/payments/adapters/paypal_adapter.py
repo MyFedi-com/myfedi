@@ -25,7 +25,8 @@ APPROVED = 'CHECKOUT.ORDER.APPROVED'
 CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED = 'PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.CAPTURE.REVERSED'
 SALE, SALE_REFUNDED, SALE_REVERSED = 'PAYMENT.SALE.COMPLETED', 'PAYMENT.SALE.REFUNDED', 'PAYMENT.SALE.REVERSED'
 # Suspended follows repeated failed payments, and nothing is paid while it lasts. Coming back means subscribing again.
-ENDED = ('BILLING.SUBSCRIPTION.CANCELLED', 'BILLING.SUBSCRIPTION.EXPIRED', 'BILLING.SUBSCRIPTION.SUSPENDED')
+CANCELLED = 'BILLING.SUBSCRIPTION.CANCELLED'
+ENDED = (CANCELLED, 'BILLING.SUBSCRIPTION.EXPIRED', 'BILLING.SUBSCRIPTION.SUSPENDED')
 REQUIRED_EVENTS = (APPROVED, CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED, SALE, SALE_REFUNDED, SALE_REVERSED, *ENDED)
 _SIGNATURE_HEADERS = {'auth_algo': 'PAYPAL-AUTH-ALGO', 'cert_url': 'PAYPAL-CERT-URL', 'transmission_id': 'PAYPAL-TRANSMISSION-ID',
                       'transmission_sig': 'PAYPAL-TRANSMISSION-SIG', 'transmission_time': 'PAYPAL-TRANSMISSION-TIME'}
@@ -208,7 +209,7 @@ class PaypalAdapter:
             amount = _mapping(resource, 'amount')
             return self._refund(_text(resource, 'sale_id') or _text(resource, 'id'), _text(amount, 'total'), _text(amount, 'currency'))
         if kind in ENDED and _text(resource, 'id'):
-            return [SubscriptionEnded(reference=resource['id'])]
+            return [SubscriptionEnded(reference=resource['id'], by_member=kind == CANCELLED)]
         return []
 
     def _capture(self, config: dict, order_id: str) -> list:

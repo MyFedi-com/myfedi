@@ -38,8 +38,10 @@ class Renewed:
 
 @dataclass(frozen=True)
 class SubscriptionEnded:
-    """The provider says a subscription is over."""
+    """The provider says a subscription is over. `by_member` when it says that ending it was asked for there, rather
+    than payments failing or a prepaid period running out."""
     reference: str
+    by_member: bool = False
 
 
 @dataclass(frozen=True)

@@ -182,7 +182,34 @@ class TestEndings:
         apply('evt_1', started(member, an_offer()))
         apply('evt_2', SubscriptionEnded('sub_1'))
         row = MemberSubscription.query.one()
-        assert row.status == 'ended' and row.ended_at is not None
+        assert row.status == 'ended' and row.ended_at is not None and row.cancelled_at is None
+
+    def test_one_its_member_asked_for_at_the_provider_is_a_cancellation(self, member):
+        apply('evt_1', started(member, an_offer()))
+        apply('evt_2', SubscriptionEnded('sub_1', by_member=True))
+        row = MemberSubscription.query.one()
+        assert row.status == 'ended' and row.cancelled_at == row.ended_at
+
+    def test_cancelling_what_had_already_ended_unpaid_is_not(self, member):
+        apply('evt_1', started(member, an_offer()))
+        apply('evt_2', SubscriptionEnded('sub_1'))
+        apply('evt_3', SubscriptionEnded('sub_1', by_member=True))
+        assert MemberSubscription.query.one().cancelled_at is None
+
+    def test_nor_is_a_renewal_that_the_organizer_reward_stopped(self, member):
+        apply('evt_1', started(member, an_offer()))
+        MemberSubscription.query.one().reward_stopped_at = utcnow()
+        db.session.commit()
+        apply('evt_2', SubscriptionEnded('sub_1', by_member=True))
+        assert MemberSubscription.query.one().cancelled_at is None
+
+    def test_an_earlier_cancellation_keeps_its_time(self, member):
+        apply('evt_1', started(member, an_offer()))
+        row = MemberSubscription.query.one()
+        row.cancelled_at = asked = utcnow() - timedelta(days=3)
+        db.session.commit()
+        apply('evt_2', SubscriptionEnded('sub_1', by_member=True))
+        assert MemberSubscription.query.one().cancelled_at == asked
 
     def test_an_ending_of_something_unknown_does_nothing(self, app, db_session):
         assert apply('evt_1', SubscriptionEnded('sub_unknown')) is True

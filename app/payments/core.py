@@ -292,15 +292,17 @@ def _renewed(kind: str, reference: str, paid_through) -> None:
 
 def _ended(kind: str, event: SubscriptionEnded, touched: set) -> None:
     """The provider says a subscription is over. One cancelled here that is paid for until later is left to the daily
-    task: some providers cancel at once."""
+    task: some providers cancel at once. One its member cancelled at the provider counts as cancelled by them, unless it
+    had already ended for want of payment, or the organizer reward is what stopped it renewing."""
     subscription = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
     if subscription is None:
         return
     if subscription.ends_at is not None and subscription.ends_at > utcnow():
         return
-    subscription.status = 'ended'
-    subscription.ended_at = utcnow()
-    subscription.ends_at = None
+    now = utcnow()
+    if event.by_member and subscription.status != 'ended' and subscription.reward_stopped_at is None:
+        subscription.cancelled_at = subscription.cancelled_at or now
+    subscription.status, subscription.ended_at, subscription.ends_at = 'ended', now, None
     touched.add(db.session.get(User, subscription.user_id))
 
 

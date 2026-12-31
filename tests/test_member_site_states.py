@@ -21,7 +21,7 @@ from app.member_site_states import (ENDED, ENDING, FREEZE_SETTING, RESTORED, STA
 from app.member_sites import link_site, offer_site_changed, unlink_site
 from app.models import ModLog, Notification, RoleGrant, utcnow
 from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, end_refunded
-from app.payments.events import Paid, Refunded
+from app.payments.events import Paid, Refunded, SubscriptionEnded
 from app.payments.gifts import sold_on
 from app.roles import remove_expired_grants
 from app.storefront import (clear_domain_cache, domain_by_id, nodeinfo_open_registrations, open_registrations,
@@ -179,6 +179,12 @@ class TestTheReason:
         cancel(owner)
         later()
         assert site().ended_because == CANCELLED and 'hand the name over to you' in ' '.join(mails[0][2])
+
+    @pytest.mark.parametrize('by_member, reason', [(True, CANCELLED), (False, UNPAID)], ids=['asked', 'unpaid'])
+    def test_what_ends_at_the_provider_is_what_the_provider_says(self, owner, later, by_member, reason):
+        apply_event('btcpay', 'evt_gone', [SubscriptionEnded('sub_1', by_member=by_member)])
+        later()
+        assert site().ended_because == reason
 
     def test_a_prepaid_period_that_ran_out_is_not_a_cancellation(self, owner, later):
         MemberSubscription.query.one().current_period_end = utcnow() - timedelta(minutes=1)

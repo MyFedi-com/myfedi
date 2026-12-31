@@ -143,9 +143,11 @@ def _invoice_events(invoice: dict) -> list:
 
 
 def _subscription_ended_events(subscription: dict) -> list:
-    """What a deleted subscription means."""
+    """What a deleted subscription means. Stripe says why it ended: its member asks for it in the billing portal, and
+    any other reason, or none, is not their choice."""
     reference = _text(subscription, 'id')
-    return [SubscriptionEnded(reference)] if reference else []
+    asked = _text(_mapping(subscription, 'cancellation_details'), 'reason') == 'cancellation_requested'
+    return [SubscriptionEnded(reference, by_member=asked)] if reference else []
 
 
 _HANDLERS = {
