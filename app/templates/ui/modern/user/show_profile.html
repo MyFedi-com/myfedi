@@ -60,7 +60,7 @@
                 {% if user.matrix_user_id %}{{ link('https://matrix.to/#/' ~ user.matrix_user_id, _('Send message using Matrix')) }}{% endif %}
                 {% if user_access('view user details', current_user.get_id(), on=user) %}{{ link(url_for('admin.admin_user_edit', user_id=user.id), _('Edit user in admin panel')) }}{% endif %}
                 {% if follow_state == 'following' %}{{ act(url_for('user.user_endorse', user_id=user.id, action='unendorse' if reader_endorses else 'endorse'), _('Remove from my profile') if reader_endorses else _('Feature on my profile')) }}{% endif %}
-                {{ link(user.ap_profile_id, _('View on home server')) }}
+                {{ link(user.public_url(), _('View on home server')) }}
                 {% if current_user.has_blocked_user(user.id) -%}
                   {{ act('/u/' ~ user.link() ~ '/unblock', _('Unblock %(user_name)s', user_name=user.display_name())) }}
                 {% else -%}

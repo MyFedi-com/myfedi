@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import cache, db
 from app import utils   # its names are read at call time: it imports this module too
 from app.local_names import local_clause, named_by_actor
-from app.local_only import hidden_here
+from app.local_only import hidden_here, switched_off
 from app.constants import MICROBLOGS_COMMUNITY_NAME
 from app.models import Community, CommunityMember
 from app.storefront import current_storefront, link_host, on_domain
@@ -141,17 +141,13 @@ def _merged_members(name: str, key: str) -> list:
 
 def _mergeable(community) -> bool:
     """Whether a merged view may add `community`'s posts to its first member's page: the reader could open it on its
-    own, has not blocked it, and has not asked to hide what it is marked as. A local community counts only on its own
-    storefront."""
+    own (this domain shows what it is marked as), has not blocked it, and has not asked to hide what it is marked as. A
+    local community counts only on its own storefront."""
     if community.ap_id is None and not here(community):
         return False
-    if not _may_see(community):
+    if not _may_see(community) or not _may_read(community) or switched_off(community):
         return False
-    signed_in = current_user.is_authenticated
-    if community.private and (not signed_in or
-                              community.id not in utils.community_membership_private(current_user.id)):
-        return False   # members only, and a banned member is no member (community_membership_private)
-    if not signed_in:
+    if not current_user.is_authenticated:
         if community.nsfl or (community.nsfw and not current_app.config['CONTENT_WARNING']):
             return False
         return True
@@ -193,6 +189,13 @@ def _may_see(community) -> bool:
     return True
 
 
+def _may_read(community) -> bool:
+    """Whether `community` is open to this request's reader: a private one only to its members, and a banned member is no
+    member (community_membership_private)."""
+    return not community.private or (current_user.is_authenticated and
+                                     community.id in utils.community_membership_private(current_user.id))
+
+
 def community_href(community) -> str:
     """The path segment after /c/ that a navigational link to `community` uses: its bare name for a reader without
     instance details (resolved by name when followed), else its exact link(). Never use it for an action URL."""
@@ -225,12 +228,12 @@ def host_of(community) -> str:
 
 def name_is_shared(community) -> bool:
     """Whether a reader without instance details, on a page about something in `community`, may take it for another one of
-    its name, so the page should say which server it is on. Only a public community, or the one the bare name leads this
-    reader to, makes it true: it must not tell them of one they may not see."""
+    its name, so the page should say which server it is on. Only a public community, or one the bare name leads this
+    reader to and they may read, makes it true: it must not tell them of one they may not see."""
     if instance_details_shown() or name_key(community.name) == MICROBLOGS_COMMUNITY_NAME:
         return False
     resolved = resolve_community_name(community.name)
-    if resolved is not None and resolved.id != community.id:
+    if resolved is not None and resolved.id != community.id and _may_read(resolved):
         return True
     return any(community_id != community.id for community_id in _public_namesakes(name_key(community.name)))
 

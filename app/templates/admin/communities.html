@@ -101,7 +101,7 @@
                         {%- set deletion = deletions.get(community.id) %}
                         <td>{% if not deletion %}{{ bulk.box('bulk-communities', community.id, _('Select %(name)s', name=community.display_name())) }}{% endif %}</td>
                         <td>{{ render_communityname(community, add_domain=False) }}{% if deletion %} <span class="badge text-bg-danger">{{ _('Deleted on %(date)s', date=deletion.due_at.strftime('%Y-%m-%d')) }}</span>{% elif community.banned %} (banned){% endif %}<br />
-                        !<a href="/c/{{ community.link() }}">{{ community.name }}</a><wbr />@<a href="{{ community.ap_profile_id }}">{{ community.ap_domain }}</a></td>
+                        !<a href="/c/{{ community.link() }}">{{ community.name }}</a><wbr />@<a href="{{ community.public_url() }}">{{ community.ap_domain }}</a></td>
                         <td><span title="{{ _('Topic') }}">{{ community.topic.name  }}</span></td>
                         <td><span title="{{ _('Number of posts') }}">{{ community.post_count  }}</span></td>
                         <td><span title="{{ _('Number of known subscribers') }}">{{ community.subscriptions_count }}</span></td>

@@ -68,7 +68,9 @@ community.
   people who posted, replied or voted in any member, counting the same activity the nightly job counts. The job fills
   a temporary table for every community, so the page has a query of its own, and a test holds the two equal.
   - Other servers report totals only, which cannot be checked for overlap, so they are not shown or added.
-  - The counts are kept for an hour, by the set of members (**P2**).
+  - The counts are kept for an hour, by the set of members (**P2**) and by what the reader may be shown.
+  - Posts, comments and activity leave out what a reader like this one is never shown: followers-only and local-only
+    content, and what the domain or a signed-out visit keeps out. A reader's own blocks and filters change no figure.
 - **Join and Leave (R4).** In none: Join, as now. In some: "Join the other N", as now, and Leave. In all: Leave.
   - Leave leaves every member the reader is in and withdraws requests still waiting, with one Undo per remote member.
   - **P3:** it skips a community the reader moderates or owns, as leaving a single one already refuses, and the message
@@ -200,6 +202,8 @@ name is shared, the moderators' heading names the host.
 - **The reader is not disclosed** to the other server. Pictures in fetched rules are treated as those in any
   description shown here.
 - **Leave** is a POST with a CSRF token; the GET rules page changes nothing.
+- **No script address:** an actor whose id is not an http(s) address is refused, and no page links to one stored before
+  that: every link to an account or a community on its own server goes through `public_url()`.
 - **No oracle:** a private or hidden member changes no count, group, message or picture for a reader who cannot see it.
 
 ## 8. Usability and accessibility

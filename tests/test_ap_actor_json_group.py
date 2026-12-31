@@ -41,6 +41,15 @@ class TestGroupDispatch:
         assert community.public_key.startswith('-----BEGIN PUBLIC KEY-----')
         assert db.session.query(Community).count() == 1
 
+    @pytest.mark.parametrize('actor_type', ['Person', 'Group'])
+    @pytest.mark.parametrize('scheme', ['javascript', 'data', 'ftp'])
+    def test_an_id_that_is_no_web_address_is_refused(self, app, db_session, actor_type, scheme):
+        """Its host is the server's own, so only the scheme gives it away."""
+        peer_instance(PEER)
+        document = peer_actor_json(actor_type, server=PEER, fields={'id': f'{scheme}://{PEER}/%0aalert(1)'})
+        assert actor_json_to_model(document, '!memes', PEER) is None
+        assert db.session.query(Community).count() == 0
+
     def test_unrecognised_actor_type_is_not_built_as_a_community(self, app, db_session):
         peer_instance(PEER)
         document = _group('memes', fields={'type': 'Organization'})
