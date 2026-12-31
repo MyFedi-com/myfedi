@@ -129,7 +129,7 @@
                             </a>
                         </li>
                     {% endif -%}
-                    <li><a class="dropdown-item" href="{{ user.ap_profile_id }}" title="{{ _('View on home server') }}" rel="nofollow"><span class="fe fe-external"></span>{{ _('View on home server') }}</a></li>
+                    <li><a class="dropdown-item" href="{{ user.public_url() }}" title="{{ _('View on home server') }}" rel="nofollow"><span class="fe fe-external"></span>{{ _('View on home server') }}</a></li>
                     {% if current_user.has_blocked_user(user.id) -%}
                         <li><a class="dropdown-item" role="button" aria-label="{{ _('Unblock @%(user_name)s', user_name=user.display_name) }}"
                           hx-post="/u/{{ user.link() }}/unblock" hx-trigger="click throttle:1s">{{ _('Unblock %(user_name)s', user_name=user.display_name()) }}</a></li>

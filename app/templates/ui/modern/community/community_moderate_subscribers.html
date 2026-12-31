@@ -6,7 +6,7 @@
 <th scope="col"{% if sort_by in (key ~ ' ASC', key ~ ' DESC') %} aria-sort="{{ 'ascending' if down else 'descending' }}"{% endif %}><form method="get"><input type="hidden" name="sort_by" value="{{ sort_by }}"><input type="hidden" name="search" value="{{ search }}"><button type="submit" class="m-link-button" name="sort_by_btn" value="{{ key }}{{ ' DESC' if down else ' ASC' }}">{{ text }}</button></form></th>
 {%- endmacro %}
 {# Which server a person is from: Local, or a link to their profile there. -#}
-{% macro server(user) -%}{% if user.is_local() %}{{ _('Local') }}{% else %}<a href="{{ user.ap_profile_id }}">{{ user.ap_domain }}</a>{% endif %}{%- endmacro %}
+{% macro server(user) -%}{% if user.is_local() %}{{ _('Local') }}{% else %}<a href="{{ user.public_url() }}">{{ user.ap_domain }}</a>{% endif %}{%- endmacro %}
 {% block heading %}{{ _('Subscribers') }}{% endblock %}
 {% block body %}
 <p>{{ _('See who is subscribed to %(community)s', community=community.display_name()) }}</p>
@@ -51,7 +51,7 @@
       <td>{{ username(user, user_notes=user_notes) }}</td><td>{{ server(user) }}</td><td>{{ user.reports if user.reports > 0 }}</td>
       <td><div class="m-row">
         {% if user.is_local() %}<a href="/chat/{{ user.id }}/new">{{ _('Send Message') }}</a><a href="/u/{{ user.link() }}">{{ _('View') }}</a>
-        {%- else %}<a href="/u/{{ user.link() }}">{{ _('View local') }}</a><a href="{{ user.ap_profile_id }}">{{ _('View remote') }}</a>{% endif %}
+        {%- else %}<a href="/u/{{ user.link() }}">{{ _('View local') }}</a><a href="{{ user.public_url() }}">{{ _('View remote') }}</a>{% endif %}
         {{ ask(url_for('community.community_unban_user', community_id=community.id, user_id=user.id), _('Unban'), _('Unban %(name)s from this community?', name=user.user_name), about=user.user_name) }}
       </div></td>
     </tr>

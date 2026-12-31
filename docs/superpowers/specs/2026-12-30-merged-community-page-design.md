@@ -202,8 +202,8 @@ name is shared, the moderators' heading names the host.
 - **The reader is not disclosed** to the other server. Pictures in fetched rules are treated as those in any
   description shown here.
 - **Leave** is a POST with a CSRF token; the GET rules page changes nothing.
-- **No script address:** an actor whose id is not an http(s) address is refused, and "View on original server" never
-  leads to one stored before that.
+- **No script address:** an actor whose id is not an http(s) address is refused, and no page links to one stored before
+  that: every link to an account or a community on its own server goes through `public_url()`.
 - **No oracle:** a private or hidden member changes no count, group, message or picture for a reader who cannot see it.
 
 ## 8. Usability and accessibility
