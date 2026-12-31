@@ -28,7 +28,8 @@ class PaymentProvider(db.Model):
 
 class Offer(db.Model):
     """Something a member can pay for: a donation, a subscription, or a link out to another site (which has only a
-    `url`). A new subscription replaces the member's others in the same `offer_group`."""
+    `url`). A new subscription replaces the member's others in the same `offer_group`, at once or, for a higher tier than
+    it, when what is paid for of that one runs out."""
     id = db.Column(db.Integer, primary_key=True)
     provider_kind = db.Column(db.String(20), nullable=False)
     kind = db.Column(db.String(20), nullable=False)   # donation, subscription, link
@@ -166,6 +167,21 @@ class PromoCodeUse(db.Model):
     offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'))
     expected_minor = db.Column(db.BigInteger)
     payment_id = db.Column(db.Integer, db.ForeignKey('payment.id', ondelete='SET NULL'))
+
+
+class TierCredit(db.Model):
+    """What a member's unused time on a lower tier takes off a higher one's first payment. Reserved at checkout with the
+    price expected; `payment_id` is set once it is paid, and `subscription_id` once the higher tier has started. A
+    discount code taken off the same payment is `promo_code_use_id`."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='CASCADE'), nullable=False)
+    amount_minor = db.Column(db.BigInteger, nullable=False)
+    expected_minor = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    promo_code_use_id = db.Column(db.Integer, db.ForeignKey('promo_code_use.id', ondelete='SET NULL'))
+    payment_id = db.Column(db.Integer, db.ForeignKey('payment.id', ondelete='CASCADE'), index=True)
+    subscription_id = db.Column(db.Integer, db.ForeignKey('member_subscription.id', ondelete='CASCADE'))
 
 
 class PaymentEvent(db.Model):

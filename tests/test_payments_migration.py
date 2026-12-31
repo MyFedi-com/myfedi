@@ -43,6 +43,7 @@ def conn(app, db_session, monkeypatch):
     connection = db.session.connection()
     with Operations.context(MigrationContext.configure(connection)):
         DomainConfigMigrations().downgrade()
+        load('tier_credits').downgrade()
         load('gift_periods').downgrade()   # it reads the offer table to turn periods back into days
         load('tier_roles').downgrade()
         load('btc_daily_price').downgrade()
@@ -125,3 +126,22 @@ def test_the_url_column_comes_and_goes_and_takes_link_outs_with_it(app, db_sessi
             assert 'url' in {column['name'] for column in inspect(connection).get_columns('offer')}
     finally:
         db.session.rollback()
+
+
+def test_tier_credits_makes_the_table_its_model_describes(app, db_session):
+    """Columns, which may be empty, and indexes, as the model has them; and going back takes it away."""
+    connection, migration = db.session.connection(), load('tier_credits')
+
+    def described():
+        found = inspect(connection)
+        return {(column['name'], str(column['type']), column['nullable']) for column in found.get_columns('tier_credit')}, \
+            {tuple(index['column_names']) for index in found.get_indexes('tier_credit')}, \
+            {(key['constrained_columns'][0], key['referred_table'], key['options'].get('ondelete'))
+             for key in found.get_foreign_keys('tier_credit')}
+    model = described()
+    with Operations.context(MigrationContext.configure(connection)):
+        migration.downgrade()
+        assert not inspect(connection).has_table('tier_credit')
+        migration.upgrade()
+        assert described() == model
+    db.session.rollback()

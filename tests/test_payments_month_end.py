@@ -14,10 +14,10 @@ from sqlalchemy import event
 from app import db
 from app.models import Notification, Site, utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment
-from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, prepaid_start, remind_expiring_prepaid
+from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, remind_expiring_prepaid
 from app.payments.ending import end_at_month_end, month_end, months_after, scheduled_end
 from app.payments.events import Paid, Refunded, SubscriptionEnded
-from app.payments.holding import first_charge_after, held_until
+from app.payments.holding import first_charge_after, held_until, starts_after
 from app.payments.offers import money
 from app.payments.refunds import SUBTYPE, refund_due
 from tests.factories import grant_permission, make_admin, make_user
@@ -33,9 +33,9 @@ def env(app, api_baseline, monkeypatch):
     monkeypatch.setitem(current_app.config, 'STRIPE_SECRET_KEY', 'sk_test')
     monthly = Offer(provider_kind='stripe', kind='subscription', title='Furcas', offer_group='tiers',
                     provider_price_id='price_m', amount_minor=666, currency='usd', interval='month', grants_donor=True)
-    yearly = Offer(provider_kind='stripe', kind='subscription', title='Furcas yearly', offer_group='tiers',
+    yearly = Offer(provider_kind='stripe', kind='subscription', title='Furcas, yearly', offer_group='tiers',
                    provider_price_id='price_y', amount_minor=7500, currency='usd', interval='year')
-    prepaid = Offer(provider_kind='btcpay', kind='subscription', title='Furcas in bitcoin', offer_group='tiers',
+    prepaid = Offer(provider_kind='btcpay', kind='subscription', title='Furcas (bitcoin)', offer_group='tiers',
                     amount_minor=7500, currency='usd', interval='year')
     gift = Offer(provider_kind='stripe', kind='donation', title='Tip', offer_group='tips', provider_price_id='price_t',
                  amount_minor=500, currency='usd', grants_donor=True)
@@ -247,7 +247,7 @@ class TestWhatARefundLeavesHeld:
         self.refunded_prepaid(env)
         assert held_until(env.member, 'tiers') <= utcnow()
         assert first_charge_after(env.member, env.monthly) is None
-        assert prepaid_start(env.member, env.prepaid) <= utcnow()
+        assert starts_after(env.member, env.prepaid) <= utcnow()
 
     def test_a_refunded_renewing_one_holds_nothing_paid_for(self, env):
         """With its payment refunded nothing of it stands paid for, so a new purchase is charged at once."""
@@ -280,7 +280,7 @@ class TestWhatARefundLeavesHeld:
     def test_one_not_cancelled_is_held_as_before(self, env):
         prepaid = held(env, env.prepaid, 10, reference='inv_2', current_period_end=utcnow() + timedelta(days=200))
         assert held_until(env.member, 'tiers') == prepaid.current_period_end
-        assert prepaid_start(env.member, env.prepaid) == prepaid.current_period_end
+        assert starts_after(env.member, env.prepaid) == prepaid.current_period_end
 
 
 def payment(env, offer, amount_minor, reference, days_ago=100, kind=None, status='paid', currency='usd'):

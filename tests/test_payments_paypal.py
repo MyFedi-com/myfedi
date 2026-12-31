@@ -153,6 +153,11 @@ class TestCheckout:
             adapter.checkout(env.plan, env.member, 'ok', 'no', discount=PromoCode(code='x', kind='percent', percent=20))
         assert not route.called
 
+    def test_a_credit_is_refused(self, env, adapter, paypal):
+        connect()
+        with pytest.raises(ProviderError):
+            adapter.checkout(env.plan, env.member, 'ok', 'no', credit_minor=5)
+
     def test_nothing_held_starts_now(self, env, adapter, paypal):
         connect()
         route = paypal.post(f'{SANDBOX}/v1/billing/subscriptions').mock(return_value=httpx.Response(201, json={
@@ -356,6 +361,21 @@ class TestEvents:
         connect()
         assert self.events(adapter, f'BILLING.SUBSCRIPTION.{kind}', {'id': 'I-1'}) == \
             [SubscriptionEnded(reference='I-1', by_member=by_member)]
+
+    def activated(self, env, **values):
+        return {'id': 'I-2', 'custom_id': f'{env.plan.id}:{env.member.id}', 'start_time': '2099-01-02T03:04:05Z', **values}
+
+    def test_one_first_charged_later_starts_when_activated(self, env, adapter, paypal):
+        """So what it replaces stops renewing before both would charge."""
+        connect()
+        assert self.events(adapter, 'BILLING.SUBSCRIPTION.ACTIVATED', self.activated(env)) == \
+            [SubscriptionStarted('I-2', env.member.id, env.plan.id, renews_at=datetime(2099, 1, 2, 3, 4, 5))]
+
+    @pytest.mark.parametrize('values', [{'start_time': '2020-01-01T00:00:00Z'}, {'start_time': 'soon'}, {'id': ''}],
+                             ids=['charged_now', 'unreadable', 'nameless'])
+    def test_any_other_activation_waits_for_its_payment(self, env, adapter, paypal, values):
+        connect()
+        assert self.events(adapter, 'BILLING.SUBSCRIPTION.ACTIVATED', self.activated(env, **values)) == []
 
     def test_an_ending_naming_nothing(self, env, adapter, paypal):
         connect()

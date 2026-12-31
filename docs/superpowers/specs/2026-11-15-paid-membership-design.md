@@ -20,7 +20,7 @@ subscription, and discount codes.
 | PM5 | Accounts made before membership is switched on are **grandfathered, free for good**. Admins and staff are always exempt. |
 | PM6 | Discount codes come in three kinds: a **free period of a tier**, **percent off**, **fixed amount off**. |
 | PM7 | A referral code's gift is set **per code**: each code carries its own tier and length. |
-| PM8 | **We never short anybody.** A payment adds its full length to whatever is held now: paying while on a gift (or any prepaid period) starts the new period when the current one ends; renewals always extend. Q1-Q4 and Q6-Q7 are accepted as proposed. |
+| PM8 | **We never short anybody.** A payment adds its full length to whatever is held now: paying while on a gift (or any prepaid period) starts the new period when the current one ends; renewals always extend. (Amended 2026-12-30 for moves between tiers: D5.) Q1-Q4 and Q6-Q7 are accepted as proposed. |
 
 ## What exists to build on
 
@@ -80,6 +80,28 @@ of kind `gift`; using it still records a `Referral`.
   list. Whoever used it keeps the period it gave: a gift subscription names no code. Its `promo_code_use` rows go with
   it. A member's referral code is not deleted this way (it is regenerated), nor is a discount code, whose uses hold
   checkouts in progress.
+
+### D5 Moving between tiers (owner 2026-12-30)
+
+Time left was carried over whatever the tier, so a cheap year bought as many days of the highest tier. Now
+(`app/payments/tiers.py`, `credits.py`, `holding.starts_after`):
+
+- **Which is higher.** A tier's offers share their titles up to the first comma or bracket. The tier that costs more a
+  month is higher, by the dearest of its active offers in the group. Tiers at the same price, or with no price, count as
+  the same tier; prices in two currencies can't be compared, and either move counts as up.
+- **The same tier** (another period, or another provider): as PM8, the time left carries over.
+- **Up.** The higher tier starts and is charged at once. Unused paid time, yearly or monthly, comes off its first payment
+  pro rata (`tier_credit`, reserved at checkout as a discount's use is). Free time (a gift, an organizer reward) on the
+  lower tier ends, worth nothing. What the payment can't take off is refunded by hand, and whoever handles payments is
+  told: all of it with PayPal, which takes no discount; what is over the price less the smallest amount Stripe charges;
+  and time paid for in another currency.
+- **Down.** What is held of the higher tier runs to the end of what was paid for or given, and then ends; it stops
+  renewing at once. The lower tier is first charged then. Nothing is refunded, and it counts as cancelled.
+- A payment's worth, for a later refund or credit, includes the credit it took. A bitcoin period is valued by its own
+  payment, so days given free between paid ones add nothing.
+- The page before paying says which of these happens, with the amounts and dates.
+- PayPal: a subscription first charged later starts on `BILLING.SUBSCRIPTION.ACTIVATED`, so the webhook needs that event.
+  Before, the old plan went on renewing until the new one's first payment. Not tried against PayPal itself.
 
 ### D4 Locking (PM4)
 

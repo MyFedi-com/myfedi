@@ -155,6 +155,14 @@ class TestGroups:
         apply('evt_1', started(member, an_offer(group='legacy'), reference='sub_new'))
         cancelled.assert_called_once_with('stripe', 'sub_old')
 
+    def test_one_naming_no_offer_replaces_a_migrated_one(self, member, cancelled):
+        db.session.add(MemberSubscription(user_id=member.id, provider_kind='stripe', provider_reference='sub_old',
+                                          status='active'))
+        db.session.commit()
+        apply('evt_1', SubscriptionStarted('sub_new', member.id, None))
+        assert MemberSubscription.query.filter_by(provider_reference='sub_old').one().status == 'ended'
+        cancelled.assert_called_once_with('stripe', 'sub_old')
+
     def test_a_migrated_subscription_stays_beside_another_group(self, member, cancelled):
         db.session.add(MemberSubscription(user_id=member.id, provider_kind='stripe', provider_reference='sub_old',
                                           status='active'))

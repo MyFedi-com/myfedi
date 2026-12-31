@@ -336,14 +336,14 @@ class TestPrepaidPeriods:
 
         assert pay(env, 'inv2').current_period_end - utcnow() <= timedelta(days=30)
 
-    def test_another_plan_in_the_group_keeps_it_too(self, env):
-        other = Offer(provider_kind='btcpay', kind='subscription', title='Bigger', offer_group='plans', amount_minor=900,
+    def test_a_lower_tier_in_the_group_keeps_it_too(self, env):
+        other = Offer(provider_kind='btcpay', kind='subscription', title='Smaller', offer_group='plans', amount_minor=100,
                       currency='usd', interval='month')
         db.session.add(other)
         db.session.commit()
         pay(env, 'inv1')
 
-        assert pay(env, 'inv2', other, 900).current_period_end - utcnow() > timedelta(days=59)
+        assert pay(env, 'inv2', other, 100).current_period_end - utcnow() > timedelta(days=59)
 
     def test_the_wrong_amount_buys_nothing(self, env):
         row = pay(env, 'inv1', amount=1)

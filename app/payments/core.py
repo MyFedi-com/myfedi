@@ -20,28 +20,29 @@ from app.tier_roles import sync_tier_roles
 from app.constants import DONOR_WHILE_SUBSCRIBED
 from app.email import send_prepaid_reminder, send_verification_email
 from app.models import User, utcnow
-from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent, TierCredit
 from app.payments.adapters import adapter_for
+from app.payments.credits import drop_reserved, settle_credit, use_up_lower
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end, end_now
-from app.payments.holding import capped, held_until
+from app.payments.holding import PERIOD_DAYS, held_end, held_until, starts_after
 from app.payments.refunds import RefundDue, refund_due, settled_payment, tell_refund_due
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
 from app.payments.reward_notices import reward_follows, tell, withdraw_rewards
 from app.payments.tasks import cancel_at_provider, stop_renewal_again
+from app.payments.tiers import lower
 from app.storefront import domain_by_id, paid_registration
 from app.utils import finalize_user_setup
 
 LEGACY_GROUP = 'legacy'
 _MAX_ID = 2**31 - 1
-PERIOD_DAYS = {'month': 30, 'year': 365}
+REMINDER_DAYS = 10
 
 
 def period_days(offer: Offer, periods: int) -> int:
     """How many days `periods` of the tier's billing period come to: as many payments would buy (a gift's length)."""
     return periods * PERIOD_DAYS.get(offer.interval, PERIOD_DAYS['month'])
-REMINDER_DAYS = 10
 
 
 def _row(model, row_id):
@@ -122,9 +123,13 @@ def _paid(kind: str, event: Paid, touched: set) -> bool:
                        .on_conflict_do_nothing())
     if not matches and offer is not None and event.currency.lower() == (offer.currency or '').lower():
         payment = Payment.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
+        user_id = user.id if user else None
         if payment is not None and payment.status == 'mismatch' and \
-                settle(user.id if user else None, offer, event.amount_minor, payment.id):
-            payment.status, matches = 'paid', True
+                (settle(user_id, offer, event.amount_minor, payment.id)
+                 or settle_credit(user_id, offer, event.amount_minor, payment.id)):
+            payment.status = 'paid'
+        # Paid already where another event about the same payment settled its reduced price first
+        matches = payment is not None and payment.status == 'paid' and payment.amount_minor == event.amount_minor
     if user:
         touched.add(user)
     return not matches
@@ -171,7 +176,8 @@ def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
 
 
 def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: set, joined: list) -> list:
-    """Record a subscription and end the others in its group. Returns what the provider must now cancel, as (kind, ref).
+    """Record a subscription and end the others in its group: at once, or for a higher tier than the new one when what is
+    paid for of it runs out, as nobody loses what they have. Returns what the provider must now cancel, as (kind, ref).
     One whose first payment did not match its offer is kept for the admin to see, and neither grants nor replaces. One
     for an account that is gone is cancelled; its payment stays on the ledger, for the admin to refund. A subscription
     activates a pending account."""
@@ -193,31 +199,29 @@ def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: s
         user.registration_pending_since = None
         joined.append(user)
     replaced = []
-    group = _group_of(offer)
+    group, now = _group_of(offer), utcnow()
+    if offer is not None:
+        use_up_lower(user, offer, event.reference)
     for other in MemberSubscription.query.filter(MemberSubscription.user_id == user.id,
                                                  MemberSubscription.status == 'active',
                                                  MemberSubscription.provider_reference != event.reference):
-        if _group_of(_row(Offer, other.offer_id)) == group:
-            other.status = 'ended'
-            other.ended_at = other.cancelled_at = utcnow()
+        held = _row(Offer, other.offer_id)
+        if _group_of(held) == group:
+            end = held_end(other) if offer is not None and lower(offer, held) else None
+            if end is not None and end > now:
+                other.ends_at, other.cancelled_at = end, other.cancelled_at or now
+            else:
+                other.status = 'ended'
+                other.ended_at = other.cancelled_at = now
             replaced.append((other.provider_kind, other.provider_reference))
     return replaced
 
 
 def _prepaid_until(kind: str, user: User, offer: Offer | None) -> datetime | None:
-    """When a period paid for in advance runs out, or None for what recurs. Time left on anything in the group carries
-    over: renewing early, or moving to another plan, costs nobody what they've paid for."""
+    """When a period paid for in advance runs out, or None for what recurs."""
     if not adapter_for(kind).prepaid or offer is None:
         return None
-    return prepaid_start(user, offer) + timedelta(days=PERIOD_DAYS[offer.interval])
-
-
-def prepaid_start(user: User, offer: Offer) -> datetime:
-    """When a period of `offer` paid for now starts: now, or when the time left in its group runs out. Only an account
-    buys a period: a guest gives once."""
-    left = [capped(row, row.current_period_end) for row in active_subscriptions_of(user)
-            if row.current_period_end is not None and _group_of(_row(Offer, row.offer_id)) == offer.offer_group]
-    return max([utcnow(), *left])
+    return starts_after(user, offer) + timedelta(days=PERIOD_DAYS[offer.interval])
 
 
 def remind_expiring_prepaid() -> int:
@@ -334,6 +338,7 @@ def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
     adapter_for(subscription.provider_kind).cancel(subscription.provider_reference)
     end_at_month_end(subscription)
     subscription.cancelled_at = utcnow()
+    drop_reserved(user)
     due = refund_due(subscription, _row(Offer, subscription.offer_id))
     if due is not None:
         tell_refund_due(user, subscription, due)
@@ -399,6 +404,7 @@ def end_subscriptions_of(user: User) -> None:
         subscription.status = 'ended'
         subscription.ended_at = utcnow()
     Payment.query.filter_by(user_id=user.id).update({Payment.user_id: None})
+    TierCredit.query.filter_by(user_id=user.id).delete()
     user.donor_until = None
     db.session.commit()
     for subscription in subscriptions:

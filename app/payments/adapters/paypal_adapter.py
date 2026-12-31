@@ -4,14 +4,16 @@
 and a payload of another shape grants nothing: run it against the sandbox before anybody is charged.
 
 A subscription starts on its first completed payment, not on being approved: an approval isn't money, and the amount can
-only be checked against a payment. A browser coming back from PayPal does nothing: an order is captured when the webhook
-says it was approved.
+only be checked against a payment. One whose first charge waits for time already held starts when it is activated, so
+that what it replaces stops renewing before then. A browser coming back from PayPal does nothing: an order is captured
+when the webhook says it was approved.
 """
 import json
 from datetime import datetime, timezone
 
 import httpx
 
+from app.models import utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment, PaymentProvider
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.adapters.btcpay_adapter import from_minor, to_minor
@@ -26,8 +28,10 @@ CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED = 'PAYMENT.CAPTURE.COMPLETED', 'PAY
 SALE, SALE_REFUNDED, SALE_REVERSED = 'PAYMENT.SALE.COMPLETED', 'PAYMENT.SALE.REFUNDED', 'PAYMENT.SALE.REVERSED'
 # Suspended follows repeated failed payments, and nothing is paid while it lasts. Coming back means subscribing again.
 CANCELLED = 'BILLING.SUBSCRIPTION.CANCELLED'
+ACTIVATED = 'BILLING.SUBSCRIPTION.ACTIVATED'
 ENDED = (CANCELLED, 'BILLING.SUBSCRIPTION.EXPIRED', 'BILLING.SUBSCRIPTION.SUSPENDED')
-REQUIRED_EVENTS = (APPROVED, CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED, SALE, SALE_REFUNDED, SALE_REVERSED, *ENDED)
+REQUIRED_EVENTS = (APPROVED, CAPTURED, CAPTURE_REFUNDED, CAPTURE_REVERSED, SALE, SALE_REFUNDED, SALE_REVERSED, ACTIVATED,
+                   *ENDED)
 _SIGNATURE_HEADERS = {'auth_algo': 'PAYPAL-AUTH-ALGO', 'cert_url': 'PAYPAL-CERT-URL', 'transmission_id': 'PAYPAL-TRANSMISSION-ID',
                       'transmission_sig': 'PAYPAL-TRANSMISSION-SIG', 'transmission_time': 'PAYPAL-TRANSMISSION-TIME'}
 _INTERVALS = {'MONTH': 'month', 'YEAR': 'year', 'WEEK': 'week', 'DAY': 'day'}
@@ -65,10 +69,13 @@ def _approval(answer: dict) -> str:
     return link
 
 
-
 def _next_billing(subscription: dict) -> datetime | None:
     """A subscription's next billing time, which is what it is paid through, as naive UTC. None if PayPal gave none."""
-    text = _text(_mapping(subscription, 'billing_info'), 'next_billing_time')
+    return _moment(_text(_mapping(subscription, 'billing_info'), 'next_billing_time'))
+
+
+def _moment(text: str) -> datetime | None:
+    """A naive UTC time from PayPal's ISO 8601 text, or None for anything else, a time without its zone included."""
     try:
         moment = datetime.fromisoformat(text.replace('Z', '+00:00')) if text else None
     except ValueError:
@@ -76,6 +83,7 @@ def _next_billing(subscription: dict) -> datetime | None:
     if moment is None or moment.tzinfo is None:
         return None
     return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
 
 class PaypalAdapter:
     """PayPal behind the adapter contract: subscriptions that recur, and one-off orders."""
@@ -149,11 +157,11 @@ class PaypalAdapter:
             raise ProviderError('PayPal answered with something else')
         return answer
 
-    def checkout(self, offer: Offer, user, success_url: str, cancel_url: str, discount=None) -> str:
+    def checkout(self, offer: Offer, user, success_url: str, cancel_url: str, discount=None, credit_minor: int = 0) -> str:
         """Make a subscription or an order for `offer`, and return its approval page. A subscription's first charge
-        waits until what the member already holds runs out. Refuses a discount: PayPal has no coupons for its
-        subscriptions."""
-        if discount is not None:
+        waits until what the member already holds runs out. Refuses a discount or a credit: PayPal has no coupons for
+        its subscriptions."""
+        if discount is not None or credit_minor:
             raise ProviderError('PayPal takes no codes')
         config = self._configured()
         context = {'return_url': success_url, 'cancel_url': cancel_url, 'shipping_preference': 'NO_SHIPPING'}
@@ -208,9 +216,20 @@ class PaypalAdapter:
         if kind in (SALE_REFUNDED, SALE_REVERSED):
             amount = _mapping(resource, 'amount')
             return self._refund(_text(resource, 'sale_id') or _text(resource, 'id'), _text(amount, 'total'), _text(amount, 'currency'))
+        if kind == ACTIVATED:
+            return self._activated(resource)
         if kind in ENDED and _text(resource, 'id'):
             return [SubscriptionEnded(reference=resource['id'], by_member=kind == CANCELLED)]
         return []
+
+    @staticmethod
+    def _activated(subscription: dict) -> list:
+        """A subscription whose first charge is still to come has started, unpaid. Any other starts with its payment."""
+        reference, starts = _text(subscription, 'id'), _moment(_text(subscription, 'start_time'))
+        if not reference or starts is None or starts <= utcnow():
+            return []
+        offer_id, user_id = _parse_custom(_text(subscription, 'custom_id'))
+        return [SubscriptionStarted(reference=reference, user_id=user_id, offer_id=offer_id, renews_at=starts)]
 
     def _capture(self, config: dict, order_id: str) -> list:
         """What follows is PAYMENT.CAPTURE.COMPLETED, which is what counts. Already captured is what was asked for."""

@@ -11,6 +11,7 @@ from app.auth import routes as auth_routes, util as auth_util
 from app.main import app_signup, routes as main_routes
 from app.models import CmsPage, InstanceChooser, Language, ModLog, Topic, UserTotpSecret
 from app.utils import set_setting
+from app.payments.credits import TierMove
 from tests.conftest import forget_login
 from tests.factories import make_admin, make_user
 from tests.test_admin_site_profile import csrf, login
@@ -272,7 +273,7 @@ def test_a_summary_names_the_price_and_the_way_to_pay(app, world):
     offer = SimpleNamespace(title='Monthly', kind='subscription', interval='month', currency='usd')
     summary = SimpleNamespace(offer=offer, lapsed=SimpleNamespace(reason='inactive', code='OLD'), ends=None, starts=None,
                               price_minor=500, discount=SimpleNamespace(code='TEN', kind='percent', percent=10), off_minor=50,
-                              total_minor=450, btc=None, rate=None)
+                              total_minor=450, btc=None, rate=None, move=TierMove())
     seen = {}
 
     def shown():

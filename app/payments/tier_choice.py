@@ -4,21 +4,15 @@ An offer is one tier for one period with one provider. What ties a tier's offers
 first comma or bracket: 'Gold, monthly (Card)' and 'Gold, yearly (PayPal)' are both 'Gold'. Offers that this can't tell
 apart, or whose price depends on how they are paid, stay one list, where each has its own title and price.
 """
-import re
-
 from flask_babel import _, lazy_gettext as _l
 
 from app.tables.payments import Offer
 from app.payments.offers import money
+from app.payments.tiers import tier_name
 
 METHODS = {'stripe': _l('Card'), 'paypal': _l('PayPal'), 'btcpay': _l('Bitcoin')}
 PERIODS = {'month': _l('Monthly'), 'year': _l('Annual')}
 NO_OFFER = -1   # no offer has this id: a combination nobody sells is refused like any other wrong tier
-
-
-def tier_name(offer: Offer) -> str:
-    """The tier an offer's title names: what stands before its first comma or bracket."""
-    return re.split(r'[,(]', offer.title, maxsplit=1)[0].strip()
 
 
 def _key(offer: Offer) -> tuple[str, str, str]:

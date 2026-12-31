@@ -20,6 +20,7 @@ from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.screening import sanctions_refusal
 from app.payments.core import active_subscriptions_of, apply_event, cancel_subscription
+from app.payments.credits import reserve_credit
 from app.payments.discounts import HELD_CODE, find_discount_code, reserve
 from app.payments.forms import RedeemCodeForm
 from app.payments.gifts import checking_codes, find_gift_code, start_gift
@@ -185,24 +186,26 @@ def _complimentary():
 @login_required
 def _member_checkout(offer):
     """With a discount code held: reserved for this offer and taken off; one that can no longer be used is told, with
-    why and its date, and the full price applies. Then the summary, whose Pay goes on. A provider that is down leaves
+    why and its date, and the full price applies. Unused time on a lower tier comes off too (reserve_credit). Then the summary, whose Pay goes on. A provider that is down leaves
     the code held, for a retry."""
-    discount = lapsed = None
+    discount = lapsed = use = None
     if session.get(HELD_CODE):
         found = find_discount_code(session[HELD_CODE])
-        if found is not None and reserve(current_user, found, offer) is not None:
+        use = reserve(current_user, found, offer) if found is not None else None
+        if use is not None:
             discount = found
         else:
             lapsed = lapse_of(held_code_row(session[HELD_CODE]), current_user, offer) \
                 or Lapsed(session[HELD_CODE], 'not_for_this', None)
-    url, refusal = _provider_url(offer, current_user, discount)
+    move = reserve_credit(current_user, offer, use.expected_minor if use is not None else offer.amount_minor, use)
+    url, refusal = _provider_url(offer, current_user, discount, move.credit_minor)
     if refusal is not None:
         return refusal
     session.pop(HELD_CODE, None)
-    return _summary_page(offer, current_user, discount, url, lapsed)
+    return _summary_page(offer, current_user, discount, url, lapsed, move)
 
 
-def _provider_url(offer, user, discount=None):
+def _provider_url(offer, user, discount=None, credit_minor=0):
     """(the provider's checkout address, None), or (None, the page saying the provider is unavailable, or that it cannot
     be used from where the payer is). Why it is unavailable goes to the log alone."""
     if (refusal := sanctions_refusal(offer, user)) is not None:
@@ -211,7 +214,7 @@ def _provider_url(offer, user, discount=None):
         return adapter_for(offer.provider_kind).checkout(offer, user,
                                                          url_for('payments.result', result='success', _external=True),
                                                          url_for('payments.result', result='failure', _external=True),
-                                                         discount=discount), None
+                                                         discount=discount, credit_minor=credit_minor), None
     except ProviderError as error:
         current_app.logger.warning(f'Checkout for offer {offer.id} ({offer.provider_kind}) by user '
                                    f'{user.id if user else None} failed: {error}')
@@ -220,10 +223,10 @@ def _provider_url(offer, user, discount=None):
                                                 'later.')), 503)
 
 
-def _summary_page(offer, user, discount, url, lapsed=None):
+def _summary_page(offer, user, discount, url, lapsed=None, move=None):
     """The page between choosing and paying: what it costs, and a Pay link to the provider's `url`."""
     return render_template('payments/summary.html', title=_('Before you pay'),
-                           summary=summarise(offer, user, discount, url, lapsed), pay_url=url,
+                           summary=summarise(offer, user, discount, url, lapsed, move), pay_url=url,
                            back_url=safe_redirect_target(request.form.get('next'), url_for('payments.donations')))
 
 

@@ -5,8 +5,28 @@ from datetime import datetime, timedelta
 from app.extensions import db
 from app.models import User, utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment
+from app.payments.tiers import higher
 
 SAME_CHECKOUT = timedelta(hours=1)   # a first payment is recorded just before its subscription's row
+
+
+PERIOD_DAYS = {'month': 30, 'year': 365}   # a prepaid period's length
+
+
+def held_in(user: User, group: str) -> list[tuple[MemberSubscription, Offer]]:
+    """The member's active subscriptions in `group`, oldest first, each with its offer."""
+    return [(row, offer) for row, offer in db.session.execute(
+        db.select(MemberSubscription, Offer).join(Offer, MemberSubscription.offer_id == Offer.id)
+        .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active',
+               Offer.offer_group == group).order_by(MemberSubscription.id))]
+
+
+def held_end(row: MemberSubscription) -> datetime | None:
+    """When the time paid for or given in `row` runs out, or None while nothing of it is: see `held_until`."""
+    if row.current_period_end is not None:
+        return capped(row, row.current_period_end)
+    moments = [moment for moment in (row.renews_at, row.ends_at) if moment is not None]
+    return capped(row, max(moments)) if moments and _paid_for(row) else None
 
 
 def held_until(user: User, group: str) -> datetime:
@@ -14,19 +34,8 @@ def held_until(user: User, group: str) -> datetime:
     or gift period's end, and a renewing one's next billing date or last day once a payment for it has settled, never
     past a cancelled end. A renewing one still in its free start (a deferred first charge) counts for nothing, or
     deferrals could stack and nothing would ever be paid."""
-    rows = db.session.execute(
-        db.select(MemberSubscription).join(Offer, MemberSubscription.offer_id == Offer.id)
-        .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active',
-               Offer.offer_group == group)).scalars().all()
-    ends = []
-    for row in rows:
-        if row.current_period_end is not None:
-            ends.append(capped(row, row.current_period_end))
-        elif _paid_for(row):
-            moments = [moment for moment in (row.renews_at, row.ends_at) if moment is not None]
-            if moments:
-                ends.append(capped(row, max(moments)))
-    return max([utcnow(), *ends])
+    ends = [held_end(row) for row, _offer in held_in(user, group)]
+    return max([utcnow(), *(end for end in ends if end is not None)])
 
 
 def capped(row: MemberSubscription, end: datetime) -> datetime:
@@ -43,9 +52,17 @@ def _paid_for(row: MemberSubscription) -> bool:
         Payment.status == 'paid', Payment.created_at >= row.created_at - SAME_CHECKOUT)).first() is not None
 
 
+def starts_after(user: User, offer: Offer) -> datetime:
+    """When time bought now of `offer` starts: when what the member holds of the same or a higher tier of its group runs
+    out, or now if nothing. What they hold of a lower tier does not count: moving up starts at once, with that time
+    taken off the price (app/payments/credits.py)."""
+    ends = [held_end(row) for row, held in held_in(user, offer.offer_group) if not higher(offer, held)]
+    return max([utcnow(), *(end for end in ends if end is not None)])
+
+
 def first_charge_after(user, offer: Offer) -> datetime | None:
-    """When a renewing tier bought by `user` should first charge, if not now: when what they hold in its group ends."""
+    """When a renewing tier bought by `user` should first charge, if not now: when `starts_after` says."""
     if user is None or offer.kind != 'subscription':
         return None
-    until = held_until(user, offer.offer_group)
+    until = starts_after(user, offer)
     return until if until > utcnow() else None

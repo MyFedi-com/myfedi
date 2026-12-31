@@ -22,7 +22,7 @@ class ComplimentaryAdapter:
         """Never on offer, there or anywhere."""
         return False
 
-    def checkout(self, offer, user, success_url: str, cancel_url: str, discount=None) -> str:
+    def checkout(self, offer, user, success_url: str, cancel_url: str, discount=None, credit_minor: int = 0) -> str:
         """Refused: complimentary membership is given, not bought."""
         raise ProviderError('complimentary membership is given, not bought')
 

@@ -53,13 +53,15 @@ def _money(amount_minor: int, currency: str) -> str:
                            locale='en')
 
 
-def _item_description(offer: Offer, discount, price: int, sats: int, rate) -> str:
+def _item_description(offer: Offer, discount, price: int, sats: int, rate, credit_minor: int = 0) -> str:
     """'Furcas: $6.66 - code spring $1.33 = $5.33; 0.00008220 BTC at $64,835.70 per BTC, the rate of 2026-11-16'."""
+    cost, off = _money(price, offer.currency), ''
     if discount is not None and offer.amount_minor is not None:
-        cost = (f'{_money(offer.amount_minor, offer.currency)} - code {discount.code} '
-                f'{_money(offer.amount_minor - price, offer.currency)} = {_money(price, offer.currency)}')
-    else:
-        cost = _money(price, offer.currency)
+        off = f' - code {discount.code} {_money(offer.amount_minor - price - credit_minor, offer.currency)}'
+    if credit_minor:
+        off += f' - unused time {_money(credit_minor, offer.currency)}'
+    if off:
+        cost = f'{_money(offer.amount_minor, offer.currency)}{off} = {cost}'
     per_btc = format_currency(rate.rate, offer.currency.upper(), locale='en')
     return f'{offer.title}: {cost}; {btc_text(sats)} BTC at {per_btc} per BTC, the rate of {rate.day:%Y-%m-%d}'
 
@@ -108,10 +110,10 @@ class BtcpayAdapter:
             raise ProviderError('BTCPay is not configured')
         return config
 
-    def checkout(self, offer: Offer, user, success_url: str, cancel_url: str, discount=None) -> str:
+    def checkout(self, offer: Offer, user, success_url: str, cancel_url: str, discount=None, credit_minor: int = 0) -> str:
         """Make an invoice in bitcoin at the day's fixed rate, record what was asked, and return its page. Commits. A
-        `discount` must have been reserved for this checkout. The address is built here because the server names
-        whichever host it was asked on, and this site may reach it by another name than a member's browser does."""
+        `discount` and a credit must have been reserved for this checkout. The address is built here because the server
+        names whichever host it was asked on, and this site may reach it by another name than a member's browser does."""
         config = self._configured()
         metadata = {'offer_id': str(offer.id)}
         if user:
@@ -121,9 +123,10 @@ class BtcpayAdapter:
             price = discounted(discount, offer)
             if price is None:
                 raise ProviderError('that code does not apply')
+        price -= credit_minor
         rate = checkout_rate(utcnow(), offer.currency)
         sats = sats_for(price, offer.currency, rate.rate)
-        metadata['itemDesc'] = _item_description(offer, discount, price, sats, rate)
+        metadata['itemDesc'] = _item_description(offer, discount, price, sats, rate, credit_minor)
         invoice = self._request('POST', config, '/invoices', json={
             'amount': btc_text(sats), 'currency': 'BTC', 'metadata': metadata,
             'checkout': {'redirectURL': success_url, 'redirectAutomatically': True, 'expirationMinutes': INVOICE_MINUTES}})

@@ -96,7 +96,8 @@ coupons for subscriptions, paid membership Q3).
   starts the paid period when it ends (PM8, deferred first charge).
 - **Tier changes** (OR7): reward periods are only ever of a qualifying offer. A member who moves to an offer that
   does not qualify keeps the reward period already granted (PM8) but gets no further one; what they pay for the
-  other offer starts when it ends (deferred first charge). Moving between qualifying offers (monthly to yearly) takes
+  other offer starts when it ends (deferred first charge), unless that offer is a higher tier: then the reward
+  period ends as it starts (owner 2026-12-30, paid membership D5). Moving between qualifying offers (monthly to yearly) takes
   effect at the next renewal: the next reward period is one interval of the offer held then (OR12).
 - **Gifts** (OR9): a member on a gift of a qualifying offer is granted their first reward period starting when the gift
   ends. A complimentary member gets none: they pay nothing to discount.

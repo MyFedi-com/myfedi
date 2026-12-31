@@ -223,10 +223,10 @@ class StripeAdapter:
         except stripe.StripeError as error:
             raise _refusal(error) from None
 
-    def checkout(self, offer, user, success_url: str, cancel_url: str, discount=None) -> str:
+    def checkout(self, offer, user, success_url: str, cancel_url: str, discount=None, credit_minor: int = 0) -> str:
         """Make a checkout session for `offer` and return its page. A subscription's first charge waits until what the
-        member already holds runs out. A `discount` must have been reserved for this checkout. A pending account's
-        session expires before the unpaid account is removed."""
+        member already holds runs out. A `discount` and a credit must have been reserved for this checkout. A pending
+        account's session expires before the unpaid account is removed."""
         key = self._key()
         customer = user.stripe_customer_id or None if user else None
         params = {'line_items': [{'price': offer.provider_price_id, 'quantity': 1}],
@@ -245,12 +245,15 @@ class StripeAdapter:
             if after is not None:
                 params['subscription_data']['trial_end'] = int(
                     max(after, utcnow() + timedelta(hours=48)).replace(tzinfo=timezone.utc).timestamp())
+        off = credit_minor
         if discount is not None:
             # The exact amount reserved, once: Stripe's own percent rounding could differ
             price = discounted(discount, offer)
             if price is None:
                 raise ProviderError('that code does not apply')
-            coupon = self._call(lambda stripe: stripe.Coupon.create, amount_off=offer.amount_minor - price,
+            off += offer.amount_minor - price
+        if off:
+            coupon = self._call(lambda stripe: stripe.Coupon.create, amount_off=off,
                                 currency=offer.currency, duration='once', max_redemptions=1, api_key=key)
             params['discounts'] = [{'coupon': coupon.id}]
         session = self._call(lambda stripe: stripe.checkout.Session.create, api_key=key, **params)

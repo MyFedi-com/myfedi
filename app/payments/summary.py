@@ -12,9 +12,9 @@ from app.tables.payments import BtcpayInvoice, BtcDailyRate, Offer, PromoCode, P
 from app.payments.adapters import adapter_for
 from app.payments.btc_price import btc_text
 from app.payments.code_text import normalise
-from app.payments.core import PERIOD_DAYS, prepaid_start
+from app.payments.credits import TierMove
 from app.payments.discounts import DISCOUNT_KINDS, HOLD, discounted
-from app.payments.holding import first_charge_after
+from app.payments.holding import PERIOD_DAYS, first_charge_after, starts_after
 
 BTCPAY = 'btcpay'
 
@@ -42,11 +42,13 @@ class Summary:
     rate: Decimal | None = None
     rate_day: object = None
     lapsed: Lapsed | None = None
+    move: TierMove = TierMove()
 
     @property
     def off_minor(self) -> int | None:
         """What the discount takes off, in the minor unit; None without one."""
-        return None if self.discount is None or self.price_minor is None else self.price_minor - self.total_minor
+        return None if self.discount is None or self.price_minor is None \
+            else self.price_minor - self.total_minor - self.move.credit_minor
 
 
 def held_code_row(text: str | None) -> PromoCode | None:
@@ -82,14 +84,16 @@ def lapse_of(code: PromoCode | None, user: User, offer: Offer) -> Lapsed | None:
 
 
 def summarise(offer: Offer, user: User | None, discount: PromoCode | None, pay_url: str,
-              lapsed: Lapsed | None = None) -> Summary:
-    """The summary of a checkout just made at `pay_url`."""
+              lapsed: Lapsed | None = None, move: TierMove | None = None) -> Summary:
+    """The summary of a checkout just made at `pay_url`, with what `move` does to the tier the member holds."""
+    move = move or TierMove()
     price = offer.amount_minor
     total = discounted(discount, offer) if discount is not None and price is not None else price
+    total = total - move.credit_minor if total is not None else None
     starts = ends = None
     if offer.kind == 'subscription' and offer.interval in PERIOD_DAYS:
         if adapter_for(offer.provider_kind).prepaid:
-            starts = prepaid_start(user, offer)
+            starts = starts_after(user, offer)
             ends = starts + timedelta(days=PERIOD_DAYS[offer.interval])
         else:
             starts = first_charge_after(user, offer) or utcnow()
@@ -101,5 +105,5 @@ def summarise(offer: Offer, user: User | None, discount: PromoCode | None, pay_u
             btc, rate_day = btc_text(invoice.sats), invoice.rate_day
             rate = row.rate if row is not None else None
     return Summary(offer=offer, price_minor=price, discount=discount, total_minor=total, starts=starts, ends=ends,
-                   btc=btc, rate=rate, rate_day=rate_day, lapsed=lapsed)
+                   btc=btc, rate=rate, rate_day=rate_day, lapsed=lapsed, move=move)
 

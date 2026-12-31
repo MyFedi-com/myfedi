@@ -1,0 +1,446 @@
+"""Moving between tiers. Up: the new tier starts and is charged at once, unused paid time on the old one comes off its
+first payment, and free time ends. Down: the new tier is first charged when the old one's time runs out. Time on the
+same tier carries over.
+"""
+import json
+from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+import respx
+from bs4 import BeautifulSoup
+from cryptography.fernet import Fernet
+from flask import current_app, g, session as flask_session
+from flask_wtf.csrf import generate_csrf
+
+from app import db
+from app.models import Notification, Site, utcnow
+from app.tables.payments import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, \
+    PromoCodeUse, TierCredit
+from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, end_subscriptions_of, \
+    remind_expiring_prepaid
+from app.payments.credentials import seal
+from app.payments.credits import SMALLEST_CHARGE, TierMove, move_to, reserve_credit, settle_credit
+from app.payments.discounts import reserve
+from app.payments.ending import months_after
+from app.payments.events import Paid, SubscriptionStarted
+from app.payments.holding import first_charge_after, starts_after
+from app.payments.offers import offers_changed
+from app.payments.refunds import SUBTYPE, refund_due
+from app.payments.tiers import higher, lower
+from tests.factories import make_admin, make_user
+from tests.test_modern_ui import configure
+
+URL = 'https://pay.example'
+INVOICES = f'{URL}/api/v1/stores/store1/invoices'
+
+
+def an_offer(name, amount, interval, provider='stripe', **values):
+    """An offer in the one group: 'One, year (stripe)'."""
+    return Offer(**{'provider_kind': provider, 'kind': 'subscription', 'title': f'{name}, {interval} ({provider})',
+                    'offer_group': 'tiers', 'provider_price_id': f'{name}-{interval}', 'amount_minor': amount,
+                    'currency': 'usd', 'interval': interval, **values})
+
+
+@pytest.fixture
+def env(app, api_baseline, monkeypatch):
+    """Three tiers, by the month and the year, by card and in bitcoin, with PayPal for the highest; a member who holds
+    nothing, and the admin who is told of refunds."""
+    monkeypatch.setitem(current_app.config, 'PAYMENT_SECRETS_KEY', Fernet.generate_key().decode())
+    monkeypatch.setitem(current_app.config, 'STRIPE_SECRET_KEY', 'sk_test')
+    site = db.session.get(Site, 1)
+    site.private_instance = False
+    g.site = site
+    db.session.add(PaymentProvider(kind='btcpay', enabled=True, credentials=seal({'api_key': 'k', 'webhook_secret': 's'}),
+                                   settings={'url': URL, 'store_id': 'store1'}))
+    db.session.add(BtcDailyRate(day=utcnow().date() - timedelta(days=1), currency='usd', rate=Decimal('50000'),
+                                fixed_at=utcnow()))
+    prices = {'one': ('One', 200, 1800), 'two': ('Two', 1500, 13500), 'three': ('Three', 10000, 90000)}
+    offers = {}
+    for key, (name, month, year) in prices.items():
+        for provider, short in (('stripe', ''), ('btcpay', '_btc')):
+            offers[f'{key}_month{short}'] = an_offer(name, month, 'month', provider)
+            offers[f'{key}_year{short}'] = an_offer(name, year, 'year', provider)
+    offers['three_paypal'] = an_offer('Three', 10000, 'month', 'paypal')
+    db.session.add_all(offers.values())
+    member = make_user(api_baseline.instance_local, 'member', local=True)
+    admin = make_admin(make_user(api_baseline.instance_local, 'treasurer', local=True))
+    db.session.commit()
+    g.admin_ids = [admin.id]
+    offers_changed()
+    yield SimpleNamespace(app=app, client=app.test_client(), member=member, admin=admin, **offers)
+    offers_changed()
+
+
+@pytest.fixture(autouse=True)
+def cancelled():
+    """Stands in for the task that cancels at the provider."""
+    with patch('app.payments.core.cancel_at_provider') as cancel:
+        yield cancel
+
+
+def holds(env, offer, days_left, reference='old', paid=True, **values):
+    """Give the member `offer`, its current period running out in `days_left`, paid for unless told otherwise."""
+    end = utcnow() + timedelta(days=days_left)
+    prepaid = offer.provider_kind == 'btcpay' or values.get('provider_kind') in ('gift', 'reward')
+    row = MemberSubscription(**{'user_id': env.member.id, 'offer_id': offer.id, 'provider_kind': offer.provider_kind,
+                                'provider_reference': reference, 'status': 'active',
+                                'created_at': utcnow() - timedelta(days=400),
+                                'current_period_end' if prepaid else 'renews_at': end, **values})
+    db.session.add(row)
+    if paid:
+        db.session.add(Payment(user_id=env.member.id, offer_id=offer.id, provider_kind=offer.provider_kind,
+                               provider_reference=reference, amount_minor=offer.amount_minor, currency=offer.currency,
+                               status='paid', created_at=utcnow() - timedelta(days=5)))
+    db.session.commit()
+    return row
+
+
+def buys(env, offer, amount=None, reference='new', renews_at=None):
+    """The provider's events for a paid checkout: `amount` None for one whose first charge waits."""
+    paid_as = reference if offer.provider_kind == 'btcpay' else f'in_{reference}'   # one invoice is both, in bitcoin
+    events = [] if amount is None else [Paid(paid_as, amount, 'usd', env.member.id, offer.id)]
+    apply_event(offer.provider_kind, f'evt_{reference}',
+                [*events, SubscriptionStarted(reference, env.member.id, offer.id, renews_at=renews_at)])
+    return MemberSubscription.query.filter_by(provider_reference=reference).one()
+
+
+def refunds_told(env):
+    """What the admin was told to refund, as amounts."""
+    return [note.targets['amount_minor'] for note in Notification.query.filter_by(subtype=SUBTYPE, user_id=env.admin.id)
+            .order_by(Notification.id)]
+
+
+class TestWhichTierIsHigher:
+    def test_by_what_they_cost_a_month(self, env):
+        assert higher(env.three_month, env.one_year) and lower(env.one_year, env.three_month)
+        assert not higher(env.one_month, env.three_year) and not lower(env.three_month, env.one_month)
+
+    @pytest.mark.parametrize('other', ['two_year', 'two_month_btc'])
+    def test_another_period_or_provider_is_the_same_tier(self, env, other):
+        assert not higher(getattr(env, other), env.two_month) and not lower(getattr(env, other), env.two_month)
+
+    def test_a_cheap_year_does_not_make_a_tier_lower(self, env):
+        """One costs $18 a month here, and Two $11.25 a month by the year but $20 by the month."""
+        env.one_month.amount_minor, env.one_month_btc.amount_minor, env.two_month.amount_minor = 1800, 1800, 2000
+        db.session.commit()
+        assert higher(env.two_year, env.one_month)
+
+    def test_an_offer_taken_down_is_judged_by_its_own_price(self, env):
+        old = an_offer('Old', 12000, 'year', active=False)
+        db.session.add(old)
+        db.session.commit()
+        assert higher(env.two_month, old) and higher(old, env.one_month)
+
+    @pytest.mark.parametrize('values', [{'amount_minor': None}, {'interval': 'week'}], ids=['no_price', 'weekly'])
+    def test_with_nothing_to_compare_it_is_the_same(self, env, values):
+        odd = an_offer('Odd', **{'amount': 5, 'interval': 'month'})
+        for name, value in values.items():
+            setattr(odd, name, value)
+        assert not higher(env.three_month, odd) and not lower(env.one_month, odd)
+
+    def test_nor_with_no_offer(self, env):
+        assert not higher(env.three_month, None) and not lower(env.three_month, None)
+
+    def test_another_currency_is_never_given_free(self, env):
+        euro = an_offer('Euro', 100, 'month', currency='eur')
+        db.session.add(euro)
+        db.session.commit()
+        assert higher(env.three_month, euro) and higher(euro, env.three_month)
+        assert not lower(euro, env.three_month)
+
+
+class TestMovingUp:
+    def test_it_is_charged_at_once_less_the_unused_time(self, env, cancelled):
+        """$18 a year with eleven months left takes about $16.50 off, where it once gave Tier Three free for them."""
+        old = holds(env, env.one_year, 335)
+        assert first_charge_after(env.member, env.three_month) is None
+        move = reserve_credit(env.member, env.three_month, 10000)
+        assert 1640 < move.credit_minor < 1660 and move.refunds == () and move.waits_for is None
+        new = buys(env, env.three_month, 10000 - move.credit_minor)
+        assert new.status == 'active' and old.status == 'ended' and old.cancelled_at is not None
+        assert Payment.query.filter_by(provider_reference='in_new').one().status == 'paid'
+        cancelled.assert_called_once_with('stripe', 'old')
+        assert refunds_told(env) == []
+        assert TierCredit.query.one().subscription_id == new.id
+
+    def test_a_paid_month_is_credited_too(self, env):
+        holds(env, env.one_month, 15)
+        assert 90 < move_to(env.member, env.three_month, 10000).credit_minor < 110
+
+    def test_a_first_charge_not_yet_made_is_worth_nothing(self, env):
+        holds(env, env.one_month, 15, paid=False)
+        assert move_to(env.member, env.three_month, 10000) == TierMove()
+
+    def test_nor_is_a_subscription_with_no_dates(self, env):
+        holds(env, env.one_month, 15, renews_at=None)
+        assert move_to(env.member, env.three_month, 10000) == TierMove()
+
+    def test_a_cancelled_year_counts_only_what_was_not_refunded(self, env):
+        holds(env, env.one_year, 335, ends_at=utcnow() + timedelta(days=20))
+        assert 90 < move_to(env.member, env.three_month, 10000).credit_minor < 105
+
+    def test_what_is_over_the_price_is_refunded_by_hand(self, env):
+        """Two's year is worth about $124, over Three's $100 a month, and Stripe must have something to charge."""
+        holds(env, env.two_year, 335)
+        move = reserve_credit(env.member, env.three_month, 10000)
+        assert move.credit_minor == 10000 - SMALLEST_CHARGE['usd']
+        ((over, currency),) = move.refunds
+        assert 2400 < over < 2460 and currency == 'usd'
+        buys(env, env.three_month, SMALLEST_CHARGE['usd'])
+        (told,) = refunds_told(env)
+        assert over - 1 <= told <= over
+        assert Notification.query.filter_by(subtype=SUBTYPE).one().title.startswith('Moved to a higher tier: refund $24')
+
+    def test_paypal_charges_in_full_and_the_time_is_refunded_by_hand(self, env):
+        holds(env, env.one_year, 335)
+        move = reserve_credit(env.member, env.three_paypal, 10000)
+        assert move.credit_minor == 0 and TierCredit.query.count() == 0
+        buys(env, env.three_paypal, 10000)
+        ((expected, _currency),) = move.refunds
+        (told,) = refunds_told(env)
+        assert expected - 1 <= told <= expected
+
+    def test_time_in_another_currency_is_refunded_in_it(self, env):
+        euro = an_offer('Euro', 1200, 'year', currency='eur')
+        db.session.add(euro)
+        db.session.commit()
+        holds(env, euro, 200)
+        move = move_to(env.member, env.three_month, 10000)
+        assert move.credit_minor == 0 and [currency for _minor, currency in move.refunds] == ['eur']
+
+    @pytest.mark.parametrize('values', [{'currency': 'nok'}, {'amount_minor': None}], ids=['currency', 'price'])
+    def test_no_credit_against_a_price_that_cannot_take_one(self, env, values):
+        holds(env, env.one_year, 335)
+        odd = an_offer('Odd', 10000, 'month', **{key: value for key, value in values.items() if key == 'currency'})
+        db.session.add(odd)
+        db.session.commit()
+        assert move_to(env.member, odd, None if 'amount_minor' in values else 10000).credit_minor == 0
+
+    def test_free_time_ends_and_is_worth_nothing(self, env):
+        gift = holds(env, env.one_month, 25, reference='gift:1', paid=False, provider_kind='gift')
+        assert first_charge_after(env.member, env.three_month) is None
+        assert move_to(env.member, env.three_month, 10000) == TierMove(gives_up=env.one_month.title)
+        buys(env, env.three_month, 10000)
+        assert gift.status == 'ended' and refunds_told(env) == []
+
+    def test_each_stacked_period_is_worth_its_own_payment(self, env):
+        """Two paid bitcoin months with a gift between them: the gift adds nothing, and the first month's row, ended
+        when the second was bought, still counts."""
+        holds(env, env.one_month_btc, 15, reference='first', status='ended')
+        holds(env, env.one_month, 45, reference='gift:1', paid=False, provider_kind='gift', status='ended')
+        holds(env, env.one_month_btc, 75, reference='second')
+        assert 295 <= move_to(env.member, env.three_month_btc, 10000).credit_minor <= 300
+
+    def test_time_once_credited_is_never_credited_again(self, env):
+        holds(env, env.one_month_btc, 15, reference='first', status='ended')
+        holds(env, env.one_month_btc, 45, reference='second')
+        move = reserve_credit(env.member, env.two_month_btc, 1500)
+        buys(env, env.two_month_btc, 1500 - move.credit_minor, 'two')
+        credit = move_to(env.member, env.three_month_btc, 10000).credit_minor
+        assert 1490 <= credit <= 1500   # Two's month, what the credit paid of it included, and nothing of One
+
+    def test_the_new_tier_is_worth_its_credit_when_cancelled(self, env):
+        holds(env, env.two_year, 335)
+        move = reserve_credit(env.member, env.three_year, 90000)
+        now = utcnow()
+        row = buys(env, env.three_year, 90000 - move.credit_minor, renews_at=months_after(now, 12))
+        row.ends_at = months_after(now, 6)
+        assert 44000 < refund_due(row, env.three_year).amount_minor < 46000
+
+    def test_with_time_left_on_the_same_tier_too_the_charge_waits_and_the_credit_is_refunded(self, env):
+        ending = holds(env, env.three_month, 10, reference='three', ends_at=utcnow() + timedelta(days=10))
+        holds(env, env.one_year, 335)
+        move = move_to(env.member, env.three_month, 10000)
+        assert first_charge_after(env.member, env.three_month) == ending.ends_at
+        assert move.credit_minor == 0 and len(move.refunds) == 1
+
+
+class TestTheReservedCredit:
+    def test_an_earlier_page_can_still_be_paid(self, env):
+        holds(env, env.one_year, 335)
+        first = reserve_credit(env.member, env.three_month, 10000)
+        TierCredit.query.one().expected_minor -= 1   # opened when a cent more was left
+        db.session.commit()
+        reserve_credit(env.member, env.three_month, 10000)
+        assert TierCredit.query.count() == 2
+        assert buys(env, env.three_month, 10000 - first.credit_minor - 1).status == 'active'
+        assert TierCredit.query.count() == 1
+
+    def test_the_same_credit_is_reserved_once(self, env):
+        holds(env, env.one_year, 335)
+        with patch('app.payments.credits.utcnow', return_value=utcnow()):
+            reserve_credit(env.member, env.three_month, 10000)
+            reserve_credit(env.member, env.three_month, 10000)
+        assert TierCredit.query.count() == 1
+
+    def test_two_events_about_one_reduced_payment_agree(self, env):
+        """Stripe may report the invoice before the checkout; the second must not call it a mismatch."""
+        holds(env, env.one_year, 335)
+        amount = 10000 - reserve_credit(env.member, env.three_month, 10000).credit_minor
+        apply_event('stripe', 'evt_invoice', [Paid('in_new', amount, 'usd', env.member.id, env.three_month.id)])
+        assert buys(env, env.three_month, amount).status == 'active'
+
+    def test_an_amount_nobody_reserved_is_a_mismatch(self, env):
+        holds(env, env.one_year, 335)
+        reserve_credit(env.member, env.three_month, 10000)
+        assert buys(env, env.three_month, 5).status == 'mismatch'
+        assert not settle_credit(None, env.three_month, 5, 1)
+
+    def test_a_discount_code_comes_off_as_well(self, env):
+        holds(env, env.one_year, 335)
+        code = PromoCode(code='spring', kind='percent', percent=20)
+        db.session.add(code)
+        db.session.commit()
+        use = reserve(env.member, code, env.three_month)
+        move = reserve_credit(env.member, env.three_month, use.expected_minor, use)
+        assert buys(env, env.three_month, 8000 - move.credit_minor).status == 'active'
+        assert PromoCodeUse.query.one().payment_id == Payment.query.filter_by(provider_reference='in_new').one().id
+
+    def test_cancelling_the_old_plan_forgets_it(self, env):
+        """Its refund is told then, so an open checkout must not take the same time off as well."""
+        row = holds(env, env.one_year, 335)
+        reserve_credit(env.member, env.three_month, 10000)
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
+            cancel_subscription(row)
+        assert TierCredit.query.count() == 0
+
+    def test_deleting_the_account_forgets_it(self, env):
+        holds(env, env.one_year, 335)
+        reserve_credit(env.member, env.three_month, 10000)
+        end_subscriptions_of(env.member)
+        assert TierCredit.query.count() == 0
+
+    @pytest.mark.parametrize('guest', [True, False], ids=['guest', 'one_off'])
+    def test_a_guest_or_a_one_off_moves_nothing(self, env, guest):
+        tip = an_offer('Tip', 500, None, kind='donation')
+        assert move_to(None if guest else env.member, env.three_month if guest else tip, 500) == TierMove()
+
+
+class TestMovingDown:
+    def test_the_higher_tier_runs_on_and_then_ends(self, env, cancelled):
+        old = holds(env, env.three_year, 335)
+        paid_until = old.renews_at
+        assert first_charge_after(env.member, env.two_year) == paid_until
+        move = move_to(env.member, env.two_year, 13500)
+        assert (move.waits_for, move.waits_until, move.waits_paid_yearly) == (env.three_year.title, paid_until, True)
+        assert move.credit_minor == 0 and move.refunds == ()
+        new = buys(env, env.two_year, renews_at=paid_until)
+        assert old.status == new.status == 'active' and old.ends_at == paid_until and old.cancelled_at is not None
+        cancelled.assert_called_once_with('stripe', 'old')
+        assert refunds_told(env) == []
+        old.ends_at = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        end_expired_prepaid()
+        assert old.status == 'ended' and new.status == 'active'
+
+    def test_an_earlier_cancellation_keeps_its_time_and_its_end(self, env):
+        when, ends = utcnow() - timedelta(days=3), utcnow() + timedelta(days=9)
+        old = holds(env, env.three_year, 335, ends_at=ends, cancelled_at=when)
+        assert not move_to(env.member, env.two_month, 1500).waits_paid_yearly   # its refund is told already
+        buys(env, env.two_month, renews_at=ends)
+        assert (old.status, old.ends_at, old.cancelled_at) == ('active', ends, when)
+
+    def test_a_bitcoin_period_starts_when_the_card_plan_runs_out(self, env):
+        old = holds(env, env.three_month, 12)
+        assert buys(env, env.two_month_btc, 1500).current_period_end == old.ends_at + timedelta(days=30)
+
+    def test_free_time_on_a_higher_tier_runs_on(self, env):
+        gift = holds(env, env.three_month, 25, reference='gift:1', paid=False, provider_kind='gift')
+        move = move_to(env.member, env.one_month, 200)
+        assert move.waits_for == env.three_month.title and not move.waits_paid_yearly
+        buys(env, env.one_month, renews_at=gift.current_period_end)
+        assert gift.status == 'active'
+
+    def test_nobody_is_reminded_to_renew_what_they_moved_from(self, env):
+        holds(env, env.three_month_btc, 5)
+        buys(env, env.one_month, renews_at=utcnow() + timedelta(days=5))
+        with patch('app.payments.core.send_prepaid_reminder') as mail:
+            assert remind_expiring_prepaid() == 0
+        assert not mail.called
+
+    def test_one_with_nothing_paid_for_ends_at_once(self, env):
+        old = holds(env, env.three_month, 20, paid=False)
+        assert move_to(env.member, env.one_month, 200) == TierMove()
+        buys(env, env.one_month, 200)
+        assert old.status == 'ended'
+
+    def test_back_up_before_it_ends_replaces_only_the_lower_one(self, env):
+        old = holds(env, env.three_year, 335)
+        waiting = buys(env, env.two_year, renews_at=old.renews_at)
+        assert move_to(env.member, env.three_year, 90000) == TierMove()
+        assert starts_after(env.member, env.three_year) == old.ends_at
+        buys(env, env.three_year, reference='again', renews_at=old.ends_at)
+        assert waiting.status == 'ended' and refunds_told(env) == []
+
+
+@pytest.fixture
+def stripe():
+    with patch('app.payments.adapters.stripe_adapter.StripeAdapter.checkout', return_value='https://stripe.example/s') as made:
+        yield made
+
+
+def before_paying(env, offer, seen=None):
+    """The page after choosing `offer`: (its table, its notices). The parsed page is added to `seen`."""
+    with env.app.test_request_context():
+        g.pop('csrf_token', None)
+        token = generate_csrf()
+        raw = flask_session['csrf_token']
+    with env.client.session_transaction() as session:
+        session['csrf_token'], session['_user_id'], session['_fresh'] = raw, str(env.member.id), True
+    answer = env.client.post(f'/donations/checkout/{offer.id}', data={'csrf_token': token})
+    page = BeautifulSoup(answer.get_data(as_text=True), 'html.parser')
+    if seen is not None:
+        seen.append(page)
+    return {row.th.get_text(strip=True): row.td.get_text(' ', strip=True) for row in page.select('main table tr')}, \
+        ' '.join(note.get_text(' ', strip=True) for note in page.select('main .alert-info, main .m-notice'))
+
+
+class TestThePageBeforePaying:
+    @pytest.fixture(autouse=True, params=['classic', 'modern'])
+    def ui(self, request, env):
+        """Both sets of templates say the same."""
+        configure(modern_ui_available=True, default_ui=request.param)
+        return request.param
+
+    def test_moving_up_shows_the_credit_and_what_is_left_to_refund(self, env, stripe):
+        holds(env, env.two_year, 335)
+        table, notes = before_paying(env, env.three_month)
+        assert table['Unused time on your plan'] == '−$99.50, first payment only' and table['Total'] == '$0.50'
+        assert 'We will refund $24' in notes
+        assert stripe.call_args.kwargs['credit_minor'] == 9950
+
+    def test_free_time_given_up_is_said(self, env, stripe):
+        holds(env, env.one_month, 25, reference='gift:1', paid=False, provider_kind='gift')
+        table, notes = before_paying(env, env.three_month)
+        assert 'Your free time on One, month (stripe) ends when you pay' in notes
+        assert table['Total'] == '$100.00' and 'Unused time on your plan' not in table
+
+    def test_moving_down_says_until_when_and_how_to_be_refunded_instead(self, env, stripe):
+        old = holds(env, env.three_year, 335)
+        table, notes = before_paying(env, env.two_month)
+        assert f'You keep Three, year (stripe) until {old.renews_at:%Y-%m-%d}' in notes
+        assert 'rest of your year refunded instead' in notes and f'{old.renews_at:%Y-%m-%d}' in table['Covers']
+
+    def test_each_ui_answers_with_its_own_page(self, env, stripe, ui):
+        holds(env, env.one_month, 25, reference='gift:1', paid=False, provider_kind='gift')
+        before_paying(env, env.three_month, seen := [])
+        assert (seen[0].select_one('main .m-notice, .m-page .m-notice') is not None) == (ui == 'modern')
+
+    def test_a_month_has_no_such_refund(self, env, stripe):
+        holds(env, env.three_month, 12)
+        assert 'refunded instead' not in before_paying(env, env.two_month)[1]
+
+
+def test_a_bitcoin_invoice_asks_the_reduced_price_and_says_why(env):
+    holds(env, env.one_month_btc, 15)
+    with respx.mock() as router:
+        route = router.post(INVOICES).mock(return_value=httpx.Response(200, json={'id': 'inv1'}))
+        table, _notes = before_paying(env, env.three_month_btc)
+    off = TierCredit.query.one().amount_minor
+    assert table['Unused time on your plan'] == f'−${off / 100:.2f}' and table['Total'] == f'${100 - off / 100:.2f}'
+    described = json.loads(route.calls[0].request.content)['metadata']['itemDesc']
+    assert f'$100.00 - unused time ${off / 100:.2f} = ${100 - off / 100:.2f}' in described

@@ -15,6 +15,10 @@
       {%- else %}{{ _('Code %(code)s is not for %(offer)s, so it takes nothing off. The full price applies.', code=lapsed.code, offer=offer.title) }}{% endif -%}
     </p>
     {%- endif %}
+    {% set move = summary.move -%}
+    {% if move.waits_for %}<p class="m-notice">{{ _('You keep %(held)s until %(date)s. After that you have %(offer)s.', held=move.waits_for, date=move.waits_until.strftime('%Y-%m-%d'), offer=offer.title) }}{% if move.waits_paid_yearly %} {{ _('To have the rest of your year refunded instead, go back and cancel %(held)s first.', held=move.waits_for) }}{% endif %}</p>{% endif %}
+    {% if move.gives_up %}<p class="m-notice">{{ _('Your free time on %(held)s ends when you pay. It was free, so there is nothing to refund.', held=move.gives_up) }}</p>{% endif %}
+    {% for minor, unit in move.refunds %}<p class="m-notice">{{ _('We will refund %(amount)s for unused time that this payment does not take off.', amount=money(minor, unit)) }}</p>{% endfor %}
     <table class="m-table m-table-text">
       <tbody>
         {% if account %}<tr><th scope="row">{{ _('Your account') }}</th><td>{{ account }}</td></tr>{% endif %}
@@ -27,6 +31,7 @@
         {% if summary.price_minor is not none -%}
         <tr><th scope="row">{{ _('Price') }}</th><td>{{ money(summary.price_minor, offer.currency) }}</td></tr>
         {% if summary.discount %}<tr><th scope="row">{{ _('Code %(code)s', code=summary.discount.code) }}</th><td>&minus;{{ money(summary.off_minor, offer.currency) }}{% if summary.discount.kind == 'percent' %} ({{ summary.discount.percent }}%){% endif %}{{ _(', first payment only') if offer.kind == 'subscription' and not summary.ends }}</td></tr>{% endif %}
+        {% if summary.move.credit_minor %}<tr><th scope="row">{{ _('Unused time on your plan') }}</th><td>&minus;{{ money(summary.move.credit_minor, offer.currency) }}{{ _(', first payment only') if not summary.ends }}</td></tr>{% endif %}
         <tr><th scope="row">{{ _('Total') }}</th><td><strong>{{ money(summary.total_minor, offer.currency) }}</strong></td></tr>
         {%- endif %}
         {% if summary.btc %}<tr><th scope="row">{{ _('In bitcoin') }}</th><td><strong>{{ summary.btc }} BTC</strong>{% if summary.rate %}<br><span class="m-hint">{{ _('At %(rate)s per bitcoin, the price fixed at midnight UTC for %(day)s.', rate=money_major(summary.rate, offer.currency), day=summary.rate_day.strftime('%Y-%m-%d')) }}</span>{% endif %}</td></tr>{% endif %}
