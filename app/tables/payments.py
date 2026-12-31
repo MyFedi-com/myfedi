@@ -82,7 +82,8 @@ class MemberSubscription(db.Model):
     (`reminded_at`). `renewal_noticed_at` is when the holder of an organizer reward period was told that the next one
     will not follow; `reward_stopped_at` when the reward stopped a subscription renewing at its provider.
     `cancelled_at` is when its member chose to end it: cancelled it here or at the provider, had it refunded in whole or
-    moved to another tier.
+    moved to another tier. `replaced_by_id` is the later one that took over the time it still had, which gets it back if
+    that one is refunded (app/payments/core.py).
     """
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -99,6 +100,7 @@ class MemberSubscription(db.Model):
     renewal_noticed_at = db.Column(db.DateTime)
     reward_stopped_at = db.Column(db.DateTime)
     cancelled_at = db.Column(db.DateTime)
+    replaced_by_id = db.Column(db.Integer, db.ForeignKey('member_subscription.id', ondelete='SET NULL'), index=True)
 
 
 class BtcDailyRate(db.Model):
