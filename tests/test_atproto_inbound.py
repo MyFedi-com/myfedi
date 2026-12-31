@@ -446,6 +446,27 @@ def test_a_purged_post_is_not_backfilled_again(inbound):
     assert ingest.stored(f'at://{inbound.bob}/{POST}/3k1') is None and Post.query.filter_by(user_id=user.id).count() == 1
 
 
+def test_a_reply_or_repost_does_not_bring_back_what_was_purged(inbound):
+    """Else anyone on Bluesky could undo a removal here. It is so for a purged reply as for a post."""
+    carol = inbound.pds.account('carol.bsky.example')
+    record = note('removed')
+    uri = inbound.pds.put(inbound.bob, POST, '3k1', record)
+    answer = {'uri': uri}
+    under = note('under it', reply={'parent': answer, 'root': answer})
+    under_uri = inbound.pds.put(inbound.bob, POST, '3k2', under)
+    top = ingest.post(inbound.bob, '3k1', record)
+    assert isinstance(ingest.post(inbound.bob, '3k2', under), PostReply)
+    reply = ingest.stored(under_uri)
+    reply.delete_dependencies()
+    db.session.delete(reply)
+    db.session.commit()
+    assert ingest.post(carol, '3k3', note('to the reply', reply={'parent': {'uri': under_uri}, 'root': answer})) is None
+    purge_post(top)
+    assert ingest.post(carol, '3k4', note('to the post', reply={'parent': answer, 'root': answer})) is None
+    assert ingest.repost(carol, '3k5', {'subject': answer}) is None
+    assert Post.query.count() == PostReply.query.count() == PostBoost.query.count() == 0
+
+
 @pytest.mark.parametrize('rkey', ['a' * 65, 'a b', ''])
 def test_a_key_that_cannot_be_kept_is_not_taken(inbound, rkey):
     """A post made under a key its record's row cannot hold would be unknown, and made again each time."""

@@ -97,9 +97,9 @@ class AtprotoOwnPost(db.Model):
 
 
 class AtprotoActorPost(db.Model):
-    """The key of a post taken from a Bluesky account someone here follows. Like AtprotoOwnPost it outlives the post,
-    whose `atproto_record` row goes when it is purged, so that reading the account's latest posts again does not bring
-    back what was removed here (app.atproto.ingest). It goes with the account's user row."""
+    """The key of a post or reply taken from another Bluesky account. Like AtprotoOwnPost it outlives the post,
+    whose `atproto_record` row goes when it is purged, so that nothing brings back what was
+    removed here (app.atproto.ingest). It goes with the account's user row."""
     __tablename__ = 'atproto_actor_post'
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     rkey = db.Column(db.String(64), primary_key=True)

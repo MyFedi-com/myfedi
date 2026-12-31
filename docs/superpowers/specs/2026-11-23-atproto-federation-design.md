@@ -142,7 +142,8 @@ Owner rulings, 2026-11-23:
   `atproto_record` keeps the at:// URI. `user.requires_login` carries an account's `!no-unauthenticated`.
 - `atproto_own_post` (connection, rkey) keeps the key of every post PieFed wrote to a member's account or brought in
   from it, after the post here is purged, so that a catch-up never brings it back. It goes with the connection.
-  `atproto_actor_post` (user, rkey) does the same for the posts of followed accounts, and goes with the user row.
+  `atproto_actor_post` (user, rkey) does the same for the posts and replies of other accounts, and goes with the user
+  row. A reply to a purged post, or a repost of one, is dropped.
 - `atproto_cursor` holds the Jetstream `seq`, written at most every few seconds: one row per Jetstream URL (its id
   is the URL's CRC-32), since each Jetstream numbers its own events.
 

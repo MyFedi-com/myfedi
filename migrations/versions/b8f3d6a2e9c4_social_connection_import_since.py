@@ -2,7 +2,7 @@
 
 When an existing import was switched on is not known, so it counts from this upgrade: a catch-up must not publish what
 a member wrote before asking for it. The keys of earlier posts are not needed for the same reason: those are older.
-Those of posts taken from followed accounts are copied from atproto_record.
+Those of posts and replies taken from other accounts are copied from atproto_record.
 
 Revision ID: b8f3d6a2e9c4
 Revises: e3a9c5d1f7b2
@@ -28,9 +28,9 @@ def upgrade():
     op.create_table('atproto_actor_post',
                     sa.Column('user_id', sa.Integer(), sa.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True),
                     sa.Column('rkey', sa.String(length=64), primary_key=True))
-    op.execute("INSERT INTO atproto_actor_post (user_id, rkey) SELECT DISTINCT p.user_id, r.rkey FROM atproto_record r "
-               "JOIN post p ON p.id = r.post_id WHERE r.direction = 'in' AND r.collection = 'app.bsky.feed.post' "
-               "AND r.post_reply_id IS NULL")
+    op.execute("INSERT INTO atproto_actor_post (user_id, rkey) SELECT DISTINCT coalesce(c.user_id, p.user_id), "
+               "r.rkey FROM atproto_record r JOIN post p ON p.id = r.post_id "
+               "LEFT JOIN post_reply c ON c.id = r.post_reply_id WHERE r.direction = 'in' AND r.collection = 'app.bsky.feed.post'")
 
 
 def downgrade():
