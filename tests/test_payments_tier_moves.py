@@ -26,8 +26,8 @@ from app.payments.credentials import seal
 from app.payments.credits import SMALLEST_CHARGE, TierMove, move_to, reserve_credit, settle_credit
 from app.payments.discounts import reserve
 from app.payments.ending import months_after
-from app.payments.events import Paid, Refunded, SubscriptionStarted
-from app.payments.holding import first_charge_after, starts_after
+from app.payments.events import Paid, Refunded, SubscriptionEnded, SubscriptionStarted
+from app.payments.holding import first_charge_after, held_until, starts_after
 from app.payments.offers import offers_changed
 from app.payments.refunds import SUBTYPE, refund_due
 from app.payments.tiers import higher, lower
@@ -512,6 +512,131 @@ class TestWhatARefundTakesWithIt:
         reserve(env.member, code, env.two_month)
         assert buys(env, env.three_month, 8000 - move.credit_minor).status == 'mismatch'
         assert PromoCodeUse.query.one().payment_id is None
+
+
+class TestWhatARefundGivesBack:
+    """A period bought while time is held takes over what it follows. Refunded, it gives that back: the time was paid for
+    or given on its own."""
+
+    def refund(self, env, how, row):
+        if how == 'reported':
+            apply_event(row.provider_kind, f'evt_refund_{row.provider_reference}', [Refunded(row.provider_reference),
+                                                                                   SubscriptionEnded(row.provider_reference)])
+        else:
+            end_refunded(row)
+
+    def later(self, days):
+        """Let `days` pass, by moving every date a plan has that much back."""
+        for row in MemberSubscription.query:
+            for name in ('created_at', 'current_period_end', 'renews_at', 'ends_at', 'ended_at', 'cancelled_at'):
+                if getattr(row, name) is not None:
+                    setattr(row, name, getattr(row, name) - timedelta(days=days))
+        db.session.commit()
+
+    def days_left(self, env):
+        return (held_until(env.member, 'tiers') - utcnow()) / timedelta(days=1)
+
+    @pytest.mark.parametrize('how', ['reported', 'by_an_admin'])
+    def test_the_second_of_two_bitcoin_periods_leaves_the_first(self, env, how):
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        second = buys(env, env.two_month_btc, 1500, 'second')
+        assert first.status == 'ended'
+        self.refund(env, how, second)
+        assert first.status == 'active' and second.status == 'ended'
+        assert first.ended_at is None and first.cancelled_at is None and first.ends_at is None
+        assert 29.9 < self.days_left(env) <= 30
+        assert [row.status for row in Payment.query.order_by(Payment.id)] == ['paid', 'refunded']
+        self.refund(env, how, first)
+        assert first.status == 'ended' and self.days_left(env) <= 0
+
+    @pytest.mark.parametrize('order, left', [(('second', 'third'), 30), (('third', 'second'), 30), (('first', 'third'), 30),
+                                             (('third', 'first'), 30), (('third',), 60), (('second', 'third', 'first'), 0)],
+                             ids=lambda value: '-'.join(value) if isinstance(value, tuple) else 'leaves')
+    def test_of_three_each_refund_takes_only_its_own(self, env, order, left):
+        rows = {name: buys(env, env.two_month_btc, 1500, name) for name in ('first', 'second', 'third')}
+        for name in order:
+            self.refund(env, 'reported', rows[name])
+        assert left - 0.1 < max(self.days_left(env), 0) <= left
+        held = [name for name, row in rows.items() if row.status == 'active']
+        assert len(held) == (1 if left else 0) and not set(held) & set(order)
+
+    def test_a_card_plan_it_replaced_runs_to_the_end_of_what_was_paid(self, env):
+        """The provider stopped charging it when it was replaced, so it does not renew."""
+        card = holds(env, env.two_month, 20)
+        bitcoin = buys(env, env.two_month_btc, 1500)
+        apply_event('stripe', 'evt_deleted', [SubscriptionEnded('old')])
+        self.refund(env, 'reported', bitcoin)
+        assert card.status == 'active' and card.ends_at == card.renews_at and card.cancelled_at is not None
+        assert 19.9 < self.days_left(env) <= 20
+
+    def test_one_already_cancelled_keeps_its_end(self, env):
+        card = holds(env, env.two_year, 300, ends_at=utcnow() + timedelta(days=12))
+        bitcoin = buys(env, env.two_month_btc, 1500)
+        self.later(5)
+        self.refund(env, 'reported', bitcoin)
+        assert card.status == 'active' and 6.9 < self.days_left(env) <= 7
+
+    def test_so_does_a_cancelled_bitcoin_period(self, env):
+        first = holds(env, env.two_year_btc, 300, ends_at=utcnow() + timedelta(days=12), cancelled_at=utcnow())
+        self.refund(env, 'reported', buys(env, env.two_month_btc, 1500))
+        assert first.status == 'active' and first.ends_at is not None and first.cancelled_at is not None
+        assert 11.9 < self.days_left(env) <= 12
+
+    def test_the_providers_late_word_on_a_replaced_plan_does_not_undo_its_cancelled_end(self, env):
+        """Its end has passed by then, and the rest of its year was refunded."""
+        card = holds(env, env.two_year, 300, ends_at=utcnow() + timedelta(days=12))
+        bitcoin = buys(env, env.two_month_btc, 1500)
+        self.later(13)
+        apply_event('stripe', 'evt_deleted', [SubscriptionEnded('old')])
+        self.refund(env, 'reported', bitcoin)
+        assert card.status == 'ended' and self.days_left(env) <= 0
+
+    def test_a_gift_it_replaced_comes_back(self, env):
+        gift = holds(env, env.two_month, 20, reference='gift:1', paid=False, provider_kind='gift')
+        bitcoin = buys(env, env.two_month_btc, 1500)
+        self.refund(env, 'reported', bitcoin)
+        assert gift.status == 'active' and 19.9 < self.days_left(env) <= 20
+
+    def test_time_that_ran_out_meanwhile_does_not(self, env):
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        second = buys(env, env.two_month_btc, 1500, 'second')
+        self.later(31)
+        self.refund(env, 'reported', second)
+        assert first.status == second.status == 'ended'
+
+    def test_nor_does_time_taken_off_a_higher_tier(self, env):
+        first = buys(env, env.one_month_btc, 200, 'first')
+        up = buys(env, env.three_month_btc, 10000 - reserve_credit(env.member, env.three_month_btc, 10000).credit_minor, 'up')
+        self.refund(env, 'reported', up)
+        assert first.status == up.status == 'ended'
+
+    def test_a_plan_waiting_for_the_refunded_time_gives_back_what_it_replaced(self, env, cancelled):
+        """Two bitcoin periods, then a card plan first charged after both. With the second refunded the card plan would be
+        free for a month, so it ends; the first period is still paid for."""
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        second = buys(env, env.two_month_btc, 1500, 'second')
+        card = buys(env, env.two_month, reference='card', renews_at=second.current_period_end)
+        cancelled.reset_mock()
+        self.refund(env, 'reported', second)
+        assert card.status == second.status == 'ended' and first.status == 'active'
+        assert 29.9 < self.days_left(env) <= 30
+        cancelled.assert_called_once_with('stripe', 'card')
+
+    def test_one_waiting_for_time_still_paid_for_is_left_alone(self, env):
+        """An old period's refund takes nothing from what the card plan waits for."""
+        old = buys(env, env.two_month_btc, 1500, 'old')
+        self.later(31)
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        card = buys(env, env.two_month, reference='card', renews_at=first.current_period_end)
+        self.refund(env, 'reported', old)
+        assert card.status == 'active' and first.status == 'ended' and first.replaced_by_id == card.id
+
+    def test_the_donor_mark_follows(self, env):
+        env.two_month_btc.grants_donor = True
+        db.session.commit()
+        buys(env, env.two_month_btc, 1500, 'first')
+        self.refund(env, 'reported', buys(env, env.two_month_btc, 1500, 'second'))
+        assert env.member.donor_until is not None
 
 
 @pytest.fixture
