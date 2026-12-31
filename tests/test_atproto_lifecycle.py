@@ -386,6 +386,7 @@ def test_a_catch_up_brings_in_what_was_written_since_the_import_was_switched_on(
     """
     missed.wrote('3k1', 11)
     missed.wrote('3k2', 12)
+    missed.wrote('3' * 65, 13)
     missed.wrote('3k3', 14, createdAt='2026-11-20T15:00:00+01:00')
     missed.wrote('3k4', 15, reply={'parent': {'uri': 'at://x/y/z'}})
     copy = missed.wrote('3k5', 16)

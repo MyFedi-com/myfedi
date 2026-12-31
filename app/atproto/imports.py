@@ -22,7 +22,7 @@ import app.extensions as app_pkg
 from app.clock import utcnow
 from app.extensions import celery, db
 from app.activitypub.util import find_microblogging_community
-from app.atproto import actors
+from app.atproto import actors, names
 from app.atproto.records import web_url
 from app.atproto.resolve import did_document, pds_of
 from app.connections import ServiceError
@@ -99,7 +99,7 @@ def imported(did: str, rkey: str, record: dict) -> Post | None:
     lock of its own, since the stream and a catch-up may bring the same one at once: the second leaves it to the
     first."""
     connection = importing(did)
-    if connection is None or record.get('reply'):
+    if connection is None or record.get('reply') or not names.RKEY.fullmatch(rkey):
         return None
     lock = app_pkg.redis_client.lock(f'{LOCK}at://{did}/{POST}/{rkey}', timeout=LOCK_SECONDS)
     if not lock.acquire(blocking=False):

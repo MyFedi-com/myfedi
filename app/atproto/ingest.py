@@ -24,7 +24,7 @@ from app.extensions import celery, db
 from app.activitypub.util import create_post, create_post_reply, delete_post_or_comment, \
     find_microblogging_community, undo_vote
 from app.activitypub.objects import record_boost, remove_boost
-from app.atproto import actors, imports, lifecycle
+from app.atproto import actors, imports, lifecycle, names
 from app.atproto.resolve import did_document, pds_of
 from app.connections import ServiceError
 from app.connections.http import call
@@ -234,6 +234,14 @@ def stored(uri: str):
     return Post.get_by_ap_id(url) or PostReply.get_by_ap_id(url)
 
 
+def purged(did: str, rkey: str) -> bool:
+    """Whether a followed account's post was taken before and is gone from here for good. Asked where a record comes by
+    itself (the stream, a backfill), not where a reply or repost asks for the post it is about."""
+    return stored(f'at://{did}/{POST}/{rkey}') is None and AtprotoActorPost.query.join(
+        User, User.id == AtprotoActorPost.user_id).filter(
+        User.ap_profile_id == actors.profile_url(did), AtprotoActorPost.rkey == rkey).first() is not None
+
+
 def _keep(uri: str, cid, did: str, collection: str, **targets) -> None:
     """Keep the record's row, with what it made here in `targets`; one already kept is left alone."""
     rkey = uri.rsplit('/', 1)[-1]
@@ -251,7 +259,7 @@ def blocked(user: User | None) -> bool:
 def post(did: str, rkey: str, record: dict, cid=None, hops: int = MAX_HOPS):
     """A post record into PieFed: the Post or PostReply made (or there already), or None when it is not taken."""
     uri = f'at://{did}/{POST}/{rkey}'
-    if not isinstance(record, dict) or ours(uri):
+    if not isinstance(record, dict) or not names.RKEY.fullmatch(rkey) or ours(uri):
         return None
     if ours_did(did):   # what a member wrote elsewhere may be theirs to bring in
         return imports.imported(did, rkey, record)
@@ -424,7 +432,7 @@ def backfill(user: User, limit: int) -> int:
         if not isinstance(value, dict) or value.get('reply') or not isinstance(uri, str):
             continue
         rkey = uri.rsplit('/', 1)[-1]
-        if stored(uri) is None and db.session.get(AtprotoActorPost, (user.id, rkey)) is not None:
+        if purged(did, rkey):
             continue
         taken += post(did, rkey, value, item.get('cid')) is not None
     return taken
@@ -467,7 +475,7 @@ def handle(event: dict) -> None:
         return
     if operation == 'delete':
         delete(did, collection, rkey)
-    elif operation == 'create' and collection == POST:
+    elif operation == 'create' and collection == POST and not purged(did, rkey):
         post(did, rkey, commit.get('record'), commit.get('cid'))
     elif operation == 'create' and collection == REPOST:
         repost(did, rkey, commit.get('record'), commit.get('cid'))

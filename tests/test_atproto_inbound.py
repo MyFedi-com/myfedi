@@ -432,7 +432,8 @@ def test_backfill_takes_posts_that_answer_nobody(inbound):
 
 
 def test_a_purged_post_is_not_backfilled_again(inbound):
-    """A moderator's removal must hold when the account's latest posts are read again; a post still here is only counted.
+    """A moderator's removal must hold when the account's latest posts are read again or the stream replays them; a post
+    still here is only counted.
     """
     for rkey in ('3k1', '3k2'):
         inbound.pds.put(inbound.bob, POST, rkey, note(rkey))
@@ -441,7 +442,14 @@ def test_a_purged_post_is_not_backfilled_again(inbound):
     purged = ingest.stored(f'at://{inbound.bob}/{POST}/3k1')
     purge_post(purged)
     assert ingest.backfill(user, 20) == 1
+    ingest.handle({'did': inbound.bob, 'collection': POST, 'operation': 'create', 'rkey': '3k1', 'record': note('3k1')})
     assert ingest.stored(f'at://{inbound.bob}/{POST}/3k1') is None and Post.query.filter_by(user_id=user.id).count() == 1
+
+
+@pytest.mark.parametrize('rkey', ['a' * 65, 'a b', ''])
+def test_a_key_that_cannot_be_kept_is_not_taken(inbound, rkey):
+    """A post made under a key its record's row cannot hold would be unknown, and made again each time."""
+    assert ingest.post(inbound.bob, rkey, note()) is None and Post.query.count() == 0
 
 
 def test_events(inbound, monkeypatch):
