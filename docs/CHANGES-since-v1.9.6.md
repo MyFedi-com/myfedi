@@ -1406,6 +1406,11 @@ one. A blocklist someone already follows blocks such a member once they are adde
   A Web Push subscription whose alerts include `piefed: true` is pushed every kind, the payload naming its kind
   (`piefed_kind`); one without is pushed the Mastodon kinds as before, and the subscription answers name
   `piefed` only once it was set (spec `2026-12-24-c2s-notification-kinds-design.md`).
+- **A pushed direct message names its conversation.** A Web Push payload for a direct message also carries
+  `piefed_conversation`, the conversation's address as the owner's conversations collection names it, and
+  `piefed_message`, the message's read position there, so an app can answer or mark it read from the notification
+  without guessing the conversation; every other payload is as before (spec
+  `2026-12-31-c2s-push-conversation-design.md`).
 - **C2S notifications embed the follower.** A new follower's or follow request's `Follow` in the owner's
   notifications collection now embeds its `actor` as a post's author is embedded (`id`, `preferredUsername`, `name`
   when they have one, `icon`), so an app can name them as Web Push does (spec
