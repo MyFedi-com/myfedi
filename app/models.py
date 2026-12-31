@@ -380,6 +380,14 @@ def reputation_delta(old_effect: float, new_effect: float, low_quality: bool) ->
     return earned(new_effect) - earned(old_effect)
 
 
+def _linkable(url: str | None, ap_id: str | None, path: str) -> str | None:
+    """An actor's stored `url` as a page may link to it, for the actors' public_url(). One that would run script, stored
+    before actor_json_to_model refused such ids, becomes this site's own page of the actor. None when there is no url."""
+    if url and has_unsafe_url_scheme(url):
+        return f"{current_app.config['SERVER_URL']}/{path}/{ap_id}"
+    return url or None
+
+
 class PostReplyValidationError(Exception):
     """Custom exception for PostReply validation errors"""
     pass
@@ -1384,9 +1392,8 @@ class Community(db.Model):
         return retval.lower()
 
     def public_url(self):
-        result = self.ap_public_url if self.ap_public_url else \
+        return _linkable(self.ap_public_url, self.ap_id, 'c') or \
             f"{storefront.domain_base_url(self.home_domain())}/c/{self.name}"
-        return result
 
     def is_local(self):
         return self.ap_id is None or is_local_url(self.profile_id())
@@ -2279,7 +2286,7 @@ class User(UserMixin, db.Model):
         return result
 
     def public_url(self):
-        return self.ap_public_url if self.ap_public_url else \
+        return _linkable(self.ap_public_url, self.ap_id, 'u') or \
             f"{storefront.domain_base_url(self.home_domain())}/u/{self.user_name}"
 
     def follow_answer_inbox(self):
@@ -5261,8 +5268,7 @@ class Blocklist(db.Model):
         return retval.lower()
 
     def public_url(self):
-        result = self.ap_public_url if self.ap_public_url else f"{blocklist_base()}/b/{self.machine_name}"
-        return result
+        return _linkable(self.ap_public_url, self.ap_id, 'b') or f"{blocklist_base()}/b/{self.machine_name}"
 
     def is_local(self):
         # blocklists are named on the primary domain; a bare prefix test would take a lookalike host for it
@@ -5496,9 +5502,8 @@ class Feed(db.Model):
         return retval.lower()
 
     def public_url(self):
-        result = self.ap_public_url if self.ap_public_url else \
+        return _linkable(self.ap_public_url, self.ap_id, 'f') or \
             f"{storefront.domain_base_url(self.home_domain())}/f/{self.name}"
-        return result
 
     def is_local(self):
         return self.ap_id is None or is_local_url(self.profile_id())

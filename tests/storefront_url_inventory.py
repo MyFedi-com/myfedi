@@ -97,6 +97,7 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
         'File.local_path_for_url': 2,
         'Post.generate_slug': 1,
         'User.encode_jwt_token': 1,
+        '_linkable': 1,   # stands in for an actor's address in public_url(), which federation also sends as its id
         'is_local_url': 1,
         'media_local_path': 1,
     },

@@ -195,11 +195,73 @@ class TestFigures:
         db.session.commit()
         assert built(app, memes).posts == 1
 
-    def test_comments_add_up(self, app, memes):
-        for number, community in enumerate(memes, start=1):
-            community.post_reply_count = number
-        db.session.commit()
+    def test_comments_add_up_without_deleted_ones(self, app, memes, world):  # noqa: F811
+        posts = [make_post(community, world, f'https://a.example/post/{number}') for number, community in enumerate(memes)]
+        replies = [make_post_reply(post, world) for number, post in enumerate(posts) for _ in range(number + 1)]
         assert built(app, memes).comments == 6
+        replies[0].deleted = True         # the only one on its post
+        posts[-1].deleted = True          # the three on this one go with it
+        db.session.commit()
+        assert built(app, memes).comments == 2
+
+    @pytest.mark.parametrize('values, signed_out, signed_in', [
+        ({'local_only': True}, 1, 2), ({'visibility': 'followers'}, 1, 1), ({'visibility': 'unlisted'}, 1, 1),
+        ({'nsfw': True}, 1, 2), ({'nsfl': True}, 1, 2)], ids=lambda value: str(value))
+    def test_what_a_reader_is_never_shown_is_in_no_figure(self, app, memes, world, site, real_cache, values,  # noqa: F811
+                                                          signed_out, signed_in):
+        site.enable_nsfw = site.enable_nsfl = True
+        posts = [make_post(memes[0], make_user(local_instance(), name, local=True), f'https://a.example/post/{name}')
+                 for name in ('ann', 'bob')]
+        for post in posts:
+            make_post_reply(post, post.author)
+        for key, value in values.items():
+            setattr(posts[1], key, value)
+        db.session.add(PostVote(user_id=world.id, author_id=posts[1].user_id, post_id=posts[1].id, effect=1))
+        db.session.commit()
+
+        for reader, shown in ((None, signed_out), (world, signed_in)):   # each has figures of their own in the cache
+            page = built(app, memes, reader)
+            people = 1 if shown == 1 else 3   # with the one who voted on the second post
+            assert (page.posts, page.comments, page.active_weekly, page.active_monthly) == (shown, shown, people, people)
+
+    @pytest.mark.parametrize('column, value', [('local_only', True), ('nsfw', True), ('visibility', 'followers')])
+    def test_a_comment_a_reader_is_never_shown_is_in_no_figure(self, app, memes, world, site, column, value):  # noqa: F811
+        site.enable_nsfw = True
+        post = make_post(memes[0], world, 'https://a.example/post/1')
+        reply = make_post_reply(post, make_user(local_instance(), 'ann', local=True))
+        setattr(reply, column, value)
+        voter = make_user(local_instance(), 'bob', local=True)
+        db.session.add(PostReplyVote(user_id=voter.id, author_id=reply.user_id, post_reply_id=reply.id, effect=1))
+        db.session.commit()
+        page = built(app, memes)
+        assert (page.posts, page.comments, page.active_weekly) == (1, 0, 1)
+
+    def test_the_content_warning_shows_nsfw_to_signed_out_readers(self, app, memes, world, site, monkeypatch):  # noqa: F811
+        site.enable_nsfw = True
+        make_post(memes[0], world, 'https://a.example/post/1').nsfw = True
+        db.session.commit()
+        assert built(app, memes).posts == 0
+        monkeypatch.setitem(app.config, 'CONTENT_WARNING', True)
+        assert built(app, memes).posts == 1
+
+    @pytest.mark.parametrize('mark', ['nsfw', 'nsfl'])
+    def test_a_community_this_domain_does_not_show_is_no_member(self, app, memes, world, site, mark):  # noqa: F811
+        world.hide_nsfw = world.hide_nsfl = 0
+        setattr(memes[1], mark, True)
+        db.session.commit()
+
+        def members():
+            context = as_user(app, world)
+            try:
+                return [member.id for member in merged_view_members('memes')]
+            finally:
+                context.pop()
+        setattr(site, f'enable_{mark}', True)
+        db.session.commit()
+        assert members() == [member.id for member in memes]
+        setattr(site, f'enable_{mark}', False)
+        db.session.commit()
+        assert members() == [memes[0].id, memes[2].id]
 
     def test_what_a_reader_may_not_see_changes_nothing(self, app, memes, world):  # noqa: F811
         memes[2].private = True
@@ -425,6 +487,14 @@ class TestSharedNames:
         other.private = True
         db.session.commit()
         assert not self.shared(app, None, ours)
+
+    def test_our_own_private_namesake_is_told_of_to_its_members_only(self, app, world):  # noqa: F811
+        ours, other = make_community('tea'), remote_community('tea', 'a.example')
+        ours.private = True
+        db.session.commit()
+        assert not self.shared(app, None, other) and not self.shared(app, world, other)
+        join(world, ours)
+        assert self.shared(app, world, other)
 
 
 @pytest.mark.usefixtures('look')
