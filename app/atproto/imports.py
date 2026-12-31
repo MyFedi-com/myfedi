@@ -9,7 +9,8 @@ They come from the stream (app.atproto.ingest) or, when it may not replay them, 
 account's own server and takes only what was written since the member switched this on (`import_since`).
 
 A record PieFed wrote itself is never brought back: its copy row names it (`remote_id`, or `progress.rkey` while the
-copy is being made), and an identity's other records have rows of their own.
+copy is being made), and an identity's other records have rows of their own. Its key is kept after the post and that row
+are purged (AtprotoOwnPost), as is that of a post brought in, so neither comes back.
 """
 import contextlib
 from datetime import datetime, timezone
@@ -28,7 +29,7 @@ from app.connections import ServiceError
 from app.connections.http import call
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_LINK, SRC_API
 from app.models import Language, Post, Site
-from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
+from app.tables.connections import AtprotoOwnPost, AtprotoRecord, SocialConnection, SocialCrosspost
 from app.shared.post import delete_post, make_post
 from app.utils import Authorised, get_task_session, patch_db_session
 
@@ -47,12 +48,16 @@ def importing(did: str) -> SocialConnection | None:
 
 
 def made_here(did: str, rkey: str) -> bool:
-    """A record PieFed wrote: a copy (made, or being made under this key), or an identity's record."""
+    """A record PieFed wrote or brought in already: a copy (made, or being made under this key), an identity's record, or
+    one whose post here is gone."""
     uri = f'at://{did}/{POST}/{rkey}'
     if SocialCrosspost.query.filter_by(remote_id=uri).first() is not None or \
             AtprotoRecord.query.filter_by(uri=uri, direction='out').first() is not None:
         return True
     connections = db.session.query(SocialConnection.id).filter_by(service='bluesky', remote_id=did)
+    if AtprotoOwnPost.query.filter(AtprotoOwnPost.connection_id.in_(connections),
+                                   AtprotoOwnPost.rkey == rkey).first() is not None:
+        return True
     return SocialCrosspost.query.filter(SocialCrosspost.connection_id.in_(connections),
                                         SocialCrosspost.progress['rkey'].as_string() == rkey).first() is not None
 
@@ -124,6 +129,7 @@ def _bring_in(connection: SocialConnection, did: str, rkey: str, record: dict) -
     db.session.add(SocialCrosspost(post_id=post.id, connection_id=connection.id, service='bluesky',
                                    variant=connection.variant, state='sent', remote_id=uri, remote_url=web_url(uri),
                                    progress={'imported': True}))
+    db.session.merge(AtprotoOwnPost(connection_id=connection.id, rkey=rkey))
     db.session.commit()
     return post
 

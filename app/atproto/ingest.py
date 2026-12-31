@@ -31,7 +31,7 @@ from app.connections.http import call
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST
 from app.local_only import refuses_remote_contact
 from app.models import Notification, Post, PostReply, User, UserFollower
-from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
+from app.tables.connections import AtprotoActorPost, AtprotoRecord, SocialConnection, SocialCrosspost
 from app.utils import can_upvote, get_task_session, instance_banned, patch_db_session
 
 POST, REPOST = 'app.bsky.feed.post', 'app.bsky.feed.repost'
@@ -281,6 +281,7 @@ def post(did: str, rkey: str, record: dict, cid=None, hops: int = MAX_HOPS):
     if isinstance(made, Post):
         made.nsfw = made.nsfw or bool(labels & NSFW)
         made.nsfl = made.nsfl or bool(labels & NSFL)
+        db.session.merge(AtprotoActorPost(user_id=user.id, rkey=rkey))
         db.session.commit()
         _keep(uri, cid, did, POST, post_id=made.id)
     else:
@@ -410,8 +411,8 @@ def delete(did: str, collection: str, rkey: str) -> bool:
 
 
 def backfill(user: User, limit: int) -> int:
-    """The actor's latest posts that answer nobody, read from its PDS when someone here first follows it. How many were
-    taken."""
+    """The actor's latest posts that answer nobody, read from its PDS when someone here first follows it and whenever the
+    stream may have missed some. One taken before and purged here since stays gone. How many were taken."""
     did = actors.did_of(user)
     pds = pds_of(did_document(did))
     answer = call('GET', f'{pds}/xrpc/com.atproto.repo.listRecords',
@@ -422,7 +423,10 @@ def backfill(user: User, limit: int) -> int:
         uri = item.get('uri') if isinstance(item, dict) else None
         if not isinstance(value, dict) or value.get('reply') or not isinstance(uri, str):
             continue
-        taken += post(did, uri.rsplit('/', 1)[-1], value, item.get('cid')) is not None
+        rkey = uri.rsplit('/', 1)[-1]
+        if stored(uri) is None and db.session.get(AtprotoActorPost, (user.id, rkey)) is not None:
+            continue
+        taken += post(did, rkey, value, item.get('cid')) is not None
     return taken
 
 

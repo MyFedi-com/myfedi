@@ -13,6 +13,7 @@ from app.activitypub.util import find_microblogging_community
 from app.atproto import actors, ingest
 from app.connections import Permanent
 from app.connections.tokens import seal_tokens
+from app.shared.post import purge_post
 from app.models import Instance, Post, PostBoost, PostReply, User, UserFollower
 from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.shared.new_content import new_reply
@@ -428,6 +429,19 @@ def test_backfill_takes_posts_that_answer_nobody(inbound):
         {'uri': f'at://{inbound.bob}/{POST}/3k1', 'value': note('one')}, 'odd', {'uri': 3, 'value': {}},
         {'uri': f'at://{inbound.bob}/{POST}/3k2', 'value': note('two', reply={'parent': {'uri': 'at://x/y/z'}})}]})
     assert ingest.backfill(bob(inbound), 20) == 1
+
+
+def test_a_purged_post_is_not_backfilled_again(inbound):
+    """A moderator's removal must hold when the account's latest posts are read again; a post still here is only counted.
+    """
+    for rkey in ('3k1', '3k2'):
+        inbound.pds.put(inbound.bob, POST, rkey, note(rkey))
+    user = bob(inbound)
+    assert ingest.backfill(user, 20) == 2
+    purged = ingest.stored(f'at://{inbound.bob}/{POST}/3k1')
+    purge_post(purged)
+    assert ingest.backfill(user, 20) == 1
+    assert ingest.stored(f'at://{inbound.bob}/{POST}/3k1') is None and Post.query.filter_by(user_id=user.id).count() == 1
 
 
 def test_events(inbound, monkeypatch):

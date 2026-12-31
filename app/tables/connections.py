@@ -87,6 +87,24 @@ class AtprotoRecord(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
 
+class AtprotoOwnPost(db.Model):
+    """The key of a post in a member's Bluesky account that PieFed wrote there or brought in from there. It outlives the
+    post here, whose copy row goes when the post is purged: one Bluesky would not delete must not come in again
+    (app.atproto.imports). It goes with the connection."""
+    __tablename__ = 'atproto_own_post'
+    connection_id = db.Column(db.Integer, db.ForeignKey('social_connection.id', ondelete='CASCADE'), primary_key=True)
+    rkey = db.Column(db.String(64), primary_key=True)
+
+
+class AtprotoActorPost(db.Model):
+    """The key of a post taken from a Bluesky account someone here follows. Like AtprotoOwnPost it outlives the post,
+    whose `atproto_record` row goes when it is purged, so that reading the account's latest posts again does not bring
+    back what was removed here (app.atproto.ingest). It goes with the account's user row."""
+    __tablename__ = 'atproto_actor_post'
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    rkey = db.Column(db.String(64), primary_key=True)
+
+
 class AtprotoCursor(db.Model):
     """Where the Jetstream consumer is in the stream: one row, its `seq`."""
     __tablename__ = 'atproto_cursor'

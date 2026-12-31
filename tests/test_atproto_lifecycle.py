@@ -15,11 +15,12 @@ import pytest
 from app import db
 from app.clock import utcnow
 from app.atproto import actors, identity, imports, ingest, jetstream, lifecycle
-from app.connections import bluesky_hosted as hosted
+from app.connections import bluesky_hosted as hosted, dispatch
 from app.connections.tokens import REAUTH, seal_tokens
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_LINK
+from app.shared.post import purge_post
 from app.models import Notification, Post, PostReply, User, UserFollower
-from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
+from app.tables.connections import AtprotoActorPost, AtprotoOwnPost, AtprotoRecord, SocialConnection, SocialCrosspost
 from tests.atproto_fake import plc
 from tests.factories import make_site
 from tests.shared_fixtures.atproto import a_hosted, a_microblog
@@ -427,6 +428,41 @@ def test_no_catch_up_without_the_import_or_its_date(missed):
     assert 'com.atproto.repo.listRecords' not in missed.pds.calls and brought_in(missed) == []
 
 
+@pytest.mark.parametrize('brought', [True, False])
+def test_a_purged_post_does_not_come_back(missed, brought):
+    """Bluesky may refuse the delete, and the purge takes the copy's row: whether the post was brought in from there or
+    sent there from here, a catch-up must not publish again what was removed.
+    """
+    if brought:
+        missed.wrote('3k1', 13)
+        assert imports.catch_up(missed.me, 10) == 1
+        post = Post.query.filter_by(user_id=missed.author.id).one()
+    else:
+        post = a_microblog(missed)
+        db.session.add(SocialCrosspost(post_id=post.id, connection_id=missed.identity.id, service='bluesky',
+                                       state='queued', next_attempt_at=utcnow()))
+        db.session.commit()
+        dispatch.run(SocialCrosspost.query.one().id)
+    copy = SocialCrosspost.query.one()
+    uri = copy.remote_id
+    assert copy.state == 'sent' and uri in missed.pds.records
+    missed.pds.fail['com.atproto.repo.deleteRecord'] = httpx.Response(400, json={'error': 'InvalidRequest'})
+    post.deleted = True
+    dispatch.post_gone(post)
+    purge_post(post)
+    assert SocialCrosspost.query.count() == 0 and uri in missed.pds.records
+    assert imports.catch_up(missed.me, 10) == 0 and brought_in(missed) == []
+
+
+def test_the_keys_go_with_the_connection(missed):
+    missed.wrote('3k1', 13)
+    imports.catch_up(missed.me, 10)
+    assert AtprotoOwnPost.query.count() == 1
+    db.session.delete(missed.identity)
+    db.session.commit()
+    assert AtprotoOwnPost.query.count() == 0
+
+
 def test_a_post_another_worker_is_bringing_in_is_left_to_it(world):
     """The stream and a catch-up can carry the same post at once, and a member's post must not be published twice."""
     import app.extensions as app_pkg
@@ -474,6 +510,8 @@ def test_the_migration_counts_an_existing_import_from_the_upgrade(world):
                            remote_name='off', sealed_tokens='x')
     db.session.add(off)
     db.session.commit()
+    ingest.post(world.bob, '3kold', note())
+    bob_id = AtprotoActorPost.query.one().user_id
     on_id, off_id, before = world.identity.id, off.id, utcnow()
     db.session.close()  # no lock of this session's on the table the migration alters
     with db.engine.connect() as connection:
@@ -481,7 +519,10 @@ def test_the_migration_counts_an_existing_import_from_the_upgrade(world):
             migration.downgrade()
             assert 'import_since' not in {found['name'] for found in
                                           db.inspect(connection).get_columns('social_connection')}
+            assert not db.inspect(connection).has_table('atproto_own_post')
             migration.upgrade()
+        assert db.inspect(connection).has_table('atproto_own_post')
+        assert connection.execute(db.text('SELECT user_id, rkey FROM atproto_actor_post')).all() == [(bob_id, '3kold')]
         since = dict(connection.execute(db.text('SELECT id, import_since FROM social_connection')).all())
         assert since[off_id] is None and abs(since[on_id] - before) < timedelta(minutes=1)
         connection.rollback()

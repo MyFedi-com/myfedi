@@ -25,7 +25,7 @@ from app.connections.eligibility import DROP, refusal
 from app.connections.tokens import REAUTH, needs_reconnecting, open_tokens, usable_tokens
 from app.constants import NOTIF_DEFAULT, POST_STATUS_PUBLISHED
 from app.models import Notification, Post, User
-from app.tables.connections import SocialConnection, SocialCrosspost
+from app.tables.connections import AtprotoOwnPost, SocialConnection, SocialCrosspost
 from app.utils import get_task_session, patch_db_session
 
 MAX_ATTEMPTS = 5
@@ -434,9 +434,12 @@ def _processing(row: SocialCrosspost, work: str, pending: Pending, service) -> N
 
 
 def _keep(row_id: int, data: dict) -> None:
-    """Store a send's progress now, ahead of the call it guards (Progress.save)."""
+    """Store a send's progress now, ahead of the call it guards (Progress.save), and the key of a Bluesky copy for good
+    (AtprotoOwnPost)."""
     row = db.session.get(SocialCrosspost, row_id)
     row.progress = data
+    if row.service == 'bluesky' and data.get('rkey') and row.connection_id is not None:
+        db.session.merge(AtprotoOwnPost(connection_id=row.connection_id, rkey=data['rkey']))
     db.session.commit()
 
 

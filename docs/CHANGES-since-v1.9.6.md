@@ -2958,7 +2958,9 @@ choice, the owner ruled.
   Members' own accounts that bring their posts in are caught up too: the latest posts written there since the member
   switched that on (`social_connection.import_since`, migration `b8f3d6a2e9c4`; an import already on counts from the
   upgrade), oldest first. Both happen whenever there is no cursor to resume from, a restart included. A post that the
-  stream and a catch-up carry at once is brought in once.
+  stream and a catch-up carry at once is brought in once, and one whose post was purged here does not come back, even
+  if Bluesky would not delete it (`atproto_own_post` keeps the keys, as long as the connection). Nor does a purged post of a followed account
+  (`atproto_actor_post`).
 - **The bot challenge can ask a classifier, and send crawlers to a tarpit.** Optional: with
   `ANOOBIS_CLASSIFIER_URL` set, each signed-out request to a guarded page is classed by an external service as
   likely-human (challenged), likely-legitimate-bot (served) or likely-malicious (redirected to `ANOOBIS_TARPIT_URL`,
