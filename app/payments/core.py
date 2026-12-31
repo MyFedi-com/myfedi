@@ -25,7 +25,7 @@ from app.payments.adapters import adapter_for
 from app.payments.credits import drop_reserved, settle_credit, source_refunded, use_up_lower
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end, end_now
-from app.payments.holding import PERIOD_DAYS, held_end, held_in, held_until, starts_after, waits_too_long
+from app.payments.holding import PERIOD_DAYS, SAME_CHECKOUT, capped, held_end, held_in, held_until, starts_after, waits_too_long
 from app.payments.refunds import RefundDue, refund_due, settled_payment, tell_refund_due
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
@@ -144,6 +144,7 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     payment = Payment.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
     if payment is None:
         return []
+    bought = _bought_with(payment)
     payment.status = 'refunded'
     payment.settled_at = utcnow()
     user = db.session.get(User, payment.user_id) if payment.user_id else None
@@ -155,14 +156,50 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
         return []
     db.session.flush()
     source_refunded(user, payment)
+    if bought is not None:
+        _pull_back(bought, offer)
     held = MemberSubscription.query.filter_by(user_id=user.id, offer_id=offer.id, provider_kind=kind, status='active') \
         .order_by((MemberSubscription.provider_reference == event.reference).desc(), MemberSubscription.id.desc()).first()
+    if bought is not None and bought.current_period_end is not None and bought.status != 'active':
+        held = None   # a prepaid period that a later one followed: that one has a payment of its own
     if held is None:
         return _end_unfounded(user, offer.offer_group)
     told += withdraw_rewards(held)
     end_now(held)
     db.session.flush()
     return [(kind, held.provider_reference), *_end_unfounded(user, offer.offer_group)]
+
+
+def _bought_with(payment: Payment) -> MemberSubscription | None:
+    """The subscription `payment` paid for, ended or not: a prepaid period by its reference, else the newest to its offer
+    that had begun by then."""
+    rows = MemberSubscription.query.filter_by(user_id=payment.user_id, offer_id=payment.offer_id,
+                                              provider_kind=payment.provider_kind)
+    return rows.filter_by(provider_reference=payment.provider_reference).first() or \
+        rows.filter(MemberSubscription.created_at <= payment.created_at + SAME_CHECKOUT) \
+        .order_by(MemberSubscription.id.desc()).first()
+
+
+def _pull_back(refunded: MemberSubscription, offer: Offer) -> None:
+    """Prepaid and free periods added after `refunded` was bought start when its time runs out. That time is no longer
+    paid for, so they start and end that much sooner, each as long as before. Call it before `refunded` is ended, in the
+    caller's transaction."""
+    through = refunded.current_period_end or refunded.renews_at
+    if through is None:
+        return
+    now, end = utcnow(), capped(refunded, through)
+    begins = through - timedelta(days=PERIOD_DAYS.get(offer.interval, 0)) if refunded.current_period_end else now
+    unused = end - max(now, begins)
+    if unused <= timedelta(0):
+        return
+    for row, _offer in db.session.execute(
+            db.select(MemberSubscription, Offer).join(Offer, MemberSubscription.offer_id == Offer.id)
+            .where(MemberSubscription.user_id == refunded.user_id, Offer.offer_group == offer.offer_group,
+                   MemberSubscription.id > refunded.id, MemberSubscription.current_period_end > end)):
+        row.current_period_end -= unused
+        if row.ends_at is not None and row.ends_at > end:
+            row.ends_at -= unused
+    db.session.flush()
 
 
 def _end_unfounded(user: User, group: str) -> list:
@@ -386,9 +423,11 @@ def end_refunded(subscription: MemberSubscription) -> None:
         db.session.flush()
         source_refunded(user, payment)
     told = withdraw_rewards(subscription)
+    offer = _row(Offer, subscription.offer_id)
+    if offer is not None:
+        _pull_back(subscription, offer)
     end_now(subscription)
     db.session.flush()
-    offer = _row(Offer, subscription.offer_id)
     unfounded = _end_unfounded(user, offer.offer_group) if offer is not None else []
     db.session.flush()
     refresh_donor(user)

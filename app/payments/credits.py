@@ -165,11 +165,22 @@ def source_refunded(user: User, payment: Payment) -> None:
     that much less, so that the time is not paid back again with the higher tier's refund. In the caller's
     transaction."""
     drop_reserved(user)
-    for credit in TierCredit.query.filter_by(user_id=user.id):
-        taken = (credit.sources or {}).get(str(payment.id), 0)
-        if taken:
-            credit.amount_minor -= taken
-            credit.sources = {key: minor for key, minor in credit.sources.items() if key != str(payment.id)}
+    _shrink(TierCredit.query.filter_by(user_id=user.id).order_by(TierCredit.id).all(), payment.id, 0, 1)
+
+
+def _shrink(credits: list[TierCredit], payment_id: int, now_worth: int, was_worth: int) -> None:
+    """The payment is worth `now_worth` in every `was_worth` of before: so is what each credit took from it, and in turn
+    what a later credit took from the payment that credit went into (two moves up)."""
+    for credit in credits:
+        taken = (credit.sources or {}).get(str(payment_id), 0)
+        lost = taken - taken * now_worth // was_worth
+        if lost:
+            into = db.session.get(Payment, credit.payment_id)
+            before = value_of(into)
+            credit.amount_minor -= lost
+            credit.sources = {**credit.sources, str(payment_id): taken - lost}
+            db.session.flush()
+            _shrink(credits, into.id, value_of(into), before)
 
 
 def use_up_lower(user: User, offer: Offer, reference: str) -> None:

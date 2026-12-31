@@ -68,7 +68,7 @@ class TestTheButton:
         body = shown(env, f'[checkout {env.tier.id}]')
         token = body.split('name="csrf_token" value="')[1].split('"')[0]
         monkeypatch.setattr('app.payments.adapters.stripe_adapter.StripeAdapter.checkout',
-                            lambda self, offer, user, success, failure, discount=None: 'https://checkout.example/s')
+                            lambda self, offer, user, success, failure, discount=None, credit_minor=0: 'https://checkout.example/s')
         answer = env.client.post(f'/donations/checkout/{env.tier.id}', data={'csrf_token': token})
         assert answer.status_code == 200 and pay_link(answer) == 'https://checkout.example/s'
 

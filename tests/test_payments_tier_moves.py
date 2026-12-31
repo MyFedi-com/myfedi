@@ -434,7 +434,7 @@ class TestWhatARefundTakesWithIt:
         credit = TierCredit.query.one()
         before, taken = credit.amount_minor, credit.sources[str(Payment.query.filter_by(provider_reference='first').one().id)]
         self.refund(env, 'reported', first)
-        assert 95 <= taken <= 100 and credit.amount_minor == before - taken and len(credit.sources) == 1
+        assert 95 <= taken <= 100 and credit.amount_minor == before - taken == sum(credit.sources.values())
 
     def test_free_time_funds_no_credit_and_another_refund_leaves_it_alone(self, env):
         holds(env, env.one_month, 45, reference='gift:1', paid=False, provider_kind='gift')
@@ -445,6 +445,56 @@ class TestWhatARefundTakesWithIt:
         assert credit.sources == {str(source.id): credit.amount_minor}
         self.refund(env, 'reported', new)
         assert credit.amount_minor == sum(credit.sources.values()) > 0
+
+    def test_a_credit_made_of_that_one_shrinks_in_step(self, env):
+        """One to Two to Three, all paid in full; then One's payment is refunded. What it put into Two had all gone on
+        into Three, as Two was not yet used."""
+        first = holds(env, env.one_month_btc, 29, reference='first')
+        buys(env, env.two_month_btc, 1500 - reserve_credit(env.member, env.two_month_btc, 1500).credit_minor, 'two')
+        buys(env, env.three_month_btc, 10000 - reserve_credit(env.member, env.three_month_btc, 10000).credit_minor, 'three')
+        into_two, into_three = TierCredit.query.order_by(TierCredit.id)
+        put_in, before = into_two.amount_minor, into_three.amount_minor
+        self.refund(env, 'reported', first)
+        assert into_two.amount_minor == 0
+        assert put_in - 3 <= before - into_three.amount_minor <= put_in + 3
+
+    @pytest.mark.parametrize('how', ['reported', 'by_an_admin'])
+    def test_a_bitcoin_period_queued_behind_it_starts_now(self, env, how):
+        old = holds(env, env.three_year, 335)
+        queued = buys(env, env.two_month_btc, 1500)
+        assert queued.current_period_end > utcnow() + timedelta(days=360)
+        self.refund(env, how, old)
+        left = queued.current_period_end - utcnow()
+        assert queued.status == 'active' and timedelta(days=29, hours=23) < left <= timedelta(days=30)
+
+    def test_free_time_queued_behind_it_does_too_and_keeps_its_length(self, env):
+        old = holds(env, env.three_month, 20)
+        gift = holds(env, env.three_month, 80, reference='gift:1', paid=False, provider_kind='gift',
+                     ends_at=utcnow() + timedelta(days=80))
+        self.refund(env, 'reported', old)
+        assert timedelta(days=59, hours=23) < gift.current_period_end - utcnow() <= timedelta(days=60)
+        assert abs(gift.ends_at - gift.current_period_end) < timedelta(minutes=1)
+
+    def test_the_first_of_two_bitcoin_periods_leaves_the_second(self, env):
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        second = buys(env, env.two_month_btc, 1500, 'second')
+        self.refund(env, 'reported', first)
+        assert second.status == 'active'
+        assert timedelta(days=29, hours=23) < second.current_period_end - utcnow() <= timedelta(days=30)
+
+    def test_a_migrated_plan_with_no_offer_just_ends(self, env):
+        old = holds(env, env.one_month, 20, paid=False, offer_id=None)
+        self.refund(env, 'by_an_admin', old)
+        assert old.status == 'ended'
+
+    @pytest.mark.parametrize('values', [{'renews_at': None}, {'ends_at': utcnow() - timedelta(hours=1)}],
+                             ids=['no_dates', 'spent'])
+    def test_one_with_no_time_left_moves_nothing(self, env, values):
+        old = holds(env, env.three_month, 20, **values)
+        gift = holds(env, env.three_month, 80, reference='gift:1', paid=False, provider_kind='gift')
+        end = gift.current_period_end
+        self.refund(env, 'reported', old)
+        assert gift.current_period_end == end
 
     def test_a_credit_over_the_price_names_only_what_it_took(self, env):
         holds(env, env.two_year_btc, 100, reference='first', status='ended')
