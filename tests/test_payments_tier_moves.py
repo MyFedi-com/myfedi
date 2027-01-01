@@ -493,8 +493,9 @@ class TestWhatARefundTakesWithIt:
 
     def test_free_time_queued_behind_it_does_too_and_keeps_its_length(self, env):
         old = holds(env, env.three_month, 20)
+        end = old.renews_at + timedelta(days=60)
         gift = holds(env, env.three_month, 80, reference='gift:1', paid=False, provider_kind='gift',
-                     ends_at=utcnow() + timedelta(days=80))
+                     current_period_end=end, ends_at=end)
         self.refund(env, 'reported', old)
         assert timedelta(days=59, hours=23) < gift.current_period_end - utcnow() <= timedelta(days=60)
         assert abs(gift.ends_at - gift.current_period_end) < timedelta(minutes=1)
@@ -658,7 +659,8 @@ class TestWhatARefundGivesBack:
     def test_a_reward_does_not_outlive_the_refunded_period_it_followed(self, env):
         """The reward and the period it followed are both replaced; then that period is refunded, and the later one."""
         first = buys(env, env.two_month_btc, 1500, 'first')
-        reward = holds(env, env.two_month_btc, 60, reference='reward:1', paid=False, provider_kind='reward')
+        reward = holds(env, env.two_month_btc, 60, reference='reward:1', paid=False, provider_kind='reward',
+                       current_period_end=first.current_period_end + timedelta(days=30))
         second = buys(env, env.two_month_btc, 1500, 'second')
         assert 89.9 < self.days_left(env) <= 90 and reward.replaced_by_id == second.id
         with patch('app.payments.core.tell') as told:
