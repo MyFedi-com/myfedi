@@ -8,7 +8,7 @@ import unicodedata
 
 import httpx
 from flask_babel import _
-from PIL import Image, ImageOps
+from PIL import Image
 
 from app.extensions import httpx_client
 from app.connections import Permanent, ServiceError, Transient
@@ -16,6 +16,7 @@ from app.connections.http import call
 from app.models import File
 from app.models import media_local_path
 from app.pinned_http import fetch_deadline
+from app.utils import upright
 
 ZERO_WIDTH_JOINERS = (chr(0x200D), chr(0xFE0F))
 MARKDOWN_LINK = re.compile(r'!?\[([^\]]*)\]\((https?://[^)\s]+)\)')
@@ -72,7 +73,7 @@ def as_jpeg(data: bytes, max_bytes: int, max_side: int) -> tuple[bytes, int, int
     """The picture as a JPEG of at most `max_bytes` and `max_side` pixels a side, with its width and height; None
     when it is no picture, or will not fit."""
     try:
-        image = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+        image = upright(Image.open(io.BytesIO(data)))
     except Exception:
         return None
     image = image.convert('RGB')

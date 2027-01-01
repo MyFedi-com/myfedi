@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 import boto3
-from PIL import Image, ImageOps
+from PIL import Image
 from flask import current_app
 from pillow_heif import register_heif_opener
 from sqlalchemy import text
@@ -15,7 +15,7 @@ from app.image_shrinker import too_large_to_store
 from app.models import File, User, user_file
 from app.media_paths import served_path
 from app.storefront import acting_domain, canonical_link, link_on
-from app.utils import gibberish, ensure_directory_exists, is_video_url, store_files_in_s3, guess_mime_type, sanitize_svg, \
+from app.utils import gibberish, upright, ensure_directory_exists, is_video_url, store_files_in_s3, guess_mime_type, sanitize_svg, \
     save_image_without_metadata
 
 
@@ -129,7 +129,7 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
 
     if not final_place.endswith('.svg') and not final_place.endswith('.gif') and not is_video_url(final_place):
         img = open_uploaded_image(final_place, allowed_extensions)
-        img = ImageOps.exif_transpose(img)
+        img = upright(img)
         img = img.convert('RGB' if (image_format == 'JPEG' or final_ext in ['.jpg', '.jpeg', '.mpo']) else 'RGBA')
         img.thumbnail((image_max_dimension, image_max_dimension), resample=Image.LANCZOS)
 

@@ -7,7 +7,7 @@ import io
 import os
 
 from flask import abort, current_app, send_file
-from PIL import Image, ImageOps
+from PIL import Image
 from pillow_heif import register_heif_opener
 
 from app.extensions import db
@@ -15,7 +15,7 @@ from app.jpeg import needs_jpeg
 from app.main import bp
 from app.models import File
 from app.media_paths import jpeg_rendition_path, s3_key_from_url
-from app.utils import save_image_without_metadata, store_files_in_s3
+from app.utils import save_image_without_metadata, store_files_in_s3, upright
 from app.s3_files import read_from_s3
 
 MAX_DIMENSION = 5000   # Pixelfed refuses an attachment wider or taller (Helpers.php:182 at v0.15.2)
@@ -65,7 +65,7 @@ def write_jpeg(original: bytes, path: str) -> None:
     """Convert `original` to a JPEG at `path`: upright, transparency flattened onto white, no side over MAX_DIMENSION,
     no metadata. Written beside `path` and renamed into place, so a concurrent request never reads half a file."""
     register_heif_opener()
-    image = ImageOps.exif_transpose(Image.open(io.BytesIO(original)))
+    image = upright(Image.open(io.BytesIO(original)))
     if image.mode in ('RGBA', 'LA') or (image.mode == 'P' and 'transparency' in image.info):
         rgba = image.convert('RGBA')
         flat = Image.new('RGB', rgba.size, (255, 255, 255))

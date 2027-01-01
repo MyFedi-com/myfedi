@@ -21,13 +21,13 @@ import io
 import os
 
 import PIL
-from PIL import Image, ImageOps
+from PIL import Image
 import pillow_heif
 from pillow_heif import register_heif_opener
 
 from app.community.util import allowed_extensions
 from app.constants import IMAGE_PIXEL_CAP, REMOTE_THUMBNAIL_PIXEL_CAP
-from app.utils import IMAGE_METADATA_KEYS, allowed_thumbnail_extensions, inspect_image_c2pa, \
+from app.utils import IMAGE_METADATA_KEYS, allowed_thumbnail_extensions, upright, inspect_image_c2pa, \
     refuse_over_remote_thumbnail_cap, save_image_without_metadata, scale_gif, to_srgb
 from config import Config
 from tests.fuzz.targets._target import Target
@@ -169,7 +169,7 @@ def check_upload_decode(data: bytes) -> None:
     if img is None:
         return
     assert img.format in ACCEPTED_FORMATS, f'the format check let {img.format} through'
-    img = ImageOps.exif_transpose(img)
+    img = upright(img)
     rgb = image_format == 'JPEG' or ext in RGB_EXTENSIONS
     if srgb and rgb:  # process_upload converts its JPEG arm plainly
         img = to_srgb(img)
@@ -256,7 +256,7 @@ def check_icon_banner_decode(data: bytes) -> None:
     if path == 1:
         _refused(_icon_gif, image, img)
         return
-    img = ImageOps.exif_transpose(img)
+    img = upright(img)
     if path == 0:
         _two_sizes(img, ext, image_format, thumbnail_format, (250, 250), (40, 40), 'icon')
     else:
@@ -279,7 +279,7 @@ def check_remote_thumbnail_decode(data: bytes) -> None:
         with _open(image) as img:
             refuse_over_remote_thumbnail_cap(img)
             frames = getattr(img, 'n_frames', 1)
-            img = ImageOps.exif_transpose(img)
+            img = upright(img)
             rgb = medium_format == 'JPEG' or final_ext in ['.jpg', '.jpeg']
             img = _within_cap(img.convert('RGB' if rgb else 'RGBA'))
             fmt = medium_format.upper() if medium_format else _format_of(final_ext)

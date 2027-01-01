@@ -25,7 +25,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from flask import current_app
 from sqlalchemy import and_, or_, select, text
 from flask_babel import force_locale, gettext
-from PIL import Image, ImageOps
+from PIL import Image
 
 from app.extensions import celery, db
 from app.shared.post_images import make_image_sizes, make_image_sizes_async
@@ -45,7 +45,7 @@ from app.shared.media import (COPY, FRAME, MEDIA_DIRECTORY, NEW, can_upload_medi
                               upload_byte_limit, video_thumbnail_kind, video_thumbnails_enabled, with_media, youtube_thumbnail_url)
 from app.shared.tasks import task_selector
 from app.shared.tasks.s3 import delete_from_s3
-from app.utils import can_create_post, ensure_directory_exists, get_recipient_language, get_setting, get_task_session, \
+from app.utils import can_create_post, upright, ensure_directory_exists, get_recipient_language, get_setting, get_task_session, \
     gibberish, guess_mime_type, is_invalid_get_request_uri, patch_db_session, save_image_without_metadata, \
     shorten_string, store_files_in_s3, to_srgb, user_banned_from_community
 from app.s3_files import download_from_s3, upload_file_to_s3
@@ -330,7 +330,7 @@ def _save_thumbnail_image(frame, written, max_dimension=None) -> tuple:
     extension = '.jpg' if image_format == 'JPEG' else '.' + image_format.lower()
     image_place = f'{directory}/{name}{extension}'
     with Image.open(frame) as img:
-        img = ImageOps.exif_transpose(img)
+        img = upright(img)
         img = to_srgb(img) if image_format == 'JPEG' else img.convert('RGBA')
         img.thumbnail((max_dimension, max_dimension), resample=Image.LANCZOS)
         written.append(image_place)

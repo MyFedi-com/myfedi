@@ -74,7 +74,7 @@ from app import plain_names  # its names are read at call time, as it imports th
 from app.visibility import OPEN_VISIBILITIES, listable_sql
 from app.constants import *
 import re
-from PIL import Image, ImageOps, ImageCms, ImageDraw, ImageFont
+from PIL import ExifTags, Image, ImageOps, ImageCms, ImageDraw, ImageFont
 from py_svg_hush import filter_svg
 
 from captcha import audio as captcha_audio
@@ -3860,7 +3860,7 @@ def url_to_thumbnail_file(filename) -> File:
                 try:
                     with Image.open(temp_file_path) as img:
                         refuse_over_remote_thumbnail_cap(img)
-                        img = ImageOps.exif_transpose(img)
+                        img = upright(img)
                         img = img.convert('RGB' if (medium_image_format == 'JPEG' or final_ext in ['.jpg', '.jpeg']) else 'RGBA')
 
                         # Create 170px thumbnail
@@ -6113,6 +6113,28 @@ def save_image_without_metadata(img: Image.Image, fp, **kwargs) -> None:
     img.save(fp, **kwargs)
 
 
+def upright(img: Image.Image) -> Image.Image:
+    """`img` turned as its EXIF says, for every upload and peer's image that is re-encoded: in place of
+    ImageOps.exif_transpose, which raises on EXIF it cannot read or write back, though the picture is good. That EXIF is
+    dropped, all but a readable orientation; without one the picture is taken to be upright. Pixels that cannot be
+    decoded still raise."""
+    img.load()
+    try:
+        return ImageOps.exif_transpose(img)
+    except Exception:
+        try:
+            orientation = img.getexif().get(ExifTags.Base.Orientation)
+        except Exception:
+            orientation = None
+        for key in (*IMAGE_METADATA_KEYS, 'Raw profile type exif'):
+            img.info.pop(key, None)
+        if orientation in range(2, 9):
+            readable = Image.Exif()
+            readable[ExifTags.Base.Orientation] = orientation
+            img.info['exif'] = readable.tobytes()
+        return ImageOps.exif_transpose(img)
+
+
 def to_srgb(im: Image.Image, assume="sRGB"):
     """ Convert a jpeg to sRGB, from other color profiles like CMYK. Test with testing_data/sample-wonky.profile.jpg.
      See https://civitai.com/articles/18193 for background and the source of this code. """
@@ -6767,7 +6789,7 @@ def build_gallery_thumbnail(files: list[str], post, return_file_id=True):
 
                         try:
                             image = Image.open(io.BytesIO(source_image))
-                            pil_images.append(ImageOps.exif_transpose(image))
+                            pil_images.append(upright(image))
                         except Exception as e:
                             current_app.logger.info(f'Leaving {file} out of a gallery thumbnail: {e}')
         else:

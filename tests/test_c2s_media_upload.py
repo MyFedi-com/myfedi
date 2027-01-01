@@ -245,6 +245,14 @@ def test_a_body_larger_than_a_picture_is_refused_before_it_is_read(world, monkey
     assert File.query.count() == stored
 
 
+def test_a_picture_with_damaged_exif_is_taken(world):
+    content = io.BytesIO()
+    Image.new('RGB', (20, 10), 'orange').save(content, format='PNG', exif=b'Exif\0\0' + bytes(16))
+    content.seek(0)
+    response = _upload(world, content=content)
+    assert response.status_code == 201, response.get_data(as_text=True)
+
+
 def test_a_lower_limit_for_every_request_holds_here_too(world, app, monkeypatch):
     monkeypatch.setitem(app.config, 'IMAGE_SHRINKER_URL', 'http://shrinker.test:8080')
     monkeypatch.setitem(app.config, 'MAX_CONTENT_LENGTH', 1000)
