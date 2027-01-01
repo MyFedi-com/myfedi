@@ -332,6 +332,8 @@ def register_request_hooks(app):
         g.nonce = gibberish()
         g.locale = str(get_locale())
         g.low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
+        if request.blueprint == 'tls_check':   # asked by the web server: no site, account, signature or session
+            return None
         if request.path != '/inbox' and not request.path.startswith('/static/'):        # not on the shared inbox, to increase the chance of duplicate detection working
             load_site_globals()
             refusal = signed_fetch_refusal()   # secure mode: an unsigned ActivityPub fetch is refused

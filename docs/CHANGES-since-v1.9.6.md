@@ -2991,6 +2991,10 @@ choice, the owner ruled.
   On the sign-in and sign-up pages it is asked of every user agent, and any signal the classifier answers with
   (`signals`, for a client that does not say what it is, say) sends the client to the tarpit, counted under that signal.
   Protocol: `docs/anoobis-classifier.md`.
+- **Certificates for hosted domains.** `GET /tls-check?domain=<name>` tells the web server whether a name is a hosted
+  domain or its `www.`, so Caddy's on-demand TLS can fetch certificates for domains added in the admin with no change to
+  its configuration. `GET /tls-check/names` lists them, for a copy to use while the app is down. Both are 404 to a
+  request with `X-Forwarded-For`. Nothing changes until a web server is set up to ask: `docs/hosted-domain-certificates.md`.
 - **The bot challenge guards every page.** It used to guard only the views carrying `check_anoobis` (posts,
   communities, profiles, domains, topics, feeds, the modlog), so crawlers read the home page and its paging, the
   community and topic lists and CMS pages unchallenged. A `before_request` gate (`app/anoobis_gate.py`) now sends
