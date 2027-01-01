@@ -94,7 +94,8 @@ def runs(user, domain, permission='edit domain branding'):
 
 
 def actions(name):
-    return [(row.user_id, row.target_user_id, row.reason) for row in ModLog.query.filter_by(action=name)]
+    return [(row.user_id, row.target_user_id, row.reason)
+            for row in ModLog.query.filter_by(action=name).order_by(ModLog.id)]
 
 
 def refused(call, *args):
