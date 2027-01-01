@@ -16,6 +16,7 @@ from PIL import Image
 from pillow_heif import register_heif_opener
 from werkzeug.datastructures import FileStorage
 
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
 from app.shared.post import store_post_image
 from app.utils import save_image_without_metadata
 from tests.factories import make_community, make_instance, make_post, make_user
@@ -58,6 +59,11 @@ def test_an_image_is_stored_on_the_posts_domain(app, post):
 def test_a_type_not_allowed_is_refused(app, post):
     with pytest.raises(Exception, match='filetype not allowed'):
         store_post_image(post, upload('notes.txt', content=b'hello'))
+
+
+def test_an_image_over_the_size_cap_is_refused(app, post):
+    with pytest.raises(Exception, match='image is too large'):
+        store_post_image(post, upload('photo.png', content=b'x' * (MAX_IMAGE_UPLOAD_BYTES + 1)))
 
 
 def test_the_configured_format_quality_and_size_are_applied(app, post, monkeypatch):

@@ -530,6 +530,25 @@ def test_a_blank_url_line_creates_no_file(app, env):
     assert File.query.count() == 0
 
 
+def test_a_file_over_the_size_cap_is_named_too_large(app, env):
+    import io
+
+    from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
+
+    client, author, community = env
+    uploader = as_user(app, author)
+    token = csrf(app, uploader)
+    big = (io.BytesIO(b'x' * (MAX_IMAGE_UPLOAD_BYTES + 1)), 'big.png')
+    with patch('app.user.routes.flash') as flashed:
+        response = uploader.post('/user/files/upload',
+                                 data=upload_payload(token, file1=big, urls='https://example.com/one.png'),
+                                 content_type='multipart/form-data')
+    assert response.status_code == 302
+    assert [(str(call.args[0]), call.args[1]) for call in flashed.call_args_list] == \
+        [('big.png was not uploaded: it is too large.', 'error')]
+    assert [file.source_url for file in File.query.all()] == ['https://example.com/one.png']
+
+
 @pytest.mark.parametrize('content,name', [(b'not an image at all', 'photo.png'), (b'BM whatever', 'photo.bmp')],
                          ids=['undecodable', 'extension_not_allowed'])
 def test_a_file_that_is_not_an_accepted_image_is_flashed_not_a_500(app, env, monkeypatch, content, name):

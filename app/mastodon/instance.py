@@ -7,6 +7,7 @@ from app import webpush
 from app.extensions import db
 from app.branding import own_value
 from app.federation_urls import domain_site_name
+from app.image_cap import advertised_image_cap
 from app.shared.featured import MAX_FEATURED_TAGS
 from app.mastodon.entities import absolute
 from app.models import Language
@@ -52,7 +53,7 @@ def _configuration() -> dict:
         'accounts': {'max_featured_tags': MAX_FEATURED_TAGS, 'max_pinned_statuses': PINS_MAX},
         'statuses': {'max_characters': MAX_CHARACTERS, 'max_media_attachments': MAX_MEDIA_ATTACHMENTS,
                      'characters_reserved_per_url': 23},
-        'media_attachments': {'supported_mime_types': list(IMAGE_TYPES + VIDEO_TYPES), 'image_size_limit': size,
+        'media_attachments': {'supported_mime_types': list(IMAGE_TYPES + VIDEO_TYPES), 'image_size_limit': advertised_image_cap(),
                               'image_matrix_limit': 16777216, 'video_size_limit': size, 'video_frame_rate_limit': 60,
                               'video_matrix_limit': 2304000},
         'polls': {'max_options': 10, 'max_characters_per_option': 50, 'min_expiration': 300,

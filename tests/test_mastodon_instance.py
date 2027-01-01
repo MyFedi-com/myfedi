@@ -36,7 +36,8 @@ def test_v2_is_what_apps_need_to_log_in_and_compose(app, site):
     assert statuses['max_characters'] == 5000 and statuses['max_media_attachments'] == 4
     media = document['configuration']['media_attachments']
     assert 'image/jpeg' in media['supported_mime_types'] and 'video/mp4' in media['supported_mime_types']
-    assert media['image_size_limit'] == current_app.config['MAX_CONTENT_LENGTH']
+    assert media['image_size_limit'] == 10 * 1024 * 1024
+    assert media['video_size_limit'] == current_app.config['MAX_CONTENT_LENGTH']
     assert document['configuration']['translation'] == {'enabled': False}
     assert document['registrations'] == {'enabled': True, 'approval_required': False, 'message': None}
     assert document['contact'] == {'email': 'admin@probe.example', 'account': None}

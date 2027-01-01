@@ -19,6 +19,8 @@ from app.extensions import db
 from app.constants import APPLE_PODCAST_CATEGORIES, COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_PODCAST, \
     COMMUNITY_KIND_VIDEO_CHANNEL, DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_MEMBERS, DOWNVOTE_ACCEPT_INSTANCE, \
     DOWNVOTE_ACCEPT_TRUSTED, DOWNVOTE_ACCEPT_NONE, MAX_ALBUM_IMAGES_CEILING
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
+from app.image_shrinker import too_large_to_store
 from app.local_names import local_named
 from app.models import Blocklist, Community, utcnow, User, Feed, storable_alt_text
 from app.storefront import current_storefront
@@ -28,18 +30,15 @@ from app.url_checks import url_is_parseable, url_is_storable
 from app.constants import EVENT_LINK_MAX
 from app.form_choices import select_choices
 
-MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
-
 KIND_CHOICES = [(COMMUNITY_KIND_DISCUSSION, _l('Discussion')), (COMMUNITY_KIND_VIDEO_CHANNEL, _l('Video channel')),
                 (COMMUNITY_KIND_PODCAST, _l('Podcast'))]
 PODCAST_CATEGORY_CHOICES = [('', _l('None'))] + [(category, category) for category in APPLE_PODCAST_CATEGORIES]
 
 
 def image_upload_too_large(field, uploaded_file) -> bool:
-    """The one size check every image upload form shares: records the error on `field` and rewinds the file."""
-    uploaded_file.seek(0)
-    too_large = len(uploaded_file.read()) > MAX_IMAGE_UPLOAD_BYTES
-    uploaded_file.seek(0)
+    """The one size check every image upload form shares: records the error on `field` and rewinds the file. Asked before
+    anything else reads the file, as a picture over the cap may be shrunk here (app.image_shrinker)."""
+    too_large = too_large_to_store(uploaded_file, MAX_IMAGE_UPLOAD_BYTES)
     if too_large:
         error_message = "This image filesize is too large."
         if not isinstance(field.errors, list):
@@ -467,11 +466,11 @@ class CreateImageForm(CreatePostForm):
             return False
 
         uploaded_file = request.files.get('image_file')
+        if uploaded_file and image_upload_too_large(self.image_file, uploaded_file):
+            return False
         if is_chan_screenshot(uploaded_file):
             self.image_file.errors.append("This image is from 4chan.")
             db.session.commit()
-            return False
-        if uploaded_file and image_upload_too_large(self.image_file, uploaded_file):
             return False
         if self.communities:
             community = db.session.get(Community, self.communities.data)
@@ -504,10 +503,10 @@ class CreateGalleryForm(CreatePostForm):
         for entry in self.images.entries[:max_album_images()]:
             upload = entry.image_file.data
             if upload and getattr(upload, 'filename', ''):
+                if image_upload_too_large(entry.image_file, upload):
+                    return False
                 if is_chan_screenshot(upload):
                     entry.image_file.errors.append("This image is from 4chan.")
-                    return False
-                if image_upload_too_large(entry.image_file, upload):
                     return False
 
         if self.communities:

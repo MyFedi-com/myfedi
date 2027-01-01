@@ -7,7 +7,7 @@ Shapes are Pixelfed's server's (v0.15.2): ApiV1Dot1Controller, ApiV2Controller, 
 StoryApiV1Controller."""
 from flask import g, jsonify, request
 from sqlalchemy import desc
-from werkzeug.exceptions import BadRequest, HTTPException
+from werkzeug.exceptions import BadRequest, HTTPException, RequestEntityTooLarge
 
 from app.extensions import db
 from app.mastodon import bp, pixelfed, routes, stories, timelines
@@ -91,6 +91,8 @@ def avatar_update():
         replace_avatar(g.oauth_user, upload)
     except BadRequest:
         return _refused('The upload must be an image.')
+    except RequestEntityTooLarge:
+        return _refused('The upload is too large.')
     return jsonify({'code': 200, 'msg': 'Avatar successfully updated'})
 
 

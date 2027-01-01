@@ -21,6 +21,7 @@ from app import db
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, IMAGE_PIXEL_CAP, POST_STATUS_PROCESSING, POST_TYPE_ARTICLE, \
     POST_TYPE_IMAGE, POST_TYPE_VIDEO, SRC_API
 from app.models import File
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
 from app.shared.post import edit_post
 from app.utils import get_setting, set_setting
 from tests.image_samples import MALFORMED_EXIF, assert_no_metadata, jpeg_with_gps_exif, jpeg_with_malformed_exif
@@ -470,6 +471,15 @@ def test_a_file_pillow_cannot_decode_is_refused_and_not_left_behind(db_session, 
         edit_post(_api_input(), s.post, POST_TYPE_IMAGE, SRC_API, user=s.user,
                   uploaded_file=FileStorage(stream=BytesIO(content), filename='pic.png', content_type='image/png'))
     assert str(caught.value) == 'filetype not allowed'
+    assert list(chdir_upload.rglob('app/static/media/posts/*/*/*')) == []
+
+
+def test_an_image_over_the_size_cap_is_refused_and_not_stored(db_session, chdir_upload):
+    s = _seed()
+    with pytest.raises(Exception, match='image is too large'):
+        edit_post(_api_input(), s.post, POST_TYPE_IMAGE, SRC_API, user=s.user,
+                  uploaded_file=FileStorage(stream=BytesIO(b'x' * (MAX_IMAGE_UPLOAD_BYTES + 1)), filename='pic.png',
+                                            content_type='image/png'))
     assert list(chdir_upload.rglob('app/static/media/posts/*/*/*')) == []
 
 

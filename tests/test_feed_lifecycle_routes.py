@@ -995,6 +995,31 @@ def test_an_image_that_is_not_accepted_is_flashed_not_a_500(app, db_session, mon
     assert not os.path.exists('app/static/media/feeds/re/fu/refusedupload00.png')
 
 
+@pytest.mark.parametrize('route', ['create', 'edit'])
+def test_an_icon_over_the_size_cap_is_named_too_large(app, db_session, route):
+    import io
+
+    from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
+
+    instance, owner, stranger = _seed()
+    feed = _feed(owner, name='lifecyclefeed') if route == 'edit' else None
+    files = {'icon_file': (io.BytesIO(b'x' * (MAX_IMAGE_UPLOAD_BYTES + 1)), 'icon.png')}
+    with app.test_client() as client:
+        login(client, owner)
+        with patch('app.shared.feed.form_communities_to_ids', return_value=set()), \
+                patch('app.shared.feed.existing_communities', return_value=[]), \
+                patch('app.feed.routes.render_template', return_value='rendered'), \
+                patch('app.feed.routes.flash') as flashed:
+            if route == 'create':
+                client.post('/feed/new', data=_create_payload(app, client, url='withanicon', **files),
+                            content_type='multipart/form-data')
+            else:
+                client.post(f'/feed/{feed.id}/edit', data=_edit_payload(app, client, **files),
+                            content_type='multipart/form-data')
+    assert [(str(call.args[0]), call.args[1]) for call in flashed.call_args_list] == \
+        [('The icon or banner is too large.', 'error')]
+
+
 def test_another_feed_failure_is_not_swallowed(app, db_session):
     instance, owner, stranger = _seed()
     with app.test_client() as client:

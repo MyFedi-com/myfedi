@@ -6,6 +6,7 @@ from flask import current_app, g, jsonify, request
 from app.extensions import db
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_VIDEO, SRC_API
 from app.chat.util import MAX_MESSAGE_PICTURES
+from app.image_cap import advertised_image_cap
 from app.local_only import found_here
 from app.mastodon import bp, ids
 from app.mastodon.entities import account
@@ -55,12 +56,12 @@ def pixelfed_app_config():
         'features': {'stories': True, 'video': True, 'timelines': {'local': True, 'network': True},
                      'content_credentials': {'enabled': False, 'signing': False, 'ai_labels': False}},
         'limits': {
-            'account': {'max_avatar_size': upload_limit // 1024, 'max_bio_length': MAX_BIO, 'max_name_length': 50,
+            'account': {'max_avatar_size': advertised_image_cap() // 1024, 'max_bio_length': MAX_BIO, 'max_name_length': 50,
                         'min_password_length': 8},
             'collections': {'max_collection_length': 0},
             'direct_messages': {'max_characters': MAX_CHARACTERS, 'max_media_attachments': MAX_MESSAGE_PICTURES,
                                 'group_chats': {'enabled': False, 'max_participants': 0}},
-            'media': {'image_size_limit': upload_limit, 'max_album_limit': max_album_images(),
+            'media': {'image_size_limit': advertised_image_cap(), 'max_album_limit': max_album_images(),
                       'max_alt_text_length': MAX_ALT_TEXT, 'supported_mime_types': media_types,
                       'video_size_limit': upload_limit},
             'statuses': {'max_characters': MAX_CHARACTERS}}})

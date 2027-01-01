@@ -6,7 +6,7 @@ from app.shared.tasks.people import federate_profile
 from flask import g, jsonify, request
 from sqlalchemy import and_, func
 from sqlalchemy.orm.exc import NoResultFound
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 from app.mastodon import bp, entities
 from app.models import User, UserExtraField
@@ -176,6 +176,8 @@ def apply_profile(user: User, fields):
                 replace(user, upload)
     except BadRequest:
         return _refuse('the image could not be read')
+    except RequestEntityTooLarge:
+        return _refuse('the image is too large')
     if profile_fields is not None:
         user.extra_fields = [UserExtraField(label=name, text=value) for name, value in profile_fields]
     for name, column in (('bot', 'bot'), ('locked', 'ap_manually_approves_followers'), ('discoverable', 'searchable')):

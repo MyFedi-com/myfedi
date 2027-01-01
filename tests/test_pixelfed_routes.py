@@ -50,11 +50,14 @@ def test_the_v2_1_config_says_a_pixelfed_the_app_takes(world):
     assert config['version'] == '0.15.2' and config['oauth'] is True
     assert config['limits']['account']['max_bio_length'] == 1000
     assert config['limits']['media']['max_album_limit'] >= 1 and config['features']['video'] is True
+    assert config['limits']['media']['image_size_limit'] == 10 * 1024 * 1024
+    assert config['limits']['account']['max_avatar_size'] == 10 * 1024
 
 
 def test_the_config_and_compose_limits(world):
     config = _get(world, '/api/v2/config').get_json()
     assert config['version'] == '0.15.2' and config['account']['max_bio_length'] == 1000
+    assert config['uploader']['max_photo_size'] == config['account']['max_avatar_size'] == 10 * 1024
     assert config['uploader']['album_limit'] >= 1 and 'image/jpeg' in config['uploader']['mime_types']
     compose = _get(world, '/api/v1.1/compose/settings').get_json()
     assert compose['max_media_attachments'] >= 1 and compose['max_altext_length'] == 1500
