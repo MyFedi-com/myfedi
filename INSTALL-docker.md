@@ -32,7 +32,7 @@ Note: If your testing/dev instance needs to federate with other instances then y
 
 
 #### CHECK COMPOSE.YML
-- Check ports (8030:5000) and volume definitions if this is relevant to your needs. If not, skip this step.
+- Check ports (127.0.0.1:8030:5000) and volume definitions if this is relevant to your needs. If not, skip this step.
 ```bash
 sudo nano compose.yaml
 ```
@@ -96,6 +96,9 @@ indicate successful configuration, warnings (⚠️) are usually fine to ignore,
 
 At this point you have PieFed listening on port 8030. You will need Nginx, etc as a reverse proxy to forward connections
 on port 443 to 8030, or a Cloudflare tunnel going to 8030, or wireguard, etc.
+
+Port 8030 is open to this machine only. If your reverse proxy or tunnel runs on another machine, change `127.0.0.1:8030:5000`
+to `8030:5000` in `compose.yaml` and let only that machine reach the port through your firewall.
 
 You will have an easier time if Nginx runs on the host (if using Nginx) rather than in a container, so it can pass the client IP address through to PieFed
 more easily. Once everything else is set up, go to https://your-instance/test_ip and make sure it's detecting your IP address correctly.

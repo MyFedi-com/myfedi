@@ -8,9 +8,25 @@ fetch one at the first visit, if it can first ask whether the name is one of you
 | `GET /tls-check?domain=<name>` | 200 for a hosted domain, and for `www.` before one. 404 for anything else, onion domains included. 400 with no `domain`. |
 | `GET /tls-check/names` | The same names as plain text, one a line. |
 
-Both answer on any host name, so the web server can use its internal one (`web:5000`). Both answer 404 to a request with
-an `X-Forwarded-For` header, which is how PieFed tells the web server's own question from a visitor's. **Your proxy must
-add that header to visitors' requests**, as Caddy and the nginx example do; PieFed needs it for their addresses too.
+Both answer on any host name, so the web server can use its internal one (`web:5000`).
+
+## Who may ask
+
+**Nobody, until you set `TLS_CHECK_CALLERS`** in PieFed's environment: the addresses that may ask, separated by commas.
+Everybody else gets 404 with the body `Not found`, so the list of your domains stays yours.
+
+```
+TLS_CHECK_CALLERS='10.89.0.2'
+```
+
+- Name the address PieFed sees the web server connect from. In containers, give the web server a fixed address on the
+  network they share. Networks (`10.89.0.0/24`) and host names are ignored.
+- Add the address the timer below asks from, if it is another one.
+- Do not name the container network's gateway while PieFed's port is open to other machines: their requests can arrive
+  from that address. `compose.yaml` opens the port to the machine itself only.
+- A request with an `X-Forwarded-For` header gets 404 from any address. Visitors reach PieFed from the web server's
+  address too, and that header tells them apart. **Your proxy must add it to visitors' requests**, as Caddy and the
+  nginx example do; PieFed needs it for their addresses too.
 
 A domain whose DNS does not point at your server yet is a yes as well. Each failed attempt counts toward your certificate
 authority's limits, so set up the DNS before you add the domain.
@@ -73,7 +89,7 @@ http://127.0.0.1:9080 {
 - Caddy gives up on an answer after 10 seconds, so keep `lb_try_duration` well below that.
 - PieFed's no (404) is passed on as it is. The copy is read only when PieFed gives no answer or a server error.
 
-Refresh the copy from a timer, every few minutes. This replaces it only when PieFed answered with at least one name:
+Refresh the copy from a timer, every few minutes, asking from an address in `TLS_CHECK_CALLERS`. This replaces it only when PieFed answered with at least one name:
 
 ```sh
 set -eu

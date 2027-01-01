@@ -5,15 +5,17 @@ Caddy's `on_demand_tls` `ask`, and the contract of a Bluesky PDS's route of the 
 the same names, for a copy kept beside the web server and used while the app is down. `docs/hosted-domain-certificates.md`
 has the web server's side.
 
-Both are for the web server alone. They are asked by an internal name, so `resolve_storefront` lets them through on any
-host (ANY_HOST_ENDPOINTS), and a request that came through a proxy is answered 404. They depend on no session, account,
+Both are for the web server alone: a request is answered 404 unless it comes straight from an address in
+`TLS_CHECK_CALLERS`, and with that unset every request is. They are asked by an internal name, so `resolve_storefront`
+lets them through on any host (ANY_HOST_ENDPOINTS). They depend on no session, account,
 bot challenge or private instance (app.login_gate.OPEN, and the early return in app.request_hooks), and never redirect,
 since the web server follows none.
 """
 import re
 
-from flask import Blueprint, Response, request
+from flask import Blueprint, Response, current_app, request
 
+from app.onion import PROXY_FIX_ORIG, single_address
 from app.storefront import domain_rows, is_local_server_name, normalise_host
 
 bp = Blueprint('tls_check', __name__)
@@ -33,16 +35,23 @@ def _answer(body: str, status: int = 200) -> Response:
     return Response(body, status=status, mimetype='text/plain', headers={'Cache-Control': 'no-store'})
 
 
-def _proxied() -> bool:
-    """Whether the request came through a proxy. The header's presence decides, never what it says: a client can add
-    one, which only refuses it, and cannot take away the one a proxy adds."""
-    return 'X-Forwarded-For' in request.headers
+def _asked_by_web_server() -> bool:
+    """Whether this is the web server's own question: the TCP peer, as it was before ProxyFix rewrote it, is one of
+    `TLS_CHECK_CALLERS`, and no proxy passed the request on. A visitor's request reaches the app from the web server's
+    address too, so the peer alone does not tell. The header's presence decides, never what it says: a client can add
+    one, which only refuses it, and cannot take away the one a proxy adds. An entry that is not one address counts for
+    nothing."""
+    if 'X-Forwarded-For' in request.headers:
+        return False
+    callers = {single_address(entry) for entry in (current_app.config.get('TLS_CHECK_CALLERS') or '').split(',')}
+    original = request.environ.get(PROXY_FIX_ORIG) or {}
+    return single_address(original.get('REMOTE_ADDR')) in callers - {None}
 
 
 @bp.route('/tls-check', methods=['GET'])
 def tls_check():
     """Whether `domain` may have a certificate. The answer is a status; the body is for a person reading a log."""
-    if _proxied():
+    if not _asked_by_web_server():
         return _answer('Not found\n', 404)
     domain = request.args.get('domain', '').lower()
     if not domain:
@@ -56,6 +65,6 @@ def tls_check():
 @bp.route('/tls-check/names', methods=['GET'])
 def names():
     """Every name `tls_check` answers 200 for, one a line."""
-    if _proxied():
+    if not _asked_by_web_server():
         return _answer('Not found\n', 404)
     return _answer(''.join(f'{name}\n' for name in certificate_names()))

@@ -2999,8 +2999,12 @@ choice, the owner ruled.
   Protocol: `docs/anoobis-classifier.md`.
 - **Certificates for hosted domains.** `GET /tls-check?domain=<name>` tells the web server whether a name is a hosted
   domain or its `www.`, so Caddy's on-demand TLS can fetch certificates for domains added in the admin with no change to
-  its configuration. `GET /tls-check/names` lists them, for a copy to use while the app is down. Both are 404 to a
-  request with `X-Forwarded-For`. Nothing changes until a web server is set up to ask: `docs/hosted-domain-certificates.md`.
+  its configuration. `GET /tls-check/names` lists them, for a copy to use while the app is down. Both are 404 to everybody
+  but the addresses in `TLS_CHECK_CALLERS` (new, empty by default), and to any request with `X-Forwarded-For`. Nothing
+  changes until a web server is set up to ask: `docs/hosted-domain-certificates.md`.
+- **`compose.yaml` opens port 8030 to the machine itself only** (`127.0.0.1:8030:5000`). It used to be open to every
+  machine that could reach the host, past the reverse proxy. **If your reverse proxy or tunnel runs on another machine,
+  change that line back to `8030:5000` before you update, and let only that machine through your firewall.**
 - **The bot challenge guards every page.** It used to guard only the views carrying `check_anoobis` (posts,
   communities, profiles, domains, topics, feeds, the modlog), so crawlers read the home page and its paging, the
   community and topic lists and CMS pages unchallenged. A `before_request` gate (`app/anoobis_gate.py`) now sends
