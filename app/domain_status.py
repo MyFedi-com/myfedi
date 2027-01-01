@@ -76,7 +76,7 @@ class Record(NamedTuple):
 
 class Setup(NamedTuple):
     """How far a member's own domain is, for their Subscription page. `records` are those to set, for a name they brought
-    that does not work yet; `keep` is the TXT record that must stay for as long as they run the site."""
+    that does not work yet or is not shown to be theirs; `keep` is the TXT record that must stay for as long as they run the site."""
     domain: str
     works: bool
     own_name: bool
@@ -94,7 +94,7 @@ def own_setup(user: User) -> Setup | None:
     if row is None:
         return None
     domain = SiteDomain.query.filter_by(id=site.site_domain_id).one().domain
-    works = row.worked_at is not None
+    works = row.ready
     code = Record(f'{CHALLENGE}.{domain}', 'TXT', row.code) if row.code else None
     records = []
     if code is not None and not works:

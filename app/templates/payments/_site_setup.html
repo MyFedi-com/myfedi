@@ -1,7 +1,7 @@
 {# How far the member's own domain is, and the DNS records they are to set (app.domain_status.own_setup). Included by both
    interfaces' Subscription page, whose `table_class` and `notice_class` it takes. -#}
 {% if not site_setup.works -%}
-<p>{% if site_setup.own_name %}{{ _('%(domain)s does not work yet. Set these records where you manage its DNS. We look every minute, and tell you when it works.', domain=site_setup.domain) }}{% else %}{{ _('We are setting %(domain)s up, and tell you when it works.', domain=site_setup.domain) }}{% endif %}</p>
+<p>{% if site_setup.own_name %}{{ _('Set these records where you manage the DNS of %(domain)s. We look every minute, and tell you when it works.', domain=site_setup.domain) }}{% else %}{{ _('We are setting %(domain)s up, and tell you when it works.', domain=site_setup.domain) }}{% endif %}</p>
 {%- endif %}
 {% if site_setup.problem %}<p class="{{ notice_class }}">{{ site_setup.problem }}</p>{% endif %}
 {% if site_setup.records -%}

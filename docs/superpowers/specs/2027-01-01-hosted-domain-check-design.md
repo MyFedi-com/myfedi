@@ -173,14 +173,17 @@ their TXT record is gone**: staff are, by the alert that reads §4's record, and
 differs from the sections above, this holds:
 
 - The app's containers reach name servers on port 53 over UDP and TCP (checked 2027-01-01).
-- **DC4, a name that worked before it was linked:** linking it as the member's own makes a code all the same. Until they
-  publish it the code counts as missing, as if it had been taken away. Otherwise a name that still points here from a
-  former customer could be claimed without proof, which DC4 is there to prevent.
+- **DC4, the code comes before the role:** a member who brought a name administers the domain only once the code has been
+  seen (`proved_at`), since a name that still points here from a former customer could otherwise be claimed without proof.
+  So linking a name that already works makes a code all the same. Until it is seen the site stays up as it was, the
+  member's page shows the records to set, and they are told that it works only afterwards. Once seen, the role stays if
+  the record goes: that is DC8. Unlinking forgets the proof. Where domains are not checked, the admin's word is enough.
 - **DC6, the 15 minutes** are kept only after a visit that found no valid certificate, or timed out while connecting,
   which is where the web server fetches one. A site that answered wrongly has its certificate, so it is visited again
   the next minute.
-- A visit may take 60 seconds for each name, apart from the 20 that its DNS has. It is made from the check after the one
-  that found the DNS right, when `/tls-check` already says yes.
+- A visit goes to `SITE_HTTPS_ADDRESS`, or else to the first of `SITE_ADDRESSES`, never to what the name resolves to by
+  then, and reads no more than the status. It may take 60 seconds for each name in all, apart from the 20 its DNS has.
+  It is made from the check after the one that found the DNS right, when `/tls-check` already says yes.
 - A domain registered a moment ago is found through the servers of the zone above, which refer to its own, while the
   resolver still says that it does not exist.
 - A domain served over plain HTTP is not checked, and stays a yes.

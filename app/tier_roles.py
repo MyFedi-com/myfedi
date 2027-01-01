@@ -13,10 +13,11 @@ app.payments.core can give roles. The caches that hold role names belong to the 
 from datetime import timedelta
 
 from blinker import Namespace
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.extensions import db
 from app.models import ModLog, Role, RoleGrant, User, utcnow
+from app.tables.domain_check import DomainCheck
 from app.tables.member_sites import ACTIVE, FROZEN, MemberSite
 from app.tables.payments import MemberSubscription, Offer, offer_role
 from app.permission_cache import permissions_changed
@@ -35,7 +36,8 @@ def offer_roles(offer: Offer) -> list[Role]:
 
 def _wanted(user: User) -> dict[int, str]:
     """Each role the member's active subscriptions give, with the title of a tier that gives it: the roles their tiers
-    carry, and their own site's where a tier includes one, unless they are banned."""
+    carry, and their own site's where a tier includes one, unless they are banned or brought a name that they have not
+    shown to be theirs (DomainCheck.proved)."""
     rows = db.session.execute(
         select(offer_role.c.role_id, Offer.title).select_from(MemberSubscription)
         .join(Offer, Offer.id == MemberSubscription.offer_id)
@@ -46,7 +48,9 @@ def _wanted(user: User) -> dict[int, str]:
         select(MemberSite.role_id, Offer.title).select_from(MemberSite)
         .join(MemberSubscription, MemberSubscription.user_id == MemberSite.owner_id)
         .join(Offer, Offer.id == MemberSubscription.offer_id)
-        .where(MemberSite.owner_id == user.id, MemberSite.state.in_((ACTIVE, FROZEN)),
+        .outerjoin(DomainCheck, DomainCheck.site_domain_id == MemberSite.site_domain_id)
+        .where(or_(DomainCheck.code.is_(None), DomainCheck.proved_at.is_not(None)),
+               MemberSite.owner_id == user.id, MemberSite.state.in_((ACTIVE, FROZEN)),
                MemberSubscription.status == 'active', Offer.includes_site)
         .order_by(Offer.id)).all() if not user.banned and not user.deleted else []
     wanted = {}

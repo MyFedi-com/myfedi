@@ -3012,7 +3012,8 @@ choice, the owner ruled.
   what is wrong, and the member who runs one sees on their Subscription page which records to set. They are told, by
   notification and email ("A member's site: it works", which an admin may reword), when it first works; holders of
   `manage domains` are told when it does not after 20 minutes. `/tls-check` is a yes for a new domain only once its DNS
-  has been right. Needs dnspython, until now installed for another package. `docs/hosted-domain-certificates.md`.
+  has been right. A member who brought the name administers it only once their code was seen (migration `c4e8a1d7b3f6`).
+  Needs dnspython, until now installed for another package. `docs/hosted-domain-certificates.md`.
 - **`compose.yaml` opens port 8030 to the machine itself only** (`127.0.0.1:8030:5000`). It used to be open to every
   machine that could reach the host, past the reverse proxy. **If your reverse proxy or tunnel runs on another machine,
   change that line back to `8030:5000` before you update, and let only that machine through your firewall.**
