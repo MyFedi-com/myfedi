@@ -630,3 +630,69 @@ class TestMasquerading:
         response = env.client.get(f'/admin/masquerade/{env.member.id}')
         assert response.status_code == 302
         assert 'login' in response.headers['Location']
+
+
+OPEN_HINT = 'Signed-out visitors read it without the bot check, as they do the privacy page.'
+
+
+class TestAPageOpenToAll:
+    """The box that opens a CMS page to every visitor with no bot check (CmsPage.open_to_all), in both interfaces."""
+
+    @pytest.fixture
+    def editor(self, env):
+        editor = an_admin(env, 'edit cms pages')
+        login(env.client, editor)
+        return editor
+
+    @pytest.fixture
+    def page(self, env):
+        page = CmsPage(url='/data-deletion', title='Deleting your data', body='ask us', body_html='<p>ask us</p>')
+        db.session.add(page)
+        db.session.commit()
+        return page
+
+    @pytest.mark.parametrize('ui', ['classic', 'modern'])
+    def test_the_form_offers_it_with_its_hint(self, env, editor, page, ui):
+        from tests.test_modern_ui import configure
+        configure(default_ui=ui, offer_modern_ui=True)
+        for path in ('/admin/pages/add', f'/admin/pages/{page.id}/edit'):
+            body = env.client.get(path).get_data(as_text=True)
+            assert 'name="open_to_all"' in body and OPEN_HINT in body, path
+            assert ('m-main' in body) is (ui == 'modern')
+
+    def test_a_new_page_may_be_open_to_all(self, env, editor):
+        token = csrf(env.app, env.client)
+        with patch('app.cms.cache.delete_memoized') as forget:
+            env.client.post('/admin/pages/add', data={
+                'url': '/data-deletion', 'title': 'Deleting your data', 'body': 'ask us', 'open_to_all': 'y',
+                'csrf_token': token})
+        assert CmsPage.query.filter_by(url='/data-deletion').one().open_to_all is True
+        assert forget.called
+
+    def test_an_edit_opens_and_closes_it(self, env, editor, page):
+        token = csrf(env.app, env.client)
+
+        def save(**flags):
+            env.client.post(f'/admin/pages/{page.id}/edit', data={
+                'url': page.url, 'title': page.title, 'body': 'ask us', 'csrf_token': token, **flags})
+            db.session.refresh(page)
+            return page.open_to_all
+
+        assert save(open_to_all='y') is True
+        assert save() is False
+
+    @pytest.mark.parametrize('ui', ['classic', 'modern'])
+    def test_it_cannot_be_both_members_only_and_open_to_all(self, env, editor, page, ui):
+        from tests.test_modern_ui import configure
+        configure(default_ui=ui, offer_modern_ui=True)
+        token = csrf(env.app, env.client)
+        response = env.client.post(f'/admin/pages/{page.id}/edit', data={
+            'url': page.url, 'title': page.title, 'body': 'ask us', 'members_only': 'y', 'open_to_all': 'y',
+            'csrf_token': token})
+        assert response.status_code == 200
+        assert 'A page for members only cannot be open to every visitor.' in response.get_data(as_text=True)
+        db.session.refresh(page)
+        assert (page.members_only, page.open_to_all) == (False, False)
+        response = env.client.post('/admin/pages/add', data={
+            'url': '/both', 'title': 'Both', 'body': 'x', 'members_only': 'y', 'open_to_all': 'y', 'csrf_token': token})
+        assert response.status_code == 200 and CmsPage.query.filter_by(url='/both').first() is None

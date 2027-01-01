@@ -5,6 +5,11 @@ page goes, so nothing in a template names /donate.
 
 A page may be for members only (CmsPage.members_only): somebody not logged in is sent to log in instead, and is not
 shown links to it. The web's pages ask members_only_refusal first; app.mastodon.about refuses one itself.
+
+A page may instead be open to every visitor (CmsPage.open_to_all): a signed-out visitor reads it without the bot check
+(app/anoobis_gate.py reads open_page_urls), as they read the privacy page. It is for pages that outside services must
+reach, such as a data-deletion page an app store's reviewers fetch. A page cannot be both; if a row is, members-only
+prevails.
 """
 from datetime import datetime
 from urllib.parse import quote
@@ -12,7 +17,7 @@ from urllib.parse import quote
 from flask import current_app, url_for
 from flask_login import current_user
 
-from app.extensions import cache
+from app.extensions import cache, db
 from app.models import CmsPage
 
 # Both templates' footers always link to these, whether or not a CMS page has replaced what they show.
@@ -44,10 +49,20 @@ def cms_nav_links(signed_in: bool = False) -> dict:
                        if page.in_footer and page.url not in FIXED_FOOTER_URLS]}
 
 
+@cache.memoize(timeout=3600)
+def open_page_urls() -> frozenset[str]:
+    """The URLs of the pages open to every visitor (open_to_all, and not members-only), memoised: the bot challenge's
+    gate reads it for every signed-out request no route matches."""
+    return frozenset(url for (url,) in db.session.query(CmsPage.url).filter(CmsPage.open_to_all.is_(True),
+                                                                             CmsPage.members_only.is_(False)))
+
+
 def cms_nav_links_changed() -> None:
-    """Forget the memoised header and footer links and plans page. Call it after any CMS page is saved or deleted."""
+    """Forget the memoised header and footer links, plans page and open pages. Call it after any CMS page is saved or
+    deleted."""
     cache.delete_memoized(cms_nav_links)
     cache.delete_memoized(_plans_page)
+    cache.delete_memoized(open_page_urls)
 
 
 CONNECTIONS_HELP_URL = '/help/connected-accounts'

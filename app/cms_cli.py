@@ -1,8 +1,11 @@
 """`flask cms export` and `flask cms import`: the CMS pages as JSON, so a site can keep them in files.
 
-The JSON is `{"pages": [{"url", "title", "body", "in_header", "in_footer", "show_sidebar", "members_only"}, ...]}`;
-export adds each page's `edited_at`. Import creates or updates pages by URL and never deletes one. It checks every page
-before storing any, and stores each as the admin editor does: canonicalised Markdown and the editor's HTML."""
+The JSON is `{"pages": [{"url", "title", "body", "in_header", "in_footer", "show_sidebar", "members_only",
+"open_to_all"}, ...]}`; export adds each page's `edited_at`. Import creates or updates pages by URL and never deletes one.
+It checks every page before storing any, and stores each as the admin editor does: canonicalised Markdown and the
+editor's HTML. `open_to_all` is optional on import: a page given without it keeps what it has (false for a new page), so
+files written before the flag existed do not switch it off. A page may not be given as both members-only and open to
+all, and a page made members-only without it given is no longer open to all: members-only prevails."""
 import json
 import sys
 
@@ -16,6 +19,7 @@ from app.storefront_links import canonicalise_text
 from app.utils import markdown_to_html
 
 FLAGS = ('in_header', 'in_footer', 'show_sidebar', 'members_only')
+OPTIONAL_FLAGS = ('open_to_all',)
 URL_MAX = CmsPage.url.type.length
 TITLE_MAX = CmsPage.title.type.length
 
@@ -27,7 +31,7 @@ class PagesError(ValueError):
 def page_json(page: CmsPage) -> dict:
     """One page as export prints it, and, less `edited_at`, as import reads it."""
     return {'url': page.url, 'title': page.title, 'body': page.body or '',
-            **{flag: bool(getattr(page, flag)) for flag in FLAGS},
+            **{flag: bool(getattr(page, flag)) for flag in (*FLAGS, *OPTIONAL_FLAGS)},
             'edited_at': page.edited_at.isoformat() if page.edited_at else None}
 
 
@@ -63,27 +67,37 @@ def check_pages(text: str) -> list[dict]:
         for flag in FLAGS:
             if not isinstance(item.get(flag), bool):
                 raise PagesError(f'{url}: {flag} must be true or false.')
-        pages.append({key: item[key] for key in ('url', 'title', 'body', *FLAGS)})
+        given = [flag for flag in OPTIONAL_FLAGS if flag in item]
+        for flag in given:
+            if not isinstance(item[flag], bool):
+                raise PagesError(f'{url}: {flag} must be true or false.')
+        if item['members_only'] and item.get('open_to_all'):
+            raise PagesError(f'{url}: a page for members only cannot be open_to_all.')
+        pages.append({key: item[key] for key in ('url', 'title', 'body', *FLAGS, *given)})
     return pages
 
 
 def import_pages(pages: list[dict], editor: str) -> list[str]:
-    """Store `pages` (checked); the URLs of those that changed. A page already as given is left alone."""
+    """Store `pages` (checked); the URLs of those that changed. A page already as given is left alone, and an optional
+    flag a page was given without stays as it is."""
     changed = []
     with current_app.test_request_context():   # the Markdown renderer reads the request's site
         for item in pages:
             body = canonicalise_text(item['body'])
+            flags = [flag for flag in (*FLAGS, *OPTIONAL_FLAGS) if flag in item]
             row = db.session.query(CmsPage).filter_by(url=item['url']).first()
             if row is not None and (row.title, row.body) == (item['title'], body) and \
-                    all(getattr(row, flag) == item[flag] for flag in FLAGS):
+                    all(getattr(row, flag) == item[flag] for flag in flags):
                 continue
             if row is None:
                 row = CmsPage(url=item['url'])
                 db.session.add(row)
             row.title, row.body = item['title'], body
             row.body_html = markdown_to_html(body, a_target='')
-            for flag in FLAGS:
+            for flag in flags:
                 setattr(row, flag, item[flag])
+            if row.members_only:
+                row.open_to_all = False
             row.last_edited_by, row.edited_at = editor, utcnow()
             changed.append(item['url'])
     db.session.commit()

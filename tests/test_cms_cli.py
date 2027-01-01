@@ -12,7 +12,7 @@ from app.cms import cms_nav_links
 from app.models import CmsPage
 from app.utils import markdown_to_html
 
-FLAGS = {'in_header': False, 'in_footer': False, 'show_sidebar': False, 'members_only': False}
+FLAGS = {'in_header': False, 'in_footer': False, 'show_sidebar': False, 'members_only': False, 'open_to_all': False}
 
 
 def page(url='/rules', title='Rules', body='Be **kind**.', **flags):
@@ -103,6 +103,8 @@ class TestImport:
         (json.dumps({'pages': [page(title='t' * 256)]}), 'title'),
         (json.dumps({'pages': [page(body='')]}), 'body'),
         (json.dumps({'pages': [page(in_header='yes')]}), 'in_header'),
+        (json.dumps({'pages': [page(open_to_all='yes')]}), 'open_to_all must be true or false'),
+        (json.dumps({'pages': [page(members_only=True, open_to_all=True)]}), 'cannot be open_to_all'),
         (json.dumps({'pages': [{'url': '/x', 'title': 'X', 'body': 'x'}]}), 'in_header'),
         (json.dumps({'pages': [page(), page()]}), 'twice'),
         (json.dumps({'pages': ['a page']}), 'object'),
@@ -112,3 +114,39 @@ class TestImport:
         result = run('import', input=good_first)
         assert result.exit_code == 1 and reason in result.output
         assert db.session.query(CmsPage).count() == 0
+
+
+def without(flag, item):
+    return {key: value for key, value in item.items() if key != flag}
+
+
+class TestOpenToAll:
+    """`open_to_all` is exported and imported, and optional on import: files written before it existed keep it."""
+    def test_it_is_exported_and_imported(self, run):
+        result = run('import', input=json.dumps({'pages': [page(open_to_all=True)]}))
+        assert without_times(exported(result)) == [page(open_to_all=True)]
+        assert stored('/rules').open_to_all is True
+
+    def test_a_page_given_without_it_keeps_what_it_has(self, run):
+        db.session.add(CmsPage(url='/rules', title='Rules', body='Be **kind**.', body_html='<p>x</p>', open_to_all=True))
+        db.session.commit()
+        result = run('import', input=json.dumps({'pages': [without('open_to_all', page())]}))
+        assert json.loads(result.output)['changed'] == []
+        result = run('import', input=json.dumps({'pages': [without('open_to_all', page(title='New'))]}))
+        assert json.loads(result.output)['changed'] == ['/rules']
+        assert (stored('/rules').title, stored('/rules').open_to_all) == ('New', True)
+
+    def test_a_new_page_given_without_it_is_not_open(self, run):
+        run('import', input=json.dumps({'pages': [without('open_to_all', page())]}))
+        assert stored('/rules').open_to_all is False
+
+    def test_only_it_changing_is_a_change(self, run):
+        run('import', input=json.dumps({'pages': [page()]}))
+        result = run('import', input=json.dumps({'pages': [page(open_to_all=True)]}))
+        assert json.loads(result.output)['changed'] == ['/rules'] and stored('/rules').open_to_all is True
+
+    def test_making_an_open_page_members_only_closes_it(self, run):
+        """Members-only prevails: a page cannot be both."""
+        run('import', input=json.dumps({'pages': [page(open_to_all=True)]}))
+        run('import', input=json.dumps({'pages': [without('open_to_all', page(members_only=True))]}))
+        assert (stored('/rules').members_only, stored('/rules').open_to_all) == (True, False)

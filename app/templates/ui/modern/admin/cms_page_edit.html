@@ -10,6 +10,7 @@
   {{ field(form.in_header) }}{{ field(form.in_footer, hint=_('The link uses the page title and goes to the page URL.')) }}
   {{ field(form.show_sidebar, hint=_('Has no effect on /about, which has a layout of its own.')) }}
   {{ field(form.members_only, hint=_('Visitors who are not logged in are sent to the login page, and are not shown the header and footer links to it.')) }}
+  {{ field(form.open_to_all, hint=_('Signed-out visitors read it without the bot check, as they do the privacy page. For pages that outside services must reach, such as a data-deletion page.')) }}
   <p>{{ field(form.submit) }}</p>
 </form>
 {% if page %}{% call section('preview', _('Preview')) %}<div class="m-prose">{{ page.body_html|safe }}</div>{% endcall %}{% endif %}
