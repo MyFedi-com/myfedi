@@ -10,6 +10,7 @@ alembic>=1.12
 flask-login==0.6.3
 Flask-Limiter[redis]
 email-validator==2.3.0
+dnspython==2.9.2
 flask-mail~=0.10.0
 flask-babel~=4.0.0
 flask-bcrypt~=1.0.1

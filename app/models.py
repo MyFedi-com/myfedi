@@ -64,7 +64,7 @@ from app.model_helpers import boost_cache_entries, guess_mime_type, has_unsafe_u
 from app.media_paths import MEDIA_DIRECTORY, MEDIA_ROOT, RENDITION_SIDES, VIDEO_FILE_EXTENSIONS, _STORED_NAME, hls_directory, \
     hls_names, jpeg_rendition_path, media_of, rendition_name, s3_key_from_url, served_path
 from app.tables import admin_messages, connections, delivery, discovery, gpodder  # noqa: F401  (registers their tables)
-from app.tables import member_sites  # noqa: F401  (registers its table)
+from app.tables import domain_check, member_sites  # noqa: F401  (registers their tables)
 from app.tables.payments import Referral
 from app.tables.themes import TokenAsset, TokenSet
 from app.tables.email_blocks import user_email_refused

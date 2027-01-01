@@ -85,6 +85,7 @@ from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, IpBan, AllowedInst
     BlockedImage, CmsPage, Notification, Emoji, user_file, InstanceRole, Conversation, SiteDomain, \
     instance_row_referenced
 from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
+from app.domain_status import statuses
 from app.member_site_states import freeze_days
 from app.member_sites import domain_refusal
 from app.tables.member_sites import MemberSite
@@ -395,7 +396,7 @@ def admin_domains():
     may_choose_default = can_manage and user_access('change instance settings', current_user.get_id())
     freeze_form = SiteFreezeForm(formdata=None, freeze_days=freeze_days()) if may_choose_default else None
     return render_template('admin/domains.html', title=_('Domains'), form=form, rows=rows, can_manage=can_manage,
-                           sites=sites, owners=owners, may_link=may_link,
+                           sites=sites, owners=owners, may_link=may_link, statuses=statuses() if can_manage else None,
                            implicit_primary=implicit_primary, default_id=default_domain().id,
                            may_choose_default=may_choose_default, freeze_form=freeze_form,
                            registration_modes={row.id: registration_mode_of(domain_by_id(row.id)) for row in shown},

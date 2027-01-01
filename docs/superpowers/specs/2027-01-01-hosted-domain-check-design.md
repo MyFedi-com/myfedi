@@ -1,7 +1,8 @@
 # Is a hosted domain working: its DNS, its certificate, and who is told
 
-Status: design, approved by the owner 2027-01-01. Builds on [certificates for hosted domains](2027-01-01-hosted-domain-certificates-design.md)
-(HC1 to HC7) and [member sites](2026-12-28-member-sites-design.md).
+Status: approved by the owner 2027-01-01; built, see "As built" at the end. Builds on
+[certificates for hosted domains](2027-01-01-hosted-domain-certificates-design.md) (HC1 to HC7) and
+[member sites](2026-12-28-member-sites-design.md).
 
 ## 1. The gap
 
@@ -167,3 +168,20 @@ their TXT record is gone**: staff are, by the alert that reads §4's record, and
 - That the app's containers can reach name servers on port 53, over UDP and TCP.
 - That a visit to a name whose certificate was refused makes the web server try again no sooner than asked. If it tries
   by itself, DC6's 15 minutes must allow for that.
+
+**As built** (`app/domain_check.py`, `app/dns_lookup.py`, `app/domain_status.py`, migration `f2b7d9c4a1e8`). Where this
+differs from the sections above, this holds:
+
+- The app's containers reach name servers on port 53 over UDP and TCP (checked 2027-01-01).
+- **DC4, a name that worked before it was linked:** linking it as the member's own makes a code all the same. Until they
+  publish it the code counts as missing, as if it had been taken away. Otherwise a name that still points here from a
+  former customer could be claimed without proof, which DC4 is there to prevent.
+- **DC6, the 15 minutes** are kept only after a visit that found no valid certificate, or timed out while connecting,
+  which is where the web server fetches one. A site that answered wrongly has its certificate, so it is visited again
+  the next minute.
+- A visit may take 60 seconds for each name, apart from the 20 that its DNS has. It is made from the check after the one
+  that found the DNS right, when `/tls-check` already says yes.
+- A domain registered a moment ago is found through the servers of the zone above, which refer to its own, while the
+  resolver still says that it does not exist.
+- A domain served over plain HTTP is not checked, and stays a yes.
+- The record has `code_missing_since`, `problem_name` and `www` besides, and `uncertified_at` in place of `visited_at`.

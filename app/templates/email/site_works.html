@@ -1,0 +1,4 @@
+{# Tells a member that the domain they run works for the first time (send_site_works_email). -#}
+<p>{{ _('Hello %(name)s,', name=user.display_name()) }}</p>
+<p>{{ _('%(domain)s works now. Its DNS and its certificate are right, and you can sign in there and make it yours.', domain=domain) }}</p>
+<p><a href="{{ domain_url }}">{{ domain }}</a></p>

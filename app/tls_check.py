@@ -24,8 +24,12 @@ _HOST_NAME = re.compile(r'[a-z0-9.-]+')
 
 def certificate_names() -> tuple[str, ...]:
     """Every name that may have a certificate, each domain's before its `www.`. An onion has none to have, and no
-    authority gives one to localhost or an IP address. No query while `domain_rows` is cached."""
-    hosts = [normalise_host(row.domain) for row in domain_rows() if not row.is_onion]
+    authority gives one to localhost or an IP address. Where domains are checked (SITE_ADDRESSES), a domain is left out
+    until its DNS has been right once, as each failed attempt counts toward the authority's limits; one that is not
+    checked, as it is not served over HTTPS or has no row, is not. No query while `domain_rows` is cached."""
+    checked = bool(current_app.config['SITE_ADDRESSES'])
+    hosts = [normalise_host(row.domain) for row in domain_rows()
+             if not row.is_onion and (row.dns_right or not checked or row.scheme != 'https' or row.id is None)]
     return tuple(dict.fromkeys(name for host in hosts if not is_local_server_name(host)
                                for name in (host, f'www.{host}')))
 

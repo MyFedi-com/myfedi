@@ -50,6 +50,7 @@
 <p>{{ _('You run %(domain)s.', domain=own_site.domain) }}{% if own_site.ends %} {{ _('Your subscription has ended: you administer it until %(date)s.', date=own_site.ends.strftime('%Y-%m-%d')) }}{% endif %}</p>
 <p><a class="m-button" href="{{ url_for('admin.admin_site', domain=own_site.domain_id) }}">{{ _('Administer it') }}</a></p>
 {%- endif %}
+{% if site_setup %}{% with table_class='m-table m-table-text', notice_class='m-notice m-notice-warning' %}{% include 'payments/_site_setup.html' %}{% endwith %}{% endif %}
   {% endcall %}
   {% endif %}
   {% if redeem_form %}

@@ -3005,6 +3005,14 @@ choice, the owner ruled.
   its configuration. `GET /tls-check/names` lists them, for a copy to use while the app is down. Both are 404 to everybody
   but the addresses in `TLS_CHECK_CALLERS` (new, empty by default), and to any request with `X-Forwarded-For`. Nothing
   changes until a web server is set up to ask: `docs/hosted-domain-certificates.md`.
+- **Hosted domains are checked** (2027-01-01, migration `f2b7d9c4a1e8`: table `domain_check`), where the new setting
+  `SITE_ADDRESSES` says what they must point to; nothing changes without it. Every minute `flask send-queue` queues a
+  look at each domain: its own name servers are asked for its addresses, its CAA records and, for a name a member
+  brought, a TXT record with a code of theirs; then it is visited over HTTPS. Admin, Domains shows each one's state and
+  what is wrong, and the member who runs one sees on their Subscription page which records to set. They are told, by
+  notification and email ("A member's site: it works", which an admin may reword), when it first works; holders of
+  `manage domains` are told when it does not after 20 minutes. `/tls-check` is a yes for a new domain only once its DNS
+  has been right. Needs dnspython, until now installed for another package. `docs/hosted-domain-certificates.md`.
 - **`compose.yaml` opens port 8030 to the machine itself only** (`127.0.0.1:8030:5000`). It used to be open to every
   machine that could reach the host, past the reverse proxy. **If your reverse proxy or tunnel runs on another machine,
   change that line back to `8030:5000` before you update, and let only that machine through your firewall.**

@@ -29,6 +29,7 @@
                         <th>{{ _('Scheme') }}</th>
                         <th>{{ _('Federates') }}</th>
                         <th>{{ _('Who may register') }}</th>
+                        {% if statuses is not none %}<th>{{ _('State') }}</th>{% endif %}
                         {% if can_manage %}<th>{{ _('Run by') }}</th>{% endif %}
                         <th></th>
                     </tr>
@@ -42,6 +43,7 @@
                         <td>{{ implicit_primary.scheme }}</td>
                         <td>{{ _('Yes') }}</td>
                         <td>{{ registration_modes[None] }}</td>
+                        {% if statuses is not none %}<td></td>{% endif %}
                         <td></td>
                         <td></td>
                     </tr>
@@ -58,6 +60,7 @@
                         <td>{{ row.scheme }}</td>
                         <td>{{ _('Yes') if row.federates else _('No') }}</td>
                         <td>{{ registration_modes[row.id] }}{% if row.paid_membership %} ({{ _('members pay') }}){% endif %}</td>
+                        {% if statuses is not none %}<td>{% if row.id in statuses %}{% set status = statuses[row.id] %}{{ status.word }}{% if status.problem %}: {{ status.problem }}{% endif %}<br><span class="text-muted">{{ _('Looked at %(time)s', time=status.checked) }}</span>{% endif %}</td>{% endif %}
                         {% if can_manage %}<td>
                             {%- if row.id in sites %}{% set site = sites[row.id] %}
                             {%- if site.owner_id %}{{ render_username(owners[site.owner_id], admin_ids=admin_ids) }}{% elif site.state == 'kept' %}{{ _('The admins, since %(date)s', date=site.kept_at.strftime('%Y-%m-%d')) }}{% else %}{{ _('Nobody: the account is gone') }}{% endif %}

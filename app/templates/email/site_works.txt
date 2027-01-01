@@ -1,0 +1,5 @@
+{{ _('Hello %(name)s,', name=user.display_name()) }}
+
+{{ _('%(domain)s works now. Its DNS and its certificate are right, and you can sign in there and make it yours.', domain=domain) }}
+
+{{ domain_url }}

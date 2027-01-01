@@ -1,5 +1,6 @@
 import importlib.util
 import logging
+import ipaddress
 import os
 
 from dotenv import load_dotenv
@@ -115,6 +116,17 @@ class Config(object):
     # The addresses that may ask /tls-check, comma-separated: the web server's, and that of whatever copies the list of
     # names. Unset, nobody may. See docs/hosted-domain-certificates.md.
     TLS_CHECK_CALLERS = os.environ.get('TLS_CHECK_CALLERS') or ''
+    # The addresses, IPv4 and IPv6, that every hosted domain must point to, comma-separated. Set, each domain is checked
+    # every minute (app/domain_check.py), and a new one may have a certificate only once its DNS is right. An entry that
+    # is no address stops the process here: a typo must not make every domain look lost.
+    SITE_ADDRESSES = tuple(ipaddress.ip_address(part.strip())
+                           for part in (os.environ.get('SITE_ADDRESSES') or '').split(',') if part.strip())
+    # Where the check visits the domains, as host:port, when the app cannot reach its host's public address
+    SITE_HTTPS_ADDRESS = os.environ.get('SITE_HTTPS_ADDRESS') or ''
+    # Who issues this site's certificates, as CAA records name them
+    CERTIFICATE_AUTHORITIES = tuple(part.strip().lower() for part in
+                                    (os.environ.get('CERTIFICATE_AUTHORITIES') or 'letsencrypt.org').split(',')
+                                    if part.strip())
 
     BOUNCE_ADDRESS = os.environ.get('BOUNCE_ADDRESS') or MAIL_FROM or ''    # Warning: all emails in this inbox will be deleted!
     BOUNCE_HOST = os.environ.get('BOUNCE_HOST') or ''

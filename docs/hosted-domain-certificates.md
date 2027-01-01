@@ -28,8 +28,28 @@ TLS_CHECK_CALLERS='10.89.0.2'
   address too, and that header tells them apart. **Your proxy must add it to visitors' requests**, as Caddy and the
   nginx example do; PieFed needs it for their addresses too.
 
-A domain whose DNS does not point at your server yet is a yes as well. Each failed attempt counts toward your certificate
-authority's limits, so set up the DNS before you add the domain.
+## Domains whose DNS is not ready
+
+Each failed attempt counts toward your certificate authority's limits: Let's Encrypt allows 5 an hour for a name. Tell
+PieFed what your domains must point to, and a new one is a yes only once its DNS has been seen to be right:
+
+```
+SITE_ADDRESSES='203.0.113.5,2001:db8::5'
+SITE_HTTPS_ADDRESS='caddy:443'
+```
+
+- `SITE_ADDRESSES` has every public address of your server. A domain with any other address, or a `www.` that has one, is
+  not right. An entry that is no address stops PieFed from starting. **Leave it unset behind a CDN**, whose addresses
+  your domains have instead.
+- PieFed then checks every domain once a minute, through `flask send-queue`, and shows what it found under Admin, Domains.
+  It must be able to reach name servers on port 53.
+- `SITE_HTTPS_ADDRESS` is where it visits them to see that they answer, if it cannot reach your public address itself.
+- `CERTIFICATE_AUTHORITIES` has the authorities your web server uses, as CAA records name them. The default is
+  `letsencrypt.org`.
+- Domains hosted when you update to this version count as right. So does each from its first right check until you
+  remove it, whatever becomes of its DNS: a no would take a working certificate away.
+
+Without `SITE_ADDRESSES` nothing is checked and every hosted domain is a yes, so set up the DNS before you add a domain.
 
 ## Caddy
 
