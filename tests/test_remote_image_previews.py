@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from flask import current_app
 from sqlalchemy import inspect
 
 from app import db
@@ -55,16 +56,25 @@ class TestWhatTheResizerRecords:
         db.session.expire_all()
         assert db.session.get(File, file.id).local_copy_failed is True
 
-    def test_an_image_over_the_pixel_cap_is_marked_and_the_error_still_raised(self, env, monkeypatch):
+    def test_an_image_over_the_pixel_cap_is_marked_and_logged_without_failing_the_task(self, env, monkeypatch, caplog):
         monkeypatch.setattr('app.utils.REMOTE_THUMBNAIL_PIXEL_CAP', 100 * 100)
         file = a_file(env)
-        with pytest.raises(ValueError, match='remote thumbnail cap'):
+        with caplog.at_level('INFO', logger=current_app.logger.name):
             run(file, answered_with(image_bytes(200, 200)))
-        db.session.rollback()
+        assert f'no local copy of file {file.id}: 40000 pixels is over the remote thumbnail cap of 10000' in caplog.text
         db.session.expire_all()
         stored = db.session.get(File, file.id)
         assert stored.file_path is None and stored.local_copy_failed is True
         assert REMOTE_THUMBNAIL_PIXEL_CAP == 16_000_000
+
+    def test_any_other_error_is_marked_and_still_raised(self, env):
+        file = a_file(env)
+        with patch('app.shared.post_images.Image.open', side_effect=ValueError('a fault')), \
+                pytest.raises(ValueError, match='a fault'):
+            run(file, answered_with(image_bytes(200, 200)))
+        db.session.rollback()
+        db.session.expire_all()
+        assert db.session.get(File, file.id).local_copy_failed is True
 
     def test_a_gif_is_left_to_animate_and_not_marked(self, env):
         stored = run(a_file(env, 'https://remote.test/media/animated.gif'), answered_with(b'GIF89a'))

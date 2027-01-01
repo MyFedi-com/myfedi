@@ -228,8 +228,8 @@ class TestAnImageOverThePixelCap:
 class TestAnImageOverTheRemoteThumbnailCap:
     """REMOTE_THUMBNAIL_PIXEL_CAP (16 MP, width x height x frames), the lower cap for a peer's images.
 
-    An image over it is refused right after Image.open, before exif_transpose or anything else decodes it, with the
-    ValueError refuse_over_remote_thumbnail_cap raises. Nothing is written or recorded.
+    An image over it is refused right after Image.open, before exif_transpose or anything else decodes it, by
+    refuse_over_remote_thumbnail_cap. The task ends normally, and nothing is written.
     """
 
     @staticmethod
@@ -248,12 +248,13 @@ class TestAnImageOverTheRemoteThumbnailCap:
         import glob
         file = a_file(env, source)
         monkeypatch.setattr('app.shared.post_images.gibberish', lambda length: 'remotecapprobe0')
-        with self._load_spy(image_class) as load, pytest.raises(ValueError, match='remote thumbnail cap'):
+        with self._load_spy(image_class) as load:
             run(file, answered_with(content, content_type), directory=directory)
         assert load.call_count == 0
         stored = cleanup(file)
         assert stored.file_path is None and stored.thumbnail_path is None
         assert stored.width is None and stored.thumbnail_width is None
+        assert stored.local_copy_failed is True
         assert glob.glob(f'app/static/media/{directory}/re/mo/remotecapprobe0*') == []
 
     def test_a_post_image_just_over_the_cap_is_never_decoded(self, env, monkeypatch):

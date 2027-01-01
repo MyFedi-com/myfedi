@@ -14,7 +14,7 @@ from app.constants import NOTIF_REPORT
 from app.domain_config import any_domain
 from app.extensions import celery
 from app.models import File, Notification, Post
-from app.utils import ensure_directory_exists, get_request, get_task_session, gibberish, guess_mime_type, \
+from app.utils import OverRemoteThumbnailCap, ensure_directory_exists, get_request, get_task_session, gibberish, guess_mime_type, \
     inspect_image_c2pa, patch_db_session, refuse_over_remote_thumbnail_cap, save_image_without_metadata, \
     store_files_in_s3, to_srgb
 from app.capped_fetch import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
@@ -39,9 +39,13 @@ SKIPPED = 'skipped'   # an image the resizer leaves as it is, on purpose
 @celery.task(name='app.activitypub.util.make_image_sizes_async')
 def make_image_sizes_async(file_id, thumbnail_width, medium_width, directory, toxic_community):
     """Copy a peer's image at our sizes. When no copy came of it, other than on purpose (a GIF keeps its animation, an
-    SVG needs no resizing), mark the image so feeds stop loading the original (File.local_copy_failed)."""
+    SVG needs no resizing), mark the image so feeds stop loading the original (File.local_copy_failed). An image over the
+    pixel cap is logged and marked; any other error is raised after the mark, so the task is reported as failed."""
     try:
         outcome = _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_community)
+    except OverRemoteThumbnailCap as refusal:
+        current_app.logger.info('no local copy of file %s: %s', file_id, refusal)
+        outcome = None
     except Exception:
         _note_no_local_copy(file_id)
         raise

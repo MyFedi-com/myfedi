@@ -2668,6 +2668,9 @@ Residues of earlier fixes, found after the register was closed:
   - A Bluesky account whose server address does not parse was an error (500); it is now not found.
   - The admin Mastodon scan asked a banned server what it runs before refusing it.
   - The admin page of accounts that post links to few sites left the number of posts and the reposter mark empty.
+- **A peer's image over the pixel cap no longer counts as a failed task.** The
+  resizer still refuses it undecoded and marks it, so feeds stop loading the
+  original, but it logs one line instead of raising. Other errors still raise.
 
 ### Fixes in the feature tracks
 

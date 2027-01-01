@@ -3779,12 +3779,17 @@ allowed_thumbnail_extensions = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic
                                 '.mpo', '.avif', '.svg', '.bmp', '.tiff')
 
 
+class OverRemoteThumbnailCap(ValueError):
+    """A peer's image is too large to make a thumbnail of: an expected refusal, which a caller can tell from a fault. Raised
+    by refuse_over_remote_thumbnail_cap. A ValueError, so code that catches those still does."""
+
+
 def refuse_over_remote_thumbnail_cap(img: Image.Image) -> None:
-    """Raise ValueError for an image a peer served that is larger than REMOTE_THUMBNAIL_PIXEL_CAP, counting its width x
+    """Raise OverRemoteThumbnailCap for an image a peer served that is larger than REMOTE_THUMBNAIL_PIXEL_CAP, counting its width x
     height once per frame. Call it before anything decodes: it needs only the headers."""
     pixels = img.width * img.height * getattr(img, 'n_frames', 1)
     if pixels > REMOTE_THUMBNAIL_PIXEL_CAP:
-        raise ValueError(f'{pixels} pixels is over the remote thumbnail cap of {REMOTE_THUMBNAIL_PIXEL_CAP}')
+        raise OverRemoteThumbnailCap(f'{pixels} pixels is over the remote thumbnail cap of {REMOTE_THUMBNAIL_PIXEL_CAP}')
 
 
 def url_to_thumbnail_file(filename) -> File:
