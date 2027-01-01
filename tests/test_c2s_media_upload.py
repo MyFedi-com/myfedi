@@ -5,7 +5,9 @@ import io
 import json
 from itertools import count
 
+import httpx
 import pytest
+import respx
 from PIL import Image
 
 import app.activitypub.actor as activitypub_actor
@@ -214,16 +216,46 @@ def test_a_picture_over_the_cap_is_refused(world, monkeypatch):
     _refused(_upload(world), 413, 'Validation failed: a picture is at most 10 bytes')
 
 
+def test_a_picture_over_the_cap_is_taken_where_it_can_be_shrunk(world, app, monkeypatch):
+    """Over the cap and the request limit that goes with it, but within what a site with an image shrinker takes."""
+    monkeypatch.setitem(app.config, 'IMAGE_SHRINKER_URL', 'http://shrinker.test:8080')
+    limits = world['client'].get(f"/u/{world['me'].user_name}/media",
+                                 headers={'Authorization': f"Bearer {world['media']}"}).get_json()
+    assert limits['maxBytes'] == 100 * 1024 * 1024
+    smaller = io.BytesIO()
+    Image.new('RGB', (20, 10), 'orange').save(smaller, format='JPEG')
+    big = io.BytesIO(_png().getvalue().ljust(MAX_IMAGE_UPLOAD_BYTES + 2 * 1024 * 1024, b'\0'))
+    with respx.mock:
+        respx.post('http://shrinker.test:8080/v1/shrink').mock(return_value=httpx.Response(
+            200, content=smaller.getvalue(), headers={'Content-Type': 'image/jpeg'}))
+        response = _upload(world, content=big)
+    assert response.status_code == 201, response.get_data(as_text=True)
+    assert response.get_json()['url'].endswith('.jpg')
+
+
 def test_a_body_larger_than_a_picture_is_refused_before_it_is_read(world, monkeypatch):
     """The body is capped at a picture's limit plus its form fields, not at the global limit. A larger one is refused by
     its length, before any of it is parsed or stored.
     """
-    monkeypatch.setattr(request_hooks, 'MAX_IMAGE_UPLOAD_BYTES', 10)
+    monkeypatch.setattr(request_hooks, 'image_intake_limit', lambda: 10)
     monkeypatch.setattr(request_hooks, 'MEDIA_UPLOAD_SLACK', 100)
     stored = File.query.count()
     big = io.BytesIO(b'x' * 2000)
     assert _upload(world, content=big).status_code == 413
     assert File.query.count() == stored
+
+
+def test_a_lower_limit_for_every_request_holds_here_too(world, app, monkeypatch):
+    monkeypatch.setitem(app.config, 'IMAGE_SHRINKER_URL', 'http://shrinker.test:8080')
+    monkeypatch.setitem(app.config, 'MAX_CONTENT_LENGTH', 1000)
+    assert _upload(world, content=io.BytesIO(b'x' * 2000)).status_code == 413
+
+
+def test_an_owner_over_their_quota_gets_no_picture_shrunk(world, app, monkeypatch):
+    assert _upload(world).status_code == 201
+    monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 1)
+    monkeypatch.setattr(c2s_media, 'too_large_to_store', lambda *args: pytest.fail('the picture was shrunk'))
+    _refused(_upload(world), 422, 'Validation failed: your storage quota is used up')
 
 
 def test_nothing_is_taken_from_an_owner_over_their_storage_quota(world, app, monkeypatch):

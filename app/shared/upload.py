@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.ap_values import _as_url
 from app.extensions import db
 from app.federation_urls import object_base, owner_base
-from app.image_cap import over_image_cap
+from app.image_shrinker import too_large_to_store
 from app.models import File, User, user_file
 from app.media_paths import served_path
 from app.storefront import acting_domain, canonical_link, link_on
@@ -64,8 +64,9 @@ def is_too_large_upload(exc: Exception) -> bool:
 
 
 def refuse_over_image_cap(image_file) -> None:
-    """Raise Exception(UPLOAD_TOO_LARGE) for a picture over the size cap. Called before anything of it is stored."""
-    if over_image_cap(image_file):
+    """Raise Exception(UPLOAD_TOO_LARGE) for a picture over the size cap that cannot be shrunk to it. Called before
+    anything of it is stored, and before its name is read: a shrunk picture has another extension."""
+    if too_large_to_store(image_file):
         raise Exception(UPLOAD_TOO_LARGE)
 
 
@@ -95,6 +96,7 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
     if file_ext.lower() not in allowed_extensions:
         raise Exception('filetype not allowed')
     refuse_over_image_cap(image_file)
+    file_ext = os.path.splitext(image_file.filename)[1]   # a shrunk picture's is its new type's
 
     new_filename = gibberish(15)
     # set up the storage directory

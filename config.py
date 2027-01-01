@@ -371,6 +371,9 @@ class Config(object):
     ANOOBIS_CLASSIFIER_URL = os.environ.get('ANOOBIS_CLASSIFIER_URL') or ''
     ANOOBIS_CLASSIFIER_TOKEN = os.environ.get('ANOOBIS_CLASSIFIER_TOKEN') or ''
     ANOOBIS_TARPIT_URL = os.environ.get('ANOOBIS_TARPIT_URL') or ''
+    # An optional service that shrinks a picture over the size cap to fit it (docs/image-shrinker.md)
+    IMAGE_SHRINKER_URL = os.environ.get('IMAGE_SHRINKER_URL') or ''
+    IMAGE_SHRINKER_TOKEN = os.environ.get('IMAGE_SHRINKER_TOKEN') or ''
 
     RSS_FEEDS = os.environ.get('RSS_FEEDS') or False
 

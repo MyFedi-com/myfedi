@@ -22,6 +22,7 @@ from app.community_access import readable_title
 from app.extensions import db, cache, limiter
 from app.activitypub.serializers.microblog import body_hashtags
 from app.activitypub.objects import find_hashtag_or_create, host_of, record_boost, remove_boost
+from app.image_shrinker import was_ai_generated
 from app.shared.post_images import make_image_sizes
 from app.shared.post_notices import notify_about_post
 from app.atproto import identity as atproto_identity
@@ -458,6 +459,7 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
     if file_ext.lower() not in allowed_extensions:
         raise Exception('filetype not allowed')
     refuse_over_image_cap(uploaded_file)
+    file_ext = os.path.splitext(uploaded_file.filename)[1]   # a shrunk picture's is its new type's
 
     new_filename = gibberish(15)
     # set up the storage directory
@@ -470,7 +472,7 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
     # check for AI-generated images
     uploaded_file.seek(0)
     ai_gen = inspect_image_c2pa(uploaded_file.read(), uploaded_file.mimetype or "application/octet-stream")
-    if ai_gen['c2pa']['ai_generated']:
+    if ai_gen['c2pa']['ai_generated'] or was_ai_generated(uploaded_file):
         post.ai_generated = True
 
     # save the file
@@ -896,6 +898,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         if file_ext.lower() not in allowed_extensions:
             raise Exception('filetype not allowed')
         refuse_over_image_cap(uploaded_file)
+        file_ext = os.path.splitext(uploaded_file.filename)[1]   # a shrunk picture's is its new type's
 
         new_filename = gibberish(15)
         # set up the storage directory
@@ -908,7 +911,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         # check for AI-generated images
         uploaded_file.seek(0)
         ai_gen = inspect_image_c2pa(uploaded_file.read(), uploaded_file.mimetype or "application/octet-stream")
-        if ai_gen['c2pa']['ai_generated']:
+        if ai_gen['c2pa']['ai_generated'] or was_ai_generated(uploaded_file):
             post.ai_generated = True
 
         # save the file

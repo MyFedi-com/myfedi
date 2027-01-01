@@ -10,14 +10,15 @@ from flask import current_app, g, jsonify, request
 from werkzeug.datastructures import FileStorage
 
 from app.activitypub import c2s_refusal
-from app.image_cap import MAX_IMAGE_UPLOAD_BYTES, over_image_cap
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES, advertised_image_cap
+from app.image_shrinker import too_large_to_store
 from app.extensions import db
 from app.mastodon.media import own_uploads, store_upload
 from app.model_helpers import guess_mime_type
 from app.models import ALT_TEXT_MAX, File, User
 from app.oauth_scopes import covers
 from app.oauth_server.protect import insufficient_scope
-from app.shared.upload import UPLOAD_IMAGE_EXTENSIONS
+from app.shared.upload import UPLOAD_IMAGE_EXTENSIONS, over_storage_quota
 from app.utils import get_request, max_album_images
 from app.capped_fetch import MEDIA_MAX_SECONDS
 
@@ -49,7 +50,7 @@ def upload_url(user: User, file: File) -> str:
 
 def limits() -> dict:
     """What an upload and a post may be, from the site's own settings."""
-    return {'maxAttachments': max_album_images(), 'maxBytes': MAX_IMAGE_UPLOAD_BYTES,
+    return {'maxAttachments': max_album_images(), 'maxBytes': advertised_image_cap(),
             'maxDimension': current_app.config['MEDIA_IMAGE_MAX_DIMENSION'], 'maxDescription': ALT_TEXT_MAX,
             'mediaTypes': sorted(MEDIA_TYPE_EXTENSIONS)}
 
@@ -182,12 +183,14 @@ def post_upload(owner: User):
         alt = description((shell or {}).get('name'))
     except Refused as refused:
         return _refusal(str(refused), refused.status)
-    if over_image_cap(upload, MAX_IMAGE_UPLOAD_BYTES):
-        return _refusal(f'Validation failed: a picture is at most {MAX_IMAGE_UPLOAD_BYTES} bytes', 413)
     extension = MEDIA_TYPE_EXTENSIONS.get(upload.mimetype)
     if extension is None or extension not in UPLOAD_IMAGE_EXTENSIONS:
         return _refusal('Validation failed: that type of picture is not taken', 422)
     upload.filename = 'upload' + extension   # the shared upload knows a picture by its name's extension
+    if over_storage_quota(owner.id):   # asked again by store_upload, but shrinking is work not to do for nothing
+        return _refusal('Validation failed: your storage quota is used up', 422)
+    if too_large_to_store(upload, MAX_IMAGE_UPLOAD_BYTES):
+        return _refusal(f'Validation failed: a picture is at most {MAX_IMAGE_UPLOAD_BYTES} bytes', 413)
     file = store_upload(upload)
     if not isinstance(file, File):
         body, status = file

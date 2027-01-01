@@ -30,7 +30,7 @@ from app.project_links import footer_invitation, project_links
 from app.sidebar import shows_box, sidebar_boxes
 from app.activitypub.entitlement import secure_mode_cache_headers, signed_fetch_refusal
 from app.community.live import post_community_link
-from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
+from app.image_cap import image_intake_limit
 from app.community.util import actor_to_community
 import pendulum
 from flask import before_render_template, session, g, json, request, current_app
@@ -303,7 +303,8 @@ def register_request_hooks(app):
         fields around it, rather than spooled to disk up to the global limit before the picture's own size is checked.
         """
         if request.method == 'POST' and request.endpoint == 'activitypub.post_user_media':
-            request.max_content_length = MAX_IMAGE_UPLOAD_BYTES + MEDIA_UPLOAD_SLACK
+            request.max_content_length = min(current_app.config['MAX_CONTENT_LENGTH'],
+                                             image_intake_limit() + MEDIA_UPLOAD_SLACK)
             return
         if request.method != 'POST' or request.endpoint != 'community.add_post':
             return
