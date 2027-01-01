@@ -631,12 +631,106 @@ class TestWhatARefundGivesBack:
         self.refund(env, 'reported', old)
         assert card.status == 'active' and first.status == 'ended' and first.replaced_by_id == card.id
 
+    def test_a_reward_does_not_outlive_the_refunded_period_it_followed(self, env):
+        """The reward and the period it followed are both replaced; then that period is refunded, and the later one."""
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        reward = holds(env, env.two_month_btc, 60, reference='reward:1', paid=False, provider_kind='reward')
+        second = buys(env, env.two_month_btc, 1500, 'second')
+        assert 89.9 < self.days_left(env) <= 90 and reward.replaced_by_id == second.id
+        with patch('app.payments.core.tell') as told:
+            self.refund(env, 'reported', first)
+        told.assert_called_once_with('withdrawn', env.member.id, reward.id)
+        assert 29.9 < self.days_left(env) <= 30
+        self.refund(env, 'reported', second)
+        assert reward.status == first.status == second.status == 'ended' and self.days_left(env) <= 0
+
+    def test_a_reward_replaced_with_a_period_still_paid_for_comes_back(self, env):
+        first = buys(env, env.two_month_btc, 1500, 'first')
+        reward = holds(env, env.two_month_btc, 60, reference='reward:1', paid=False, provider_kind='reward')
+        self.refund(env, 'reported', buys(env, env.two_month_btc, 1500, 'second'))
+        assert reward.status == first.status == 'active' and 59.9 < self.days_left(env) <= 60
+
     def test_the_donor_mark_follows(self, env):
         env.two_month_btc.grants_donor = True
         db.session.commit()
         buys(env, env.two_month_btc, 1500, 'first')
         self.refund(env, 'reported', buys(env, env.two_month_btc, 1500, 'second'))
         assert env.member.donor_until is not None
+
+
+class TestCancellingBeforeTheFirstCharge:
+    """A card plan bought while time is held is first charged when that runs out. Cancelled before then, nothing of it
+    was paid for, so what it had taken over runs on to its own end."""
+
+    def waiting(self, env, **values):
+        """A bitcoin year with 335 days left, and the card plan that waits for them."""
+        old = holds(env, env.two_year_btc, 335, **values)
+        return old, buys(env, env.two_year, renews_at=first_charge_after(env.member, env.two_year))
+
+    def press_cancel(self, env, row):
+        with env.app.test_request_context():
+            g.pop('csrf_token', None)
+            token = generate_csrf()
+            raw = flask_session['csrf_token']
+        with env.client.session_transaction() as session:
+            session['csrf_token'] = raw
+            session['_user_id'], session['_fresh'] = str(env.member.id), True
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel') as cancel:
+            env.client.post(f'/donations/subscriptions/{row.id}/cancel', data={'csrf_token': token})
+        cancel.assert_called_once_with(row.provider_reference)
+        with env.client.session_transaction() as session:
+            return [message for _, message in session.get('_flashes', [])]
+
+    def test_the_member_keeps_what_they_paid_for_and_is_told(self, env):
+        old, card = self.waiting(env)
+        said = self.press_cancel(env, card)
+        assert card.status == 'ended' and card.cancelled_at is not None and card.ends_at is None
+        assert old.status == 'active' and old.ends_at is None and old.cancelled_at is None
+        assert said == [f'Your subscription was cancelled before its first payment. What you already had runs until '
+                        f'{old.current_period_end:%Y-%m-%d}.']
+        assert refunds_told(env) == []
+
+    def test_a_year_given_back_can_then_be_cancelled_for_its_refund(self, env):
+        old, card = self.waiting(env, created_at=utcnow() - timedelta(days=30))
+        payment = Payment.query.one()
+        payment.created_at = old.created_at
+        db.session.commit()
+        self.press_cancel(env, card)
+        assert old.status == 'active' and old.replaced_by_id is None
+        with patch('app.payments.adapters.btcpay_adapter.BtcpayAdapter.cancel'):
+            due = cancel_subscription(old)
+        assert due is not None and refunds_told(env) == [due.amount_minor]
+
+    @pytest.mark.parametrize('by_member', [True, False])
+    def test_so_does_one_ended_at_the_provider(self, env, by_member):
+        old, card = self.waiting(env)
+        apply_event('stripe', 'evt_deleted', [SubscriptionEnded('new', by_member=by_member)])
+        assert card.status == 'ended' and old.status == 'active' and old.replaced_by_id is None
+        assert timedelta(days=334, hours=23) < held_until(env.member, 'tiers') - utcnow() <= timedelta(days=335)
+
+    def test_the_providers_word_after_cancelling_here_changes_nothing(self, env):
+        old, card = self.waiting(env)
+        self.press_cancel(env, card)
+        apply_event('stripe', 'evt_deleted', [SubscriptionEnded('new', by_member=True)])
+        assert card.status == 'ended' and old.status == 'active'
+
+    def test_one_charged_already_runs_to_its_months_end(self, env):
+        """What it had taken over has run out by then."""
+        card = holds(env, env.two_year, 300)
+        said = self.press_cancel(env, card)
+        assert card.status == 'active' and said[0] == f'Your subscription will run until {card.ends_at:%Y-%m-%d}.'
+
+    def test_one_whose_time_is_over_ends_with_no_date_to_give(self, env):
+        overdue = holds(env, env.two_month, -1, paid=False)
+        assert self.press_cancel(env, overdue) == ['Your regular donation has been cancelled.']
+        assert overdue.status == 'ended'
+
+    def test_one_waiting_with_nothing_left_to_give_back_does_too(self, env):
+        old, card = self.waiting(env)
+        old.current_period_end = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        self.press_cancel(env, card)
+        assert old.status == 'ended' and card.status == 'active' and card.ends_at is not None
 
 
 @pytest.fixture

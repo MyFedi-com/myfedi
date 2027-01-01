@@ -13,6 +13,7 @@ from app.extensions import db, limiter
 from app.member_site_states import own_site
 from app.cms import plans_page_url
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_of
+from app.models import utcnow
 from app.tables.payments import MemberSubscription, Offer, Payment
 from app.onion import clearnet_only, is_onion_request
 from app.payments import bp
@@ -24,6 +25,7 @@ from app.payments.credits import reserve_credit
 from app.payments.discounts import HELD_CODE, find_discount_code, reserve
 from app.payments.forms import RedeemCodeForm
 from app.payments.gifts import checking_codes, find_gift_code, start_gift
+from app.payments.holding import held_until
 from app.payments.summary import Lapsed, held_code_row, lapse_of, summarise
 from app.payments.offers import LINK, is_tier, membership_groups, money, offers_here
 from app.payments.registration import joinable_tier_ids
@@ -246,8 +248,15 @@ def cancel(subscription_id):
     except ProviderError:
         flash(_('The payment provider is unavailable at the moment. Please try again later.'), 'error')
         return _back()
-    flash(_('Your subscription will run until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')) if subscription.ends_at
-          else _('Your regular donation has been cancelled.'))
+    offer = _offer(subscription.offer_id)
+    held = held_until(current_user, offer.offer_group) if offer is not None and subscription.status == 'ended' else None
+    if subscription.ends_at:
+        flash(_('Your subscription will run until %(date)s.', date=subscription.ends_at.strftime('%Y-%m-%d')))
+    elif held is not None and held > utcnow():
+        flash(_('Your subscription was cancelled before its first payment. What you already had runs until %(date)s.',
+                date=held.strftime('%Y-%m-%d')))
+    else:
+        flash(_('Your regular donation has been cancelled.'))
     if due is not None:
         flash(_('We will refund %(amount)s for the rest of your year.', amount=money(due.amount_minor, due.currency)))
     return _back()
