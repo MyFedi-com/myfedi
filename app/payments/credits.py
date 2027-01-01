@@ -17,7 +17,7 @@ from app.tables.payments import MemberSubscription, Offer, Payment, PromoCodeUse
 from app.payments.discounts import NO_CODES
 from app.payments.ending import months_after
 from app.payments.holding import PERIOD_DAYS, capped, first_charge_after, held_end, held_in
-from app.payments.refunds import RefundDue, settled_payment, tell_refund_due, value_of
+from app.payments.refunds import RefundDue, payment_for, tell_refund_due, value_of
 from app.payments.tiers import MONTHS, higher, lower
 
 # The least Stripe charges, in the minor unit. A credit leaves this much to pay; in any other currency it is refunded
@@ -40,19 +40,11 @@ class TierMove:
     waits_paid_yearly: bool = False
 
 
-def _payment_for(row: MemberSubscription) -> Payment | None:
-    """The settled payment for the period `row` is in. A prepaid period has one of its own, by the same reference."""
-    if row.current_period_end is None:
-        return settled_payment(row)
-    return Payment.query.filter_by(provider_kind=row.provider_kind, provider_reference=row.provider_reference,
-                                   user_id=row.user_id, status='paid').first()
-
-
 def _unused(row: MemberSubscription, offer: Offer, now: datetime) -> tuple[int, str] | None:
     """What the time left in `row`'s own paid period is worth, pro rata, with its currency. None for nothing: free time,
     a charge still to come, or a period that has run out."""
     through = row.current_period_end or row.renews_at
-    payment = _payment_for(row) if through is not None else None
+    payment = payment_for(row) if through is not None else None
     if payment is None:
         return None
     start = through - timedelta(days=PERIOD_DAYS[offer.interval]) if row.current_period_end is not None \
@@ -93,7 +85,7 @@ def _sources(rows: list[tuple[MemberSubscription, Offer]], amount: int, currency
         unused = _unused(row, held, now)
         if unused is not None and unused[1] == currency and amount > 0:
             taken = min(unused[0], amount)
-            sources[str(_payment_for(row).id)] = taken
+            sources[str(payment_for(row).id)] = taken
             amount -= taken
     return sources
 
@@ -114,10 +106,10 @@ def move_to(user: User | None, offer: Offer, price_minor: int | None) -> TierMov
         credit = max(min(worth[currency], price_minor - SMALLEST_CHARGE[currency]), 0)
     worth[currency] -= credit
     free = next((other.title for row, other in rows if row.status == 'active' and row.current_period_end is not None
-                 and row.current_period_end > now and _payment_for(row) is None), None)
+                 and row.current_period_end > now and payment_for(row) is None), None)
     return TierMove(credit, tuple((minor, unit) for unit, minor in worth.items() if minor > 0), free,
                     tier.title if tier is not None else None, waits_until,
-                    kept is not None and tier.interval == 'year' and kept.ends_at is None and _payment_for(kept) is not None)
+                    kept is not None and tier.interval == 'year' and kept.ends_at is None and payment_for(kept) is not None)
 
 
 def reserve_credit(user: User, offer: Offer, price_minor: int | None, code_use: PromoCodeUse | None = None) -> TierMove:

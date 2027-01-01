@@ -24,7 +24,7 @@ from app.payments.core import active_subscriptions_of, apply_event, cancel_subsc
 from app.payments.credits import reserve_credit
 from app.payments.discounts import HELD_CODE, find_discount_code, reserve
 from app.payments.forms import RedeemCodeForm
-from app.payments.gifts import checking_codes, find_gift_code, start_gift
+from app.payments.gifts import checking_codes, find_gift_code, goes_back_to, start_gift
 from app.payments.holding import held_until
 from app.payments.summary import Lapsed, held_code_row, lapse_of, summarise
 from app.payments.offers import LINK, is_tier, membership_groups, money, offers_here
@@ -143,8 +143,10 @@ def redeem():
             discount = find_discount_code(form.code.data) if gift is None else None
         subscription = start_gift(current_user, gift) if gift is not None else None
         if subscription is not None:
-            flash(_('Thank you. Your subscription now runs until %(date)s.',
-                    date=subscription.current_period_end.strftime('%Y-%m-%d')))
+            until, after = subscription.current_period_end.strftime('%Y-%m-%d'), goes_back_to(current_user, subscription)
+            flash(_('Thank you. Your subscription now runs until %(date)s.', date=until) if after is None else
+                  _('Thank you. You have %(offer)s until %(date)s. After that you go back to %(held)s.',
+                    offer=_offer(subscription.offer_id).title, date=until, held=after.title))
         elif discount is not None:
             session[HELD_CODE] = discount.code
             flash(_('Code %(code)s will be taken off your next payment.', code=discount.code))
@@ -244,7 +246,7 @@ def cancel(subscription_id):
     if subscription is None or subscription.provider_kind in NOT_CANCELLED or subscription.ends_at is not None:
         abort(404)
     try:
-        due = cancel_subscription(subscription)
+        dues = cancel_subscription(subscription)
     except ProviderError:
         flash(_('The payment provider is unavailable at the moment. Please try again later.'), 'error')
         return _back()
@@ -257,8 +259,9 @@ def cancel(subscription_id):
                 date=held.strftime('%Y-%m-%d')))
     else:
         flash(_('Your regular donation has been cancelled.'))
-    if due is not None:
-        flash(_('We will refund %(amount)s for the rest of your year.', amount=money(due.amount_minor, due.currency)))
+    for due in dues:
+        flash(_('We will refund %(amount)s for the time you paid for after that.',
+                amount=money(due.amount_minor, due.currency)))
     return _back()
 
 

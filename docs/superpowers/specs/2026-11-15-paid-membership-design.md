@@ -63,6 +63,8 @@ of kind `gift`; using it still records a `Referral`.
 
 - **Gift**: makes a `MemberSubscription` with provider `gift`, `current_period_end = now + days`, no charge. It
   lapses like a prepaid one (sweep, reminder, then PM4), and the member renews by paying for a tier.
+  It follows what is held of its tier or a higher one. Over a lower tier it starts at once and lasts its own length; the
+  lower tier runs on beside it, and is what the member goes back to (owner 2026-12-31).
 - **Percent / amount off**: applied at checkout. BTCPay: the invoice amount is reduced. Stripe: a one-off coupon
   attached to the Checkout Session. PayPal: see open question Q3.
 - Each use is recorded (`promo_code_use`: code, user, payment or subscription), so `max_uses` holds and the ledger
@@ -105,6 +107,8 @@ Time left was carried over whatever the tier, so a cheap year bought as many day
   renewing at once. The lower tier is first charged then. Nothing is refunded, and it counts as cancelled.
 - A payment's worth, for a later refund or credit, includes the credit it took. A bitcoin period is valued by its own
   payment, so days given free between paid ones add nothing.
+- **Cancelling with years stacked** (owner 2026-12-31). A paid year bought while another ran follows it. Cancelled, the
+  membership ends with its month, and the unused part of every year paid for is owed back, each by its own payment.
 - **Refunds and open checkouts.** A first charge that waits is checked again when the subscription starts: if the time it
   was to follow has been cancelled or refunded since, it grants nothing and is cancelled. A whole refund also ends a
   subscription still waiting for the time refunded, brings forward the prepaid and free periods that were to follow it

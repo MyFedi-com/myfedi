@@ -13,9 +13,10 @@ from app.payments.code_text import normalise
 from app.payments.core import period_days, refresh_access, refresh_donor
 from app.tier_roles import sync_tier_roles
 from app.payments.discounts import DISCOUNT_KINDS
-from app.payments.holding import held_until
+from app.payments.holding import held_end, held_in, starts_after
 from app.payments.offers import tiers_on
 from app.payments.signup_domain import account_domain
+from app.payments.tiers import higher
 from app.storefront import current_storefront, primary_domain, domain_rows, paid_registration
 from app.utils import get_setting
 
@@ -175,8 +176,8 @@ def default_referral_choice() -> dict:
 
 def start_gift(user: User, code: PromoCode, commit: bool = True, offer: Offer | None = None,
                periods: int | None = None) -> MemberSubscription | None:
-    """Give `user` the code's free period, starting when what they hold in its tier's group ends (we never short
-    anybody). None if this account has used this code before. The caller has found the code (find_gift_code, or a
+    """Give `user` the code's free period, starting when what they hold of its tier or a higher one in its group ends. A
+    lower tier runs on beside it, and is what they have when the gift is over (`goes_back_to`). None if this account has used this code before. The caller has found the code (find_gift_code, or a
     referral's row under referrer_for's lock); this commits unless told not to (inside the account's own commit). A
     referral code's gift may be its default's, given as `offer` and `periods`. Its length is that many of the tier's
     billing periods, each what one payment buys."""
@@ -190,7 +191,7 @@ def start_gift(user: User, code: PromoCode, commit: bool = True, offer: Offer | 
     days = period_days(offer, periods or code.periods)
     subscription = MemberSubscription(user_id=user.id, offer_id=offer.id, provider_kind='gift',
                                       provider_reference=f'gift:{uuid.uuid4().hex}', status='active',
-                                      current_period_end=held_until(user, offer.offer_group) + timedelta(days=days),
+                                      current_period_end=starts_after(user, offer) + timedelta(days=days),
                                       created_at=utcnow())
     db.session.add(subscription)
     db.session.flush()
@@ -202,6 +203,18 @@ def start_gift(user: User, code: PromoCode, commit: bool = True, offer: Offer | 
     if commit:
         db.session.commit()
     return subscription
+
+
+def goes_back_to(user: User, gift: MemberSubscription) -> Offer | None:
+    """The lower tier `user` has when the free period `gift` is over: the highest held past its end, or that renews by
+    itself. None where there is none."""
+    offer, after = db.session.get(Offer, gift.offer_id), None
+    for row, held in held_in(user, offer.offer_group):
+        renews = row.current_period_end is None and row.ends_at is None
+        if higher(offer, held) and (renews or (held_end(row) or utcnow()) > gift.current_period_end) \
+                and (after is None or higher(held, after)):
+            after = held
+    return after
 
 
 def deletable(code: PromoCode | None) -> bool:

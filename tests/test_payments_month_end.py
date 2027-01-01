@@ -323,8 +323,8 @@ class TestAYearlyCancellationIsOwedTheRest:
         if paid is not None:
             payment(env, env.yearly, paid, 'in_1')
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
-            due = cancel_subscription(row)
-        return row, due
+            dues = cancel_subscription(row)
+        return row, dues[0] if dues else None
 
     def test_the_admins_are_told_the_pro_rata_refund(self, env, admin):
         row, due = self.cancelled_yearly(env)
@@ -364,7 +364,7 @@ class TestAYearlyCancellationIsOwedTheRest:
         """
         row = held(env, env.yearly, 1, renews_at=utcnow() + timedelta(days=20))
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
-            assert cancel_subscription(row) is None
+            assert cancel_subscription(row) == []
         assert notices() == []
 
     def test_its_first_payment_recorded_just_before_it_counts(self, env, admin):
@@ -373,7 +373,7 @@ class TestAYearlyCancellationIsOwedTheRest:
         Payment.query.filter_by(provider_reference='in_first').one().created_at = row.created_at - timedelta(minutes=5)
         db.session.commit()
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
-            due = cancel_subscription(row)
+            [due] = cancel_subscription(row)
         assert due.amount_minor == pro_rata(7500, row.ends_at, row.renews_at)
 
     def test_the_cancel_locks_the_row_so_a_second_one_waits(self, env, admin):
@@ -398,14 +398,14 @@ class TestAYearlyCancellationIsOwedTheRest:
     def test_a_prepaid_year_is_owed_to_its_period_end(self, env, admin):
         row = held(env, env.prepaid, 100, reference='inv_1', current_period_end=utcnow() + timedelta(days=265))
         payment(env, env.prepaid, 7500, 'inv_1', days_ago=100)
-        due = cancel_subscription(row)
+        [due] = cancel_subscription(row)
         assert due.paid_through == row.current_period_end
         assert due.amount_minor == pro_rata(7500, row.ends_at, row.current_period_end)
 
     def test_a_monthly_plan_is_owed_nothing(self, env, admin):
         row = held(env, env.monthly, 3, renews_at=utcnow() + timedelta(days=27))
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
-            assert cancel_subscription(row) is None
+            assert cancel_subscription(row) == []
         assert notices() == []
 
     def test_a_scoped_holder_of_manage_monetization_is_told(self, env, api_baseline):
@@ -429,7 +429,7 @@ class TestAYearlyCancellationIsOwedTheRest:
         with env.client.session_transaction() as session:
             flashed = [message for _, message in session.get('_flashes', [])]
         amount = money(pro_rata(7500, row.ends_at, row.current_period_end), 'usd')
-        assert f'We will refund {amount} for the rest of your year.' in flashed
+        assert f'We will refund {amount} for the time you paid for after that.' in flashed
 
     def test_a_monthly_member_is_told_of_no_refund(self, env, admin):
         row = held(env, env.monthly, 3, renews_at=utcnow() + timedelta(days=27))
@@ -494,7 +494,7 @@ class TestAFirstChargeThatWaits:
         old = self.yearly(env)
         first_charge = first_charge_after(env.member, env.monthly)
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
-            assert cancel_subscription(old).amount_minor > 6000
+            assert cancel_subscription(old)[0].amount_minor > 6000
         assert self.finishes(env, first_charge).status == 'mismatch'
         assert old.status == 'active' and old.ends_at < utcnow() + timedelta(days=32)
         told.assert_called_once_with('stripe', 'sub_2')

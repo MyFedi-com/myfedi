@@ -1,6 +1,6 @@
 """What a member who cancels a yearly plan is owed: their membership runs to the end of its current subscription month,
-and the rest of the year they paid for is refunded pro rata. Moving to a higher tier can leave something to refund too
-(app/payments/credits.py). Refunds are made by hand at the payment provider, so the
+and the rest of the year they paid for is refunded pro rata, with what is left of any year it followed. Moving to a
+higher tier can leave something to refund too (app/payments/credits.py). Refunds are made by hand at the payment provider, so the
 admins and the holders of `manage monetization` are told the amount, and the member sees it too."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -11,7 +11,7 @@ from app.models import Notification, User
 from app.tables.payments import MemberSubscription, Offer, Payment, TierCredit
 from app.organizer_reward import PAYING_PROVIDERS
 from app.payments.ending import months_after
-from app.payments.holding import SAME_CHECKOUT
+from app.payments.holding import SAME_CHECKOUT, capped
 from app.payments.offers import money
 from app.utils import recipients_for
 
@@ -21,8 +21,8 @@ _TICK = timedelta(microseconds=1)
 
 @dataclass(frozen=True)
 class RefundDue:
-    """What is owed for the unused part of a yearly plan. `unused_from` is the cancelled end and `paid_through` the end
-    of the year that was paid for, both in naive UTC."""
+    """What is owed for the unused part of a yearly plan, or of several in one currency. `unused_from` is the cancelled
+    end and `paid_through` the end of the (last) year that was paid for, both in naive UTC."""
     amount_minor: int
     currency: str
     unused_from: datetime
@@ -36,6 +36,14 @@ def settled_payment(subscription: MemberSubscription) -> Payment | None:
                                 Payment.provider_kind == subscription.provider_kind, Payment.status == 'paid',
                                 Payment.created_at >= subscription.created_at - SAME_CHECKOUT) \
         .order_by(Payment.created_at.desc(), Payment.id.desc()).first()
+
+
+def payment_for(row: MemberSubscription) -> Payment | None:
+    """The settled payment for the period `row` is in. A prepaid period has one of its own, by the same reference."""
+    if row.current_period_end is None:
+        return settled_payment(row)
+    return Payment.query.filter_by(provider_kind=row.provider_kind, provider_reference=row.provider_reference,
+                                   user_id=row.user_id, status='paid').first()
 
 
 def value_of(payment: Payment) -> int:
@@ -53,25 +61,41 @@ def paid_plans(user: User) -> list[tuple[MemberSubscription, Offer | None]]:
     return [(row, db.session.get(Offer, row.offer_id) if row.offer_id is not None else None) for row in rows]
 
 
-def refund_due(subscription: MemberSubscription, offer: Offer | None) -> RefundDue | None:
+def refund_due(subscription: MemberSubscription, offer: Offer | None, since: datetime | None = None) -> RefundDue | None:
     """The pro-rated refund for the year left after `subscription`'s cancelled end, or None: not a yearly plan, not
     cancelled, nothing of its year left over, or no payment for it settled. The year runs back twelve months from what
     it is paid through; the amount is what was last paid for it (a first payment's discount included), with any credit
-    that payment took for time on a lower tier."""
-    if offer is None or offer.interval != 'year' or subscription.ends_at is None:
+    that payment took for time on a lower tier. For a year that a later one followed, pass the later one's cancelled end
+    as `since`: only what was still held of the year is owed."""
+    unused_from = since or subscription.ends_at
+    if offer is None or offer.interval != 'year' or unused_from is None:
         return None
     paid_through = subscription.current_period_end or subscription.renews_at
-    if paid_through is None or paid_through <= subscription.ends_at:
+    if paid_through is None:
+        return None
+    held_through = capped(subscription, paid_through) if since is not None else paid_through
+    if held_through <= unused_from:
         return None
     # Never the offer's price, or a deferred first charge would be owed a year nobody paid for
-    payment = settled_payment(subscription)
+    payment = payment_for(subscription)
     if payment is None or not payment.amount_minor or not payment.currency:
         return None
     amount, currency = value_of(payment), payment.currency
-    year = paid_through - months_after(paid_through, -12)
-    unused = min(paid_through - subscription.ends_at, year)
-    minor = amount * (unused // _TICK) // (year // _TICK)
-    return RefundDue(minor, currency, subscription.ends_at, paid_through) if minor > 0 else None
+    began = months_after(paid_through, -12)
+    unused = held_through - max(unused_from, began)
+    minor = amount * (unused // _TICK) // ((paid_through - began) // _TICK)
+    return RefundDue(minor, currency, unused_from, paid_through) if minor > 0 else None
+
+
+def by_currency(dues: list[RefundDue]) -> list[RefundDue]:
+    """`dues` of one cancellation added up, one for each currency, in the order first met."""
+    totals = {}
+    for due in dues:
+        sofar = totals.get(due.currency)
+        totals[due.currency] = due if sofar is None else \
+            RefundDue(sofar.amount_minor + due.amount_minor, due.currency, due.unused_from,
+                      max(sofar.paid_through, due.paid_through))
+    return list(totals.values())
 
 
 def tell_refund_due(user: User, subscription: MemberSubscription, due: RefundDue, moved_up: bool = False) -> None:

@@ -26,12 +26,12 @@ from app.payments.credits import drop_reserved, settle_credit, source_refunded, 
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end, end_now
 from app.payments.holding import PERIOD_DAYS, SAME_CHECKOUT, capped, held_end, held_in, held_until, starts_after, waits_too_long
-from app.payments.refunds import RefundDue, refund_due, settled_payment, tell_refund_due
+from app.payments.refunds import RefundDue, by_currency, refund_due, settled_payment, tell_refund_due
 from app.payments.events import (CustomerKnown, Paid, Refunded, RenewalResumed, Renewed, SubscriptionEnded,
                                  SubscriptionStarted)
 from app.payments.reward_notices import WITHDRAWN, reward_follows, tell, withdraw_rewards
 from app.payments.tasks import cancel_at_provider, stop_renewal_again
-from app.payments.tiers import lower
+from app.payments.tiers import higher, lower
 from app.storefront import domain_by_id, paid_registration
 from app.utils import finalize_user_setup
 
@@ -184,8 +184,8 @@ def _bought_with(payment: Payment) -> MemberSubscription | None:
 
 def _pull_back(refunded: MemberSubscription, offer: Offer) -> None:
     """Prepaid and free periods added after `refunded` was bought start when its time runs out. That time is no longer
-    paid for, so they start and end that much sooner, each as long as before. Call it before `refunded` is ended, in the
-    caller's transaction."""
+    paid for, so they start and end that much sooner, each as long as before. Not one of a higher tier, which did not
+    wait for it. Call it before `refunded` is ended, in the caller's transaction."""
     through = refunded.current_period_end or refunded.renews_at
     if through is None:
         return
@@ -194,10 +194,12 @@ def _pull_back(refunded: MemberSubscription, offer: Offer) -> None:
     unused = end - max(now, begins)
     if unused <= timedelta(0):
         return
-    for row, _offer in db.session.execute(
+    for row, later in db.session.execute(
             db.select(MemberSubscription, Offer).join(Offer, MemberSubscription.offer_id == Offer.id)
             .where(MemberSubscription.user_id == refunded.user_id, Offer.offer_group == offer.offer_group,
-                   MemberSubscription.id > refunded.id, MemberSubscription.current_period_end > end)):
+                   MemberSubscription.id > refunded.id, MemberSubscription.current_period_end > end)).all():
+        if higher(later, offer):
+            continue
         row.current_period_end -= unused
         if row.ends_at is not None and row.ends_at > end:
             row.ends_at -= unused
@@ -250,6 +252,23 @@ def _give_back(ended: MemberSubscription) -> bool:
             row.cancelled_at = None   # set when it was replaced, not by a cancellation
     db.session.flush()
     return given
+
+
+def _years_due(cancelled: MemberSubscription) -> list[RefundDue]:
+    """What is owed for the unused part of every year paid for that ends with `cancelled`: its own, and those it took
+    over, and they in turn. What is owed for one of those is no longer held, so its end moves to the cancelled one: a
+    refund of `cancelled` can't give that time back as well, nor a higher tier take it off its price. In the caller's
+    transaction."""
+    dues = [refund_due(cancelled, _row(Offer, cancelled.offer_id))]
+    followed = _replaced(cancelled) if cancelled.ends_at is not None else []
+    while followed:
+        row = followed.pop(0)
+        followed += _replaced(row)
+        due = refund_due(row, _row(Offer, row.offer_id), since=cancelled.ends_at)
+        if due is not None:
+            row.ends_at = cancelled.ends_at
+        dues.append(due)
+    return by_currency([due for due in dues if due is not None])
 
 
 def _waits_for_replaced(row: MemberSubscription) -> bool:
@@ -460,12 +479,12 @@ def _welcome(user: User) -> None:
         current_app.logger.warning(f'paid registration: no verification mail for account {user.id}: {type(error).__name__}')
 
 
-def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
+def cancel_subscription(subscription: MemberSubscription) -> list[RefundDue]:
     """The member cancelling. The provider first, which stops charging at once: if it refuses, nothing here has changed
     and they are still paying. What they have paid for runs to the end of its month, or sooner if it runs out; the daily
-    sweep ends it then. One not yet charged that had taken over time already held ends now, and gives that back. A yearly
-    plan's unused months are owed back pro rata: whoever handles payments is told the
-    amount, which is returned for the member."""
+    sweep ends it then. One not yet charged that had taken over time already held ends now, and gives that back. The
+    unused months of a yearly plan, and of the years it followed, are owed back pro rata: whoever handles payments is
+    told the amount, in each currency it was paid in, which is returned for the member."""
     user = db.session.get(User, subscription.user_id)
     adapter_for(subscription.provider_kind).cancel(subscription.provider_reference)
     if held_end(subscription) is None and _give_back(subscription):
@@ -474,15 +493,15 @@ def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
         end_at_month_end(subscription)
     subscription.cancelled_at = utcnow()
     drop_reserved(user)
-    due = refund_due(subscription, _row(Offer, subscription.offer_id))
-    if due is not None:
+    dues = _years_due(subscription)
+    for due in dues:
         tell_refund_due(user, subscription, due)
     db.session.flush()
     refresh_donor(user)
     refresh_access(user)
     sync_tier_roles(user)
     db.session.commit()
-    return due
+    return dues
 
 
 def end_refunded(subscription: MemberSubscription) -> None:

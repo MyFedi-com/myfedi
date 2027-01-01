@@ -27,6 +27,7 @@ from app.payments.credits import SMALLEST_CHARGE, TierMove, move_to, reserve_cre
 from app.payments.discounts import reserve
 from app.payments.ending import months_after
 from app.payments.events import Paid, Refunded, SubscriptionEnded, SubscriptionStarted
+from app.payments.gifts import start_gift
 from app.payments.holding import first_charge_after, held_until, starts_after
 from app.payments.offers import offers_changed
 from app.payments.refunds import SUBTYPE, refund_due
@@ -392,7 +393,7 @@ class TestWhatARefundTakesWithIt:
         old = holds(env, env.three_year, 335, created_at=utcnow() - timedelta(days=30))
         first_charge = first_charge_after(env.member, getattr(env, offer))
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
-            assert cancel_subscription(old).amount_minor > 70000
+            assert cancel_subscription(old)[0].amount_minor > 70000
         new = buys(env, getattr(env, offer), renews_at=first_charge)
         assert new.status == 'mismatch' and old.status == 'active'
         cancelled.assert_called_once_with('stripe', 'new')
@@ -658,6 +659,162 @@ class TestWhatARefundGivesBack:
         assert env.member.donor_until is not None
 
 
+class TestCancellingWithYearsStacked:
+    """A bitcoin year bought while another runs follows it. Cancelled, the membership ends with its month, and what is
+    left of every year paid for is refunded, each by its own payment."""
+
+    def two_years(self, env, used=100, paid=(13500, 13500)):
+        """Two bitcoin years, the first with `used` days gone; the second has just been bought."""
+        first = holds(env, env.two_year_btc, 365 - used, reference='first')
+        Payment.query.filter_by(provider_reference='first').one().amount_minor = paid[0]
+        db.session.commit()
+        env.two_year_btc.amount_minor = paid[1]
+        return first, buys(env, env.two_year_btc, paid[1], 'second')
+
+    def worth(self, amount, first, until):
+        """What is left of the first year after `until`, by its share of the year."""
+        return amount * ((first.current_period_end - until) / timedelta(days=365))
+
+    def test_the_rest_of_the_first_and_all_of_the_second_are_refunded(self, env):
+        first, second = self.two_years(env)
+        cancel_subscription(second)
+        assert 27 < (held_until(env.member, 'tiers') - utcnow()) / timedelta(days=1) <= 31
+        [told] = refunds_told(env)
+        assert abs(told - (self.worth(13500, first, second.ends_at) + 13500)) <= 2
+
+    def test_each_year_by_what_was_paid_for_it(self, env):
+        first, second = self.two_years(env, paid=(9000, 12000))
+        cancel_subscription(second)
+        [told] = refunds_told(env)
+        assert abs(told - (self.worth(9000, first, second.ends_at) + 12000)) <= 2
+
+    def test_three_years_too(self, env):
+        first, second = self.two_years(env)
+        cancel_subscription(buys(env, env.two_year_btc, 13500, 'third'))
+        third = MemberSubscription.query.filter_by(provider_reference='third').one()
+        [told] = refunds_told(env)
+        assert abs(told - (self.worth(13500, first, third.ends_at) + 27000)) <= 2
+
+    def test_a_card_year_it_took_over_is_refunded_too(self, env):
+        card = holds(env, env.two_year, 265, created_at=utcnow() - timedelta(days=100))
+        bitcoin = buys(env, env.two_year_btc, 13500)
+        cancel_subscription(bitcoin)
+        year = card.renews_at - months_after(card.renews_at, -12)
+        [told] = refunds_told(env)
+        assert abs(told - (13500 * ((card.renews_at - bitcoin.ends_at) / year) + 13500)) <= 2
+
+    def test_years_in_two_currencies_are_refunded_each_in_its_own(self, env):
+        first, second = self.two_years(env)
+        Payment.query.filter_by(provider_reference='first').one().currency = 'eur'
+        db.session.commit()
+        cancel_subscription(second)
+        notes = Notification.query.filter_by(subtype=SUBTYPE, user_id=env.admin.id)
+        told = {note.targets['currency']: note.targets['amount_minor'] for note in notes}
+        assert told['usd'] == 13500 and abs(told['eur'] - self.worth(13500, first, second.ends_at)) <= 2
+
+    def test_a_free_year_it_followed_is_worth_nothing(self, env):
+        holds(env, env.two_year_btc, 265, reference='gift:1', paid=False, provider_kind='gift')
+        cancel_subscription(buys(env, env.two_year_btc, 13500))
+        assert refunds_told(env) == [13500]
+
+    def test_a_year_cancelled_before_the_second_was_bought_is_not_refunded_again(self, env):
+        first = holds(env, env.two_year_btc, 265, reference='first', created_at=utcnow() - timedelta(days=100))
+        cancel_subscription(first)
+        [before] = refunds_told(env)
+        second = buys(env, env.two_year_btc, 13500, 'second')
+        cancel_subscription(second)
+        used = 13500 * ((second.ends_at - first.ends_at) / timedelta(days=365))
+        told = refunds_told(env)
+        assert told[0] == before and len(told) == 2 and abs(told[1] - (13500 - used)) <= 2
+
+    def test_a_year_followed_by_a_month_is_refunded_too(self, env):
+        first = holds(env, env.two_year_btc, 265, reference='first')
+        month = buys(env, env.two_month_btc, 1500, 'month')
+        cancel_subscription(month)
+        [told] = refunds_told(env)
+        assert abs(told - self.worth(13500, first, month.ends_at)) <= 2
+
+    def test_what_was_refunded_is_not_given_back_as_well(self, env):
+        """The admin refunds the second in full and ends it: the first runs to the cancelled end, not to its own."""
+        first, second = self.two_years(env)
+        cancel_subscription(second)
+        until = second.ends_at
+        end_refunded(second)
+        assert first.status == 'active' and held_until(env.member, 'tiers') == until
+
+    def test_nor_credited_to_a_higher_tier(self, env):
+        _first, second = self.two_years(env)
+        cancel_subscription(second)
+        move = move_to(env.member, env.three_year, 90000)
+        assert 0 < move.credit_minor < 13500 * 32 // 365 and not move.refunds
+
+
+class TestAGiftOfAHigherTier:
+    """A gift code for a higher tier than the one held gives it from now, for as long as the gift is, and the lower tier
+    runs on beside it."""
+
+    def gift(self, env, offer, periods=1, code='gift-up'):
+        row = PromoCode(code=code, kind='gift', offer_id=offer.id, periods=periods)
+        db.session.add(row)
+        db.session.commit()
+        return start_gift(env.member, row)
+
+    def days(self, moment):
+        return (moment - utcnow()) / timedelta(days=1)
+
+    @pytest.mark.parametrize('held', ['two_year_btc', 'two_year'], ids=['bitcoin', 'card'])
+    def test_it_ends_when_the_gift_does_and_the_lower_tier_is_still_held(self, env, held, cancelled):
+        lower_plan = holds(env, getattr(env, held), 200)
+        gift = self.gift(env, env.three_month)
+        assert 29.9 < self.days(gift.current_period_end) <= 30
+        gift.current_period_end = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        end_expired_prepaid()
+        assert (gift.status, lower_plan.status) == ('ended', 'active')
+        assert 199.9 < self.days(held_until(env.member, 'tiers')) <= 200
+        cancelled.assert_not_called()
+
+    def redeem(self, env, offer):
+        """The message a member sees on using a code for `offer`."""
+        db.session.add(PromoCode(code='gift-up', kind='gift', offer_id=offer.id, periods=1))
+        db.session.commit()
+        with env.app.test_request_context():
+            g.pop('csrf_token', None)
+            token = generate_csrf()
+            raw = flask_session['csrf_token']
+        with env.client.session_transaction() as session:
+            session['csrf_token'] = raw
+            session['_user_id'], session['_fresh'] = str(env.member.id), True
+        env.client.post('/donations/redeem', data={'csrf_token': token, 'code': 'GIFT-UP'})
+        with env.client.session_transaction() as session:
+            return session['_flashes'][-1][1]
+
+    def test_the_member_is_told_what_follows(self, env):
+        """The highest of the lower tiers still held then: a card plan renews, and a year outlasts the gift."""
+        holds(env, env.two_month, 10, reference='card')
+        holds(env, env.one_year_btc, 200, reference='year')
+        said = self.redeem(env, env.three_month)
+        until = (utcnow() + timedelta(days=30)).strftime('%Y-%m-%d')
+        assert said == f'Thank you. You have {env.three_month.title} until {until}. After that you go back to ' \
+                       f'{env.two_month.title}.'
+
+    def test_a_lower_tier_over_by_then_is_not_named(self, env):
+        holds(env, env.two_month_btc, 10)
+        holds(env, env.one_month, 10, reference='waiting', paid=False, ends_at=utcnow() + timedelta(days=5))
+        assert self.redeem(env, env.three_month).startswith('Thank you. Your subscription now runs until')
+
+    def test_on_the_same_or_a_higher_tier_it_still_follows(self, env):
+        holds(env, env.two_year_btc, 200)
+        assert 229.9 < self.days(self.gift(env, env.two_month).current_period_end) <= 230
+        assert 259.9 < self.days(self.gift(env, env.one_month, code='gift-down').current_period_end) <= 260
+
+    def test_refunding_the_lower_tier_takes_nothing_from_it(self, env):
+        holds(env, env.two_month_btc, 20)
+        gift = self.gift(env, env.three_month)
+        apply_event('btcpay', 'evt_refund', [Refunded('old')])
+        assert 29.9 < self.days(gift.current_period_end) <= 30
+
+
 class TestCancellingBeforeTheFirstCharge:
     """A card plan bought while time is held is first charged when that runs out. Cancelled before then, nothing of it
     was paid for, so what it had taken over runs on to its own end."""
@@ -698,7 +855,7 @@ class TestCancellingBeforeTheFirstCharge:
         self.press_cancel(env, card)
         assert old.status == 'active' and old.replaced_by_id is None
         with patch('app.payments.adapters.btcpay_adapter.BtcpayAdapter.cancel'):
-            due = cancel_subscription(old)
+            [due] = cancel_subscription(old)
         assert due is not None and refunds_told(env) == [due.amount_minor]
 
     @pytest.mark.parametrize('by_member', [True, False])
