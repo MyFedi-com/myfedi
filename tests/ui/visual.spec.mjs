@@ -8,6 +8,9 @@ for (const entry of [...MODERN, ...SIGNED_IN, ...SHELL].filter(({ moving }) => !
     // The mask hides the "You're caught up" line but not its height: on a phone "43 seconds ago" wraps and "1 minute ago"
     // does not, which moves everything below. So its time always reads the same.
     await page.locator('.m-caught-up time').evaluateAll((times) => times.forEach((el) => { el.textContent = '43 seconds ago'; }));
+    // A line with two dates is masked too, and "1 Jan 2027" makes it narrower than "31 Dec 2026" does. So its dates
+    // always read the same.
+    await page.locator('p.m-hint:has(time + time) time').evaluateAll((times) => times.forEach((el) => { el.textContent = '23 Dec 2026'; }));
     await expect(page).toHaveScreenshot(`${entry.name}.png`, {
       fullPage: true,
       // a player's own controls and its loading state are the browser's, and differ run to run. "You're caught up"

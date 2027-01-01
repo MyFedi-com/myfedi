@@ -1,8 +1,9 @@
 // The modern UI by keyboard: the focus order of the chrome (skip link, brand, mode switch, scheme button and site menu,
 // rail) and its focus rings, live timelines, the language search box, and menus that stay inside the window.
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { visit } from './pages.mjs';
+import { ADMIN_SESSION, visit } from './pages.mjs';
 
 test('chrome focus order and focus rings', async ({ page, context }) => {
   await visit(page, context, { path: '/ui/styleguide' });
@@ -249,3 +250,25 @@ for (const path of ['/u/ana', '/', '/post/1']) {
     }
   });
 }
+
+// The web fonts are wider than the fonts that stand in for them, so a table that fits at first can overflow once they
+// arrive. Held back here until the page has measured its tables.
+test('a table that a late font widens can still be scrolled by keyboard', async ({ page, context }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/static/fonts/**', async (route) => { await held; await route.continue(); });
+  await context.addCookies(JSON.parse(readFileSync(ADMIN_SESSION, 'utf8')).cookies);
+  await page.goto('/admin/payments/ledger', { waitUntil: 'domcontentloaded' });
+  const region = page.locator('.m-table-scroll');
+  await region.evaluate((el) => {
+    el.firstElementChild.style.width = 'max-content';
+    el.style.width = `${Math.ceil(el.firstElementChild.getBoundingClientRect().width)}px`;
+    el.style.maxWidth = 'none';
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expect(region, 'it fits, so it is no tab stop').not.toHaveAttribute('tabindex');
+  release();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth), 'the web font made it overflow').toBe(true);
+  await expect(region).toHaveAttribute('tabindex', '0');
+});

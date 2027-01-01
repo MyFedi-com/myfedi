@@ -175,8 +175,9 @@ export function setupFootnotes(document, win, label) {
 }
 
 /**
- * Starts both on a page, and keeps the tables fitted as htmx brings in more text and the window is resized. The
- * labels are on the module's own script tag, translated.
+ * Starts both on a page, and keeps the tables fitted as htmx brings in more text, the window is resized and a web
+ * font arrives, which can make a table wider than the font it replaces did. The labels are on the module's own script
+ * tag, translated.
  */
 export function setup(document, win) {
     const script = document.querySelector('script[id="m-prose-js"]');   // a <script>, which no post's text can be
@@ -199,6 +200,7 @@ export function setup(document, win) {
             });
         }
     });
+    document.fonts.addEventListener('loadingdone', () => fitAll(document, tableLabel));
     setupFootnotes(document, win, footnoteLabel);
     return { tableLabel, footnoteLabel };
 }

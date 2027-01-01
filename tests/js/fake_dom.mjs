@@ -162,6 +162,11 @@ export class Document {
         this.body = this.documentElement.appendChild(new Element(this, 'body'));
         this.activeElement = this.body;
         this.popover = true; // whether created elements have showPopover
+        const fontListeners = new Listeners();
+        this.fonts = {
+            addEventListener: (type, fn) => fontListeners.add(type, fn),
+            fire: type => fontListeners.fire(type, { type }),
+        };
     }
     createElement(tag) {
         const el = new Element(this, tag);

@@ -240,3 +240,14 @@ test('setup falls back to English labels without its script', () => {
     bare.body.appendChild(h(bare, ['script', { id: 'm-prose-js' }]));
     assert.deepEqual(setup(bare, fakeWindow()), { tableLabel: 'Table', footnoteLabel: 'Footnote' });
 });
+
+test('a table that a late web font widens becomes a tab stop', () => {
+    const document = new Document();
+    const post = document.body.appendChild(h(document, ['div', { class: 'm-prose' }, ['table', { id: 'wide' }]]));
+    setup(document, fakeWindow());
+    const region = post.children[0];
+    assert.equal(region.getAttribute('tabindex'), null);
+    Object.assign(region, { scrollWidth: 800, clientWidth: 400 });
+    document.fonts.fire('loadingdone');
+    assert.equal(region.getAttribute('tabindex'), '0');
+});
