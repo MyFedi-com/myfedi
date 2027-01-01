@@ -254,12 +254,13 @@ def _give_back(ended: MemberSubscription) -> bool:
     return given
 
 
-def _years_due(cancelled: MemberSubscription) -> list[RefundDue]:
-    """What is owed for the unused part of every year paid for that ends with `cancelled`: its own, and those it took
+def _unused_due(cancelled: MemberSubscription) -> list[RefundDue]:
+    """What is owed for the unused part of every period paid for that ends with `cancelled`: its own, and those it took
     over, and they in turn. What is owed for one of those is no longer held, so its end moves to the cancelled one: a
-    refund of `cancelled` can't give that time back as well, nor a higher tier take it off its price. In the caller's
-    transaction."""
-    dues = [refund_due(cancelled, _row(Offer, cancelled.offer_id))]
+    refund of `cancelled` can't give that time back as well, nor a higher tier take it off its price. Each payment counts
+    once: one plan bought twice within the hour has one payment that fits both. In the caller's transaction."""
+    own = refund_due(cancelled, _row(Offer, cancelled.offer_id))
+    dues = {own.payment_id: own} if own is not None else {}
     followed = _replaced(cancelled) if cancelled.ends_at is not None else []
     while followed:
         row = followed.pop(0)
@@ -267,8 +268,8 @@ def _years_due(cancelled: MemberSubscription) -> list[RefundDue]:
         due = refund_due(row, _row(Offer, row.offer_id), since=cancelled.ends_at)
         if due is not None:
             row.ends_at = cancelled.ends_at
-        dues.append(due)
-    return by_currency([due for due in dues if due is not None])
+            dues.setdefault(due.payment_id, due)
+    return by_currency(list(dues.values()))
 
 
 def _waits_for_replaced(row: MemberSubscription) -> bool:
@@ -483,8 +484,8 @@ def cancel_subscription(subscription: MemberSubscription) -> list[RefundDue]:
     """The member cancelling. The provider first, which stops charging at once: if it refuses, nothing here has changed
     and they are still paying. What they have paid for runs to the end of its month, or sooner if it runs out; the daily
     sweep ends it then. One not yet charged that had taken over time already held ends now, and gives that back. The
-    unused months of a yearly plan, and of the years it followed, are owed back pro rata: whoever handles payments is
-    told the amount, in each currency it was paid in, which is returned for the member."""
+    unused part of a year, of what it followed, and of bitcoin months bought ahead is owed back pro rata: whoever
+    handles payments is told the amount, in each currency it was paid in, which is returned for the member."""
     user = db.session.get(User, subscription.user_id)
     adapter_for(subscription.provider_kind).cancel(subscription.provider_reference)
     if held_end(subscription) is None and _give_back(subscription):
@@ -493,7 +494,7 @@ def cancel_subscription(subscription: MemberSubscription) -> list[RefundDue]:
         end_at_month_end(subscription)
     subscription.cancelled_at = utcnow()
     drop_reserved(user)
-    dues = _years_due(subscription)
+    dues = _unused_due(subscription)
     for due in dues:
         tell_refund_due(user, subscription, due)
     db.session.flush()

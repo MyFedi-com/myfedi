@@ -176,6 +176,18 @@ class TestMovingUp:
         holds(env, env.one_month, 15, paid=False)
         assert move_to(env.member, env.three_month, 10000) == TierMove()
 
+    def test_a_credit_names_only_payments_in_its_currency(self, env):
+        holds(env, env.one_month_btc, 15, reference='first', status='ended')
+        holds(env, env.one_month_btc, 45, reference='second')
+        euros = Payment.query.filter_by(provider_reference='first').one()
+        euros.currency = 'eur'
+        db.session.commit()
+        move = reserve_credit(env.member, env.three_month, 10000)
+        up = buys(env, env.three_month, 10000 - move.credit_minor, 'up')
+        sources = TierCredit.query.filter_by(subscription_id=up.id).one().sources
+        assert str(euros.id) not in sources and sum(sources.values()) == move.credit_minor
+        assert refunds_told(env) == [minor for minor, _unit in move.refunds] and len(move.refunds) == 1
+
     def test_nor_is_a_subscription_with_no_dates(self, env):
         holds(env, env.one_month, 15, renews_at=None)
         assert move_to(env.member, env.three_month, 10000) == TierMove()
@@ -235,6 +247,17 @@ class TestMovingUp:
         holds(env, env.one_month, 45, reference='gift:1', paid=False, provider_kind='gift', status='ended')
         holds(env, env.one_month_btc, 75, reference='second')
         assert 295 <= move_to(env.member, env.three_month_btc, 10000).credit_minor <= 300
+
+    def test_a_card_year_that_a_bitcoin_one_followed_counts_too(self, env):
+        card = holds(env, env.two_year, 265, created_at=utcnow() - timedelta(days=100))
+        alone = move_to(env.member, env.three_year, 90000).credit_minor
+        buys(env, env.two_year_btc, 13500)
+        move = reserve_credit(env.member, env.three_year, 90000)
+        assert abs(move.credit_minor - (alone + 13500)) <= 2 and not move.refunds
+        up = buys(env, env.three_year, 90000 - move.credit_minor, 'up')
+        sources = TierCredit.query.filter_by(subscription_id=up.id).one().sources
+        assert sum(sources.values()) == move.credit_minor and len(sources) == 2
+        assert card.ends_at <= utcnow() and refunds_told(env) == []
 
     def test_time_once_credited_is_never_credited_again(self, env):
         holds(env, env.one_month_btc, 15, reference='first', status='ended')
@@ -732,7 +755,52 @@ class TestCancellingWithYearsStacked:
         month = buys(env, env.two_month_btc, 1500, 'month')
         cancel_subscription(month)
         [told] = refunds_told(env)
-        assert abs(told - self.worth(13500, first, month.ends_at)) <= 2
+        assert abs(told - (self.worth(13500, first, month.ends_at) + 1500)) <= 2
+
+    def test_bitcoin_months_bought_ahead_are_refunded_too(self, env):
+        """Ten days left, then two months more: the membership ends a month from the last purchase."""
+        first = holds(env, env.two_month_btc, 10, reference='first')
+        second, third = (buys(env, env.two_month_btc, 1500, name) for name in ('second', 'third'))
+        cancel_subscription(third)
+        unused = (third.current_period_end - third.ends_at) / timedelta(days=30)
+        [told] = refunds_told(env)
+        assert 1.2 < unused < 1.5 and abs(told - 1500 * unused) <= 2
+        assert first.ends_at is None and second.ends_at == third.ends_at
+
+    def test_a_month_bought_on_its_own_is_not(self, env):
+        """Thirty days can outlast a calendar month by a day or two; that is no month bought ahead."""
+        only = buys(env, env.two_month_btc, 1500)
+        only.created_at = only.created_at.replace(month=2, day=1)
+        only.current_period_end = only.created_at + timedelta(days=30)
+        only.ends_at = months_after(only.created_at, 1)
+        assert only.ends_at < only.current_period_end and refund_due(only, env.two_month_btc) is None
+
+    def test_nor_is_a_free_month(self, env):
+        holds(env, env.two_month_btc, 20, reference='gift:1', paid=False, provider_kind='gift')
+        gift = holds(env, env.two_month_btc, 50, reference='gift:2', paid=False, provider_kind='gift')
+        gift.ends_at = utcnow() + timedelta(days=30)
+        assert refund_due(gift, env.two_month_btc) is None
+
+    def twice_within_the_hour(self, env):
+        """The same card year bought twice, minutes apart: the second waits for the first, and was never charged."""
+        first = buys(env, env.two_year, 13500, 'first', renews_at=months_after(utcnow(), 12))
+        return first, buys(env, env.two_year, reference='second', renews_at=first.renews_at)
+
+    def test_one_payment_is_refunded_once(self, env):
+        first, second = self.twice_within_the_hour(env)
+        with patch('app.payments.adapters.stripe_adapter.StripeAdapter.cancel'):
+            cancel_subscription(second)
+        [told] = refunds_told(env)
+        assert 12000 < told < 13500 and Payment.query.count() == 1
+        assert first.ends_at == second.ends_at
+
+    def test_and_credited_once(self, env):
+        self.twice_within_the_hour(env)
+        assert 13000 < move_to(env.member, env.three_year, 90000).credit_minor <= 13500
+        move = reserve_credit(env.member, env.three_year, 90000)
+        up = buys(env, env.three_year, 90000 - move.credit_minor, 'up')
+        assert sum(TierCredit.query.filter_by(subscription_id=up.id).one().sources.values()) == move.credit_minor
+        assert refunds_told(env) == []
 
     def test_what_was_refunded_is_not_given_back_as_well(self, env):
         """The admin refunds the second in full and ends it: the first runs to the cancelled end, not to its own."""

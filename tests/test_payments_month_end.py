@@ -332,7 +332,7 @@ class TestAYearlyCancellationIsOwedTheRest:
         assert (due.currency, due.unused_from, due.paid_through) == ('usd', row.ends_at, row.renews_at)
         [notice] = notices()
         assert notice.user_id == admin.id and notice.author_id == env.member.id
-        assert notice.title == f'Yearly plan cancelled: refund {money(due.amount_minor, "usd")} to member'
+        assert notice.title == f'Plan cancelled: refund {money(due.amount_minor, "usd")} to member'
         assert notice.url == '/admin/users?search=member'
         assert notice.targets['subscription_id'] == row.id and notice.targets['amount_minor'] == due.amount_minor
         assert notice.targets['unused_from'] == row.ends_at.isoformat()

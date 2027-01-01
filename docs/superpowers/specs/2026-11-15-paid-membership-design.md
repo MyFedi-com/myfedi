@@ -107,8 +107,9 @@ Time left was carried over whatever the tier, so a cheap year bought as many day
   renewing at once. The lower tier is first charged then. Nothing is refunded, and it counts as cancelled.
 - A payment's worth, for a later refund or credit, includes the credit it took. A bitcoin period is valued by its own
   payment, so days given free between paid ones add nothing.
-- **Cancelling with years stacked** (owner 2026-12-31). A paid year bought while another ran follows it. Cancelled, the
-  membership ends with its month, and the unused part of every year paid for is owed back, each by its own payment.
+- **Cancelling with time bought ahead** (owner 2026-12-31). A period bought while another runs follows it. Cancelled, the
+  membership ends with its month, and the unused part of every year paid for, and of every bitcoin month bought ahead,
+  is owed back, each by its own payment. A month on its own is not.
 - **Refunds and open checkouts.** A first charge that waits is checked again when the subscription starts: if the time it
   was to follow has been cancelled or refunded since, it grants nothing and is cancelled. A whole refund also ends a
   subscription still waiting for the time refunded, brings forward the prepaid and free periods that were to follow it

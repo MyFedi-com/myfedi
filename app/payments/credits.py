@@ -55,37 +55,48 @@ def _unused(row: MemberSubscription, offer: Offer, now: datetime) -> tuple[int, 
 
 
 def _lower_rows(user: User, offer: Offer) -> list[tuple[MemberSubscription, Offer]]:
-    """The subscriptions a move up to `offer` uses up: the active ones of a lower tier, and the prepaid periods that a
-    later one stacked on, which ended here with their time still to run. None unless a lower tier is held now."""
+    """The subscriptions a move up to `offer` uses up: the active ones of a lower tier, and the prepaid periods and card
+    plans that a later one followed, which ended here with their time still to run. None unless a lower tier is held
+    now."""
     if not any(higher(offer, held) for _row, held in held_in(user, offer.offer_group)):
         return []
+    now = utcnow()
+    followed = or_(MemberSubscription.current_period_end > now,
+                   MemberSubscription.replaced_by_id.isnot(None) & (MemberSubscription.renews_at > now))
     rows = db.session.execute(
         db.select(MemberSubscription, Offer).join(Offer, MemberSubscription.offer_id == Offer.id)
         .where(MemberSubscription.user_id == user.id, Offer.offer_group == offer.offer_group,
-               or_(MemberSubscription.status == 'active',
-                   (MemberSubscription.status == 'ended') & (MemberSubscription.current_period_end > utcnow())))
+               or_(MemberSubscription.status == 'active', (MemberSubscription.status == 'ended') & followed))
         .order_by(MemberSubscription.id))
     return [(row, held) for row, held in rows if higher(offer, held)]
+
+
+def _by_payment(rows: list[tuple[MemberSubscription, Offer]], now: datetime) -> dict[int, tuple[int, str]]:
+    """The unused time in `rows` by the payment it was bought with, the oldest first, as (amount, currency). Each payment
+    counts once: one plan bought twice within the hour has one payment that fits both."""
+    unused = {}
+    for row, held in rows:
+        left = _unused(row, held, now)
+        if left is not None:
+            unused.setdefault(payment_for(row).id, left)
+    return unused
 
 
 def _worth(rows: list[tuple[MemberSubscription, Offer]], now: datetime) -> Counter:
     """The unused time in `rows`, in each currency's minor unit."""
     worth = Counter()
-    for row, held in rows:
-        unused = _unused(row, held, now)
-        if unused is not None:
-            worth[unused[1]] += unused[0]
+    for minor, currency in _by_payment(rows, now).values():
+        worth[currency] += minor
     return worth
 
 
 def _sources(rows: list[tuple[MemberSubscription, Offer]], amount: int, currency: str, now: datetime) -> dict[str, int]:
     """Which payments a credit of `amount` came from, and how much from each: the oldest first, until it is made up."""
     sources = {}
-    for row, held in rows:
-        unused = _unused(row, held, now)
-        if unused is not None and unused[1] == currency and amount > 0:
-            taken = min(unused[0], amount)
-            sources[str(payment_for(row).id)] = taken
+    for payment_id, (minor, unit) in _by_payment(rows, now).items():
+        if unit == currency and amount > 0:
+            taken = min(minor, amount)
+            sources[str(payment_id)] = taken
             amount -= taken
     return sources
 
