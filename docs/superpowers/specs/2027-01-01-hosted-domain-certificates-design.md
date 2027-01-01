@@ -30,7 +30,7 @@ name is one of ours: without that, anybody could point names here and use up the
 | HC1 | `GET /tls-check?domain=<name>` answers 200 when `<name>` is a hosted domain, or `www.` before one. |
 | HC2 | Anything else is 404: an unknown name, a name under a hosted domain, an onion and its `www.`, `localhost`, an IP address. A missing or empty `domain` is 400. |
 | HC3 | The name is compared as hosts are everywhere else (`normalise_host`): case and a trailing dot do not count. A name with a port, a path, credentials or a control character is 404. |
-| HC4 | It answers only the web server itself. A request that came through a proxy, which has `X-Forwarded-For`, gets 404, whatever the name. |
+| HC4 | It answers only the web server itself: a request straight from an address in `TLS_CHECK_CALLERS`. Any other gets 404, whatever the name, and so does one that came through a proxy, which has `X-Forwarded-For`. With the setting empty, the default, every request does. |
 | HC5 | It depends on no session, account, private instance, bot challenge, lapse, secure mode or rate limit, and never redirects. |
 | HC6 | `GET /tls-check/names` gives the same names as plain text, one a line, under HC4 and HC5. It is for a copy kept beside the web server (§4). |
 | HC7 | The answers carry `Cache-Control: no-store` and set no cookie. |
@@ -64,7 +64,10 @@ that is removed becomes a no.
   name, so the routes join `HEALTH_ENDPOINTS`, which is renamed for what it now holds.
 - They join the lists of endpoints that the login gate and the bot challenge let through, and those not counted as
   visits. They skip `load_site_globals`, which they do not need, as `/inbox` does.
-- No migration, no setting, nothing on a page.
+- One setting in the environment, `TLS_CHECK_CALLERS`: the addresses that may ask, comma-separated. Each is compared with
+  the TCP peer that ProxyFix recorded, as `ONION_PROXY_IP` is (`app/onion.py`).
+- `compose.yaml` publishes the app's port to the machine itself only, as `compose.prod.yaml` does.
+- No migration, nothing on a page.
 
 ## 6. Later
 
@@ -77,7 +80,8 @@ been seen to point here. Each failed attempt counts toward Let's Encrypt's
 
 - Every row of HC1 to HC3, with a default, a sister, an onion, a frozen and a kept domain, and the punycode form of an
   international name.
-- HC4 over both routes, with the header present, empty and repeated.
+- HC4 over both routes: the header present, empty and repeated; the setting unset, empty, another address, a network, a
+  host name, and a list.
 - HC5: private instance, secure mode, bot challenge on, lapsed member, a logged-in session, `HEAD`; each answers as
   without it. No answer is ever a 3xx.
 - A domain added in the admin is a yes at once, and one removed is a no.
@@ -89,7 +93,9 @@ been seen to point here. Each failed attempt counts toward Let's Encrypt's
 
 - The answer names nothing that a visit to the domain would not show. HC4 is there so that the list of every hosted
   domain is not public, customers' sites among them, and to keep the address from being used to load the app.
-- HC4 trusts the *presence* of a header, not its content. A client can add the header, which only refuses it; it cannot
+- The caller's address is the proof, and nothing is answered until one is configured. The header is a second condition,
+  needed because visitors reach the app from the web server's address as well.
+- HC4 trusts the *presence* of that header, not its content. A client can add the header, which only refuses it; it cannot
   remove the one the proxy adds.
-- A proxy that adds no `X-Forwarded-For` would expose both routes. The app already needs that header to know a visitor's
+- A proxy in `TLS_CHECK_CALLERS` that adds no `X-Forwarded-For` would expose both routes. The app already needs that header to know a visitor's
   address, and the page in `docs/` says so.

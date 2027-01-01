@@ -157,7 +157,7 @@ services:
      - ./logs/:/app/logs/:z
      - ./tmp/:/app/app/static/tmp/:z
     ports:
-      - '8030:5000'
+      - '127.0.0.1:8030:5000'
     networks:
       - pf_network
     healthcheck:

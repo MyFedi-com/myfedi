@@ -112,6 +112,9 @@ class Config(object):
     # The address of Caddy's internal onion listener on pyfedi.network. A request
     # is onion only when it carries `X-PieFed-Via: onion` AND its TCP peer is this one address. Unset, no request is.
     ONION_PROXY_IP = os.environ.get('ONION_PROXY_IP')
+    # The addresses that may ask /tls-check, comma-separated: the web server's, and that of whatever copies the list of
+    # names. Unset, nobody may. See docs/hosted-domain-certificates.md.
+    TLS_CHECK_CALLERS = os.environ.get('TLS_CHECK_CALLERS') or ''
 
     BOUNCE_ADDRESS = os.environ.get('BOUNCE_ADDRESS') or MAIL_FROM or ''    # Warning: all emails in this inbox will be deleted!
     BOUNCE_HOST = os.environ.get('BOUNCE_HOST') or ''

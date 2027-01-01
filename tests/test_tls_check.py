@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 from cachelib import SimpleCache
 from sqlalchemy import event
 
@@ -13,11 +14,13 @@ from app.extensions import cache
 from app.models import Site, SiteDomain, User
 from app.storefront import clear_domain_cache
 from app.tls_check import certificate_names
+from config import Config
 from tests.factories import make_instance, make_user
 from tests.test_anoobis import on  # noqa: F401 - the fixture
 
 ASK, NAMES = '/tls-check', '/tls-check/names'
 INTERNAL = 'http://web:5000'   # what the web server calls the app: no hosted domain
+CALLER = '127.0.0.1'   # the test client's own address
 DOC = Path(__file__).resolve().parent.parent / 'docs' / 'hosted-domain-certificates.md'
 
 
@@ -33,8 +36,9 @@ def add_domain(name, **columns):
 
 @pytest.fixture
 def hosted(app, site, monkeypatch):
-    """The primary domain, two others, one of them international, an onion, and two names no authority certifies. With a
-    cache, as in production: the suite has none."""
+    """The primary domain, two others, one of them international, an onion, and two names no authority certifies. The test
+    client may ask. With a cache, as in production: the suite has none."""
+    monkeypatch.setitem(app.config, 'TLS_CHECK_CALLERS', CALLER)
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     add_domain(app.config['SERVER_NAME'], federates=True, is_primary=True)
     for name in ('sister.example', 'xn--mnchen-3ya.example', 'abc.onion', 'localhost', '192.0.2.7'):
@@ -89,6 +93,41 @@ def test_a_www_domain_hosted_itself_is_listed_once(hosted):
 def test_a_request_through_a_proxy_learns_nothing(hosted, forwarded, path, base):
     response = hosted.test_client().get(path, base_url=base, headers={'X-Forwarded-For': forwarded})
     assert response.status_code == 404 and response.get_data(as_text=True) == 'Not found\n'
+
+
+@pytest.mark.parametrize('callers', [None, '', ' ', ',', '10.89.0.2', '127.0.0.0/8', 'localhost', '127.0.0.1 10.89.0.2'])
+@pytest.mark.parametrize('path', [f'{ASK}?domain=sister.example', ASK, NAMES])
+def test_an_address_that_is_not_named_learns_nothing(hosted, monkeypatch, callers, path):
+    monkeypatch.setitem(hosted.config, 'TLS_CHECK_CALLERS', callers)
+    response = hosted.test_client().get(path, base_url=INTERNAL)
+    assert response.status_code == 404 and response.get_data(as_text=True) == 'Not found\n'
+
+
+@pytest.mark.parametrize('peer', ['10.89.0.2', '10.89.0.9', '::ffff:10.89.0.2', 'fd00::2'])
+def test_every_address_named_may_ask(hosted, monkeypatch, peer):
+    monkeypatch.setitem(hosted.config, 'TLS_CHECK_CALLERS', '10.89.0.2, nonsense,10.89.0.9 ,fd00::2')
+    assert ask(hosted, 'sister.example', environ_base={'REMOTE_ADDR': peer}).status_code == 200
+    assert hosted.test_client().get(NAMES, base_url=INTERNAL, environ_base={'REMOTE_ADDR': peer}).status_code == 200
+
+
+@pytest.mark.parametrize('peer', ['10.89.0.1', '', 'unix:', None])
+def test_a_peer_that_is_another_or_no_address_may_not(hosted, monkeypatch, peer):
+    monkeypatch.setitem(hosted.config, 'TLS_CHECK_CALLERS', '10.89.0.2,nonsense')
+    assert ask(hosted, 'sister.example', environ_overrides={'REMOTE_ADDR': peer}).status_code == 404
+
+
+def test_without_the_recorded_peer_nobody_may_ask(hosted, monkeypatch):
+    monkeypatch.setattr('app.tls_check.PROXY_FIX_ORIG', 'absent')
+    assert ask(hosted, 'sister.example').status_code == 404
+
+
+def test_nobody_may_ask_by_default():
+    assert Config.TLS_CHECK_CALLERS == ''
+
+
+def test_the_compose_file_opens_the_app_to_its_own_machine_only():
+    compose = yaml.safe_load((DOC.parent.parent / 'compose.yaml').read_text())
+    assert compose['services']['web']['ports'] == ['127.0.0.1:8030:5000']
 
 
 def test_a_domain_added_or_removed_changes_the_answer_at_once(hosted):
@@ -162,4 +201,4 @@ def test_the_documented_configuration_asks_these_addresses(app):
     text = DOC.read_text()
     routes = {rule.rule for rule in app.url_map.iter_rules() if rule.endpoint.startswith('tls_check.')}
     assert set(re.findall(r'https?://[a-z0-9.]+:\d+(/[a-z/-]+)', text)) == routes == {ASK, NAMES}
-    assert 'header_up -X-Forwarded-For' in text
+    assert 'header_up -X-Forwarded-For' in text and "TLS_CHECK_CALLERS='" in text
