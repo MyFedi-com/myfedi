@@ -20,7 +20,8 @@ the tarpit all the same, unless `anoobis.ancient_elsewhere` leaves it out (a pas
 files or the hidden link. On the sign-in and sign-up pages any other signal the classifier answers with does the same.
 
 A request no route matches is guarded too, since the 404 handler serves CMS pages whatever the request asks for: only a
-path under UNROUTED_OPEN is not. An ActivityPub Accept header does not open one (anybody can send it, and the CMS page
+path under UNROUTED_OPEN, or exactly the URL of a CMS page an admin opened to every visitor (`app.cms.open_page_urls`),
+is not. An ActivityPub Accept header does not open one (anybody can send it, and the CMS page
 would still be served). `decision()` lets a client with a pass, a member and an onion visitor through, and with a
 classifier, a verified search engine. It is asked once per request: the answer is kept in `g.anoobis_decision`, which
 `check_anoobis` on a view uses rather than asking (and counting a verdict) again.
@@ -31,6 +32,7 @@ from flask import current_app, g, make_response, redirect, request, url_for
 from flask_login import current_user
 
 from app import anoobis
+from app.cms import open_page_urls
 from app.login_gate import AP_DOCUMENTS, FEDERATION, FEDERATION_BLUEPRINT, FEDERATION_PAGES, OPEN, _previewing
 from app.utils import is_activitypub_request
 
@@ -48,7 +50,7 @@ def _exempt() -> bool:
         return True
     endpoint = request.endpoint
     if endpoint is None:
-        return request.path.startswith(UNROUTED_OPEN)
+        return request.path.startswith(UNROUTED_OPEN) or request.path in open_page_urls()
     if endpoint in OPEN_HERE or endpoint.split('.')[0] in MACHINE_BLUEPRINTS or endpoint in FEDERATION:
         return True
     if endpoint.split('.')[0] == FEDERATION_BLUEPRINT:

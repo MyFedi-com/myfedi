@@ -3241,7 +3241,8 @@ def admin_cms_page_add():
         page = CmsPage(url=form.url.data, title=form.title.data, body=canonicalise_text(form.body.data),
                        body_html=markdown_to_html(form.body.data), last_edited_by=current_user.display_name(),
                        in_header=form.in_header.data, in_footer=form.in_footer.data,
-                       show_sidebar=form.show_sidebar.data, members_only=form.members_only.data)
+                       show_sidebar=form.show_sidebar.data, members_only=form.members_only.data,
+                       open_to_all=form.open_to_all.data)
         db.session.add(page)
         db.session.commit()
         add_to_modlog('add_cms_page', actor=current_user, link=f'admin/pages/{page.id}/edit', link_text=page.title)
@@ -3272,6 +3273,7 @@ def admin_cms_page_edit(page_id):
         page.in_footer = form.in_footer.data
         page.show_sidebar = form.show_sidebar.data
         page.members_only = form.members_only.data
+        page.open_to_all = form.open_to_all.data
         db.session.commit()
         changes = row_changes(before, page, ignored=('body_html', 'edited_at', 'last_edited_by'))
         if changes:

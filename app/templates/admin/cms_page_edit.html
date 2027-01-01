@@ -50,6 +50,11 @@
                 <p class="small field_hint">{{ _('Visitors who are not logged in are sent to the login page, and are not shown the header and footer links to it.') }}</p>
             </div>
 
+            <div class="mb-3">
+                {{ render_field(form.open_to_all) }}
+                <p class="small field_hint">{{ _('Signed-out visitors read it without the bot check, as they do the privacy page. For pages that outside services must reach, such as a data-deletion page.') }}</p>
+            </div>
+
             {% if page %}
             <div class="mb-3">
                 <label class="form-label">{{ _('Preview') }}</label>

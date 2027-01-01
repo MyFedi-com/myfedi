@@ -672,6 +672,7 @@ class CmsPageForm(FlaskForm):
     in_footer = BooleanField(_l('Link to this page in the footer'))
     show_sidebar = BooleanField(_l('Show the site sidebar on this page'))
     members_only = BooleanField(_l('Only logged-in members can see this page'))
+    open_to_all = BooleanField(_l('Open to every visitor, with no bot check'))
     submit = SubmitField(_l('Save'))
 
     def __init__(self, original_page=None, *args, **kwargs):
@@ -689,6 +690,11 @@ class CmsPageForm(FlaskForm):
         existing_page = CmsPage.query.filter_by(url=url.data).first()
         if existing_page and (not self.original_page or existing_page.id != self.original_page.id):
             raise ValidationError(_l('A page with this URL already exists.'))
+
+    def validate_open_to_all(self, open_to_all):
+        """A page for members only cannot also be open to every visitor: the two boxes say opposite things."""
+        if open_to_all.data and self.members_only.data:
+            raise ValidationError(_l('A page for members only cannot be open to every visitor.'))
 
 
 class StripeCredentialsForm(FlaskForm):

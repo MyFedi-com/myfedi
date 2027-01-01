@@ -5632,6 +5632,7 @@ class CmsPage(db.Model):
     in_footer = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     show_sidebar = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     members_only = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())  # anonymous: log in
+    open_to_all = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())  # no bot check
 
 
 class InstanceChooser(db.Model):

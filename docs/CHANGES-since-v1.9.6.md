@@ -399,6 +399,7 @@ scan. The backfill `UPDATE`s touch only rows that are actually NULL.
 | 61 | `c8e4a2f6d1b9` calm_reading | Adds `user.home_seen_at` (nullable: when the member last opened the Community home's New list), `user.reading_style` (NOT NULL, default `standard`) and `community_member.feed_level` (NOT NULL, default 0, Front page). Applies after `f2b7d9a4c6e8`, the v1.9.6 merge. The defaults keep every member's feeds as they were. | No |
 | 62 | `a3d7f2c9e1b4` member_subscription_reward_columns | Adds `member_subscription.renewal_noticed_at` (nullable: when the member was told a reward period will not follow) and `reward_stopped_at` (nullable: when the organizer reward stopped the row's renewal at its provider). Applies after `c8e4a2f6d1b9`, calm reading. Both stay NULL until the reward is turned on. | No |
 | 63 | `e7b3c9a1d5f2` role_listed_on_about | Adds `role.listed_on_about` (NOT NULL, default false): whether a role's holders are named as the site's moderators on `/about` and beside the admins in the API's site document. Applies after `c4e8b2d6f1a9`. Starts true for each non-built-in role listed publicly that no subscription tier carries (the seeded Staff role among them), so a tier's badge role stops naming its subscribers as moderators. | No |
+| 64 | `d4a8c2e6f1b3` cms_page_open_to_all | Adds `cms_page.open_to_all` (NOT NULL, default false): a signed-out visitor reads the page without the bot challenge, as they read the privacy page. Applies after `b8f3d6a2e9c4`. Every existing page stays behind the challenge. | No |
 
 Downgrades remove defaults, constraints, columns and the new tables, but do
 not restore the NULLs, invented counters, rankings, cross-post links or
@@ -531,7 +532,8 @@ aarch64 wheel, which is why it must stay out of the production install.
 - `flask cms export` prints every CMS page as JSON, and `flask cms import`
   creates or updates pages from that JSON on standard input (by URL, never
   deleting, every page checked before any is stored, each stored as the admin
-  editor stores it), so a site can keep its pages in files.
+  editor stores it), so a site can keep its pages in files. Both carry
+  `open_to_all`, optional on import: a page given without it keeps its value.
 - `flask themes import` installs a theme export (`.piefed-theme.zip`, on
   standard input, raw or with `--base64`) as a custom theme of every domain,
   or of those named with `--domain`. It finds the theme by name, creates it or
@@ -2996,6 +2998,13 @@ choice, the owner ruled.
   every storefront (signing up and in, about, privacy, the challenge, robots.txt, health checks, webhooks), ActivityPub,
   the APIs and app blueprints, RSS feeds and other views with their own token, `/.well-known/`. The challenge returns
   to the page with its query; htmx requests get `HX-Redirect`.
+- **A CMS page can be open to every visitor.** A box on the admin CMS page form (both interfaces), "Open to every
+  visitor, with no bot check", lets signed-out visitors read the page at exactly its URL without the bot challenge, as
+  they read the privacy page: for pages outside services must reach, such as a data-deletion page an app store's
+  reviewers fetch. An ancient browser still goes to the tarpit. A page cannot be both members-only and open (the form
+  and `flask cms import` refuse it; members-only prevails in a row that is). The open URLs are memoised and forgotten
+  whenever a page is saved, deleted or imported. The login gate already let CMS pages through. Migration
+  `d4a8c2e6f1b3`; spec `docs/superpowers/specs/2027-01-01-cms-open-page-design.md`.
 - **Mastodon streaming.** Apps signed in through the Mastodon API get live updates: the ten
   `/api/v1/streaming/*` operations and the WebSocket, from a separate uvicorn process fed by Redis, each event
   checked against the REST read it stands for. Off until `STREAMING_URL` is set. The Mastodon API now reports

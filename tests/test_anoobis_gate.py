@@ -197,3 +197,61 @@ def test_a_relays_inbox_post_is_never_decided(on):  # noqa: F811
     assert response.status_code != 302
     assert 'location' not in response.headers
     assert decided.call_args is None
+
+
+def an_open_page(url='/data-deletion', **flags):
+    """A CMS page; open to every visitor unless `flags` say otherwise."""
+    from app.models import CmsPage
+    page = CmsPage(url=url, title='Deleting your data', body='ask us', body_html='<p>ask us</p>',
+                   **{'open_to_all': True, **flags})
+    db.session.add(page)
+    db.session.commit()
+    return page
+
+
+class TestAPageOpenToAll:
+    """A CMS page an admin opened to every visitor (CmsPage.open_to_all) is read signed-out with no challenge, as the
+    privacy page is; nothing else about the gate changes."""
+
+    @pytest.mark.parametrize('path', ['/data-deletion', '/data-deletion?utm_source=store'])
+    def test_it_is_served_without_the_challenge(self, on, path):  # noqa: F811
+        an_open_page()
+        with patch('app.anoobis.decision', side_effect=AssertionError('asked')):
+            response = get(on, path)
+        assert response.status_code == 200 and b'ask us' in response.data
+
+    def test_a_head_is_answered_too(self, on):  # noqa: F811
+        an_open_page()
+        with patch('app.anoobis.decision', side_effect=AssertionError('asked')):
+            response = on.test_client().head('/data-deletion', headers={'User-Agent': DESKTOP})
+        assert response.status_code == 200
+
+    def test_a_page_without_the_flag_is_challenged(self, on):  # noqa: F811
+        an_open_page(open_to_all=False)
+        assert challenged(get(on, '/data-deletion'), '/data-deletion')
+        assert challenged(on.test_client().head('/data-deletion', headers={'User-Agent': DESKTOP}), '/data-deletion')
+
+    def test_members_only_prevails(self, on):  # noqa: F811
+        an_open_page(members_only=True)
+        assert challenged(get(on, '/data-deletion'), '/data-deletion')
+        with on.test_request_context('/data-deletion'):
+            assert not anoobis_gate._exempt()
+
+    @pytest.mark.parametrize('path', ['/data-deletion/', '/data-deletion/more', '/data-deletion.html', '/Data-Deletion',
+                                      '/other'])
+    def test_only_its_exact_path_is_open(self, on, path):  # noqa: F811
+        """The 404 handler serves a page at exactly its URL; any other path is another page, or none."""
+        an_open_page()
+        assert challenged(get(on, path), path)
+
+    def test_a_routed_path_is_not_opened_by_a_page_of_the_same_url(self, on):  # noqa: F811
+        """A route answers before the 404 handler, so a CMS page at a routed path is never what is served."""
+        an_open_page(url='/communities')
+        assert challenged(get(on, '/communities'), '/communities')
+
+    def test_an_ancient_browser_still_goes_to_the_tarpit(self, on, monkeypatch):  # noqa: F811
+        monkeypatch.setitem(on.config, 'ANOOBIS_TARPIT_URL', '/maze/')
+        an_open_page()
+        with patch('app.anoobis.ancient_elsewhere', return_value=True):
+            response = get(on, '/data-deletion')
+        assert response.status_code == 302 and response.headers['Location'] == '/maze/'
