@@ -104,6 +104,13 @@ CATALOGUE = (
                          'Your subscription has ended, so you no longer administer club.example.', 'text', True),
              Placeholder('last_day', _l('The last day to subscribe again and take it back (UTC)'), '2026-12-01'),
              Placeholder('renew_url', _l('The page where it is renewed'), 'https://piefed.example/subscribe', 'url'))),
+    BuiltIn('site_works', _l("A member's site: it works"),
+            _l('Once, when the domain that a member is to run first works: its DNS points here, it has a certificate and '
+               'it answers. Only on sites that check their domains.'),
+            _l('The member'), ('site_works',),
+            (_NAME, _SITE_NAME,
+             Placeholder('domain', _l('The domain they run'), 'club.example'),
+             Placeholder('domain_url', _l('The address of that domain'), 'https://club.example', 'url'))),
     BuiltIn('unread_notifications', _l('Unread notifications'),
             _l('By the email notifications job, to members who have unread notifications since their last visit '
                'and have not turned these emails off. At most once between visits.'),

@@ -1,0 +1,19 @@
+{# How far the member's own domain is, and the DNS records they are to set (app.domain_status.own_setup). Included by both
+   interfaces' Subscription page, whose `table_class` and `notice_class` it takes. -#}
+{% if not site_setup.works -%}
+<p>{% if site_setup.own_name %}{{ _('%(domain)s does not work yet. Set these records where you manage its DNS. We look every minute, and tell you when it works.', domain=site_setup.domain) }}{% else %}{{ _('We are setting %(domain)s up, and tell you when it works.', domain=site_setup.domain) }}{% endif %}</p>
+{%- endif %}
+{% if site_setup.problem %}<p class="{{ notice_class }}">{{ site_setup.problem }}</p>{% endif %}
+{% if site_setup.records -%}
+<div class="table-responsive m-table-scroll">
+<table class="{{ table_class }}">
+  <thead><tr><th scope="col">{{ _('Name') }}</th><th scope="col">{{ _('Type') }}</th><th scope="col">{{ _('Value') }}</th></tr></thead>
+  <tbody>
+    {%- for record in site_setup.records %}
+    <tr><td>{{ record.name }}</td><td>{{ record.kind }}</td><td><code>{{ record.value }}</code></td></tr>
+    {%- endfor %}
+  </tbody>
+</table>
+</div>
+{%- endif %}
+{% if site_setup.keep %}<p>{{ _('Keep the TXT record %(name)s, with the value %(value)s, for as long as you run the site: it shows that the name is yours.', name=site_setup.keep.name, value=site_setup.keep.value) }}</p>{% endif %}

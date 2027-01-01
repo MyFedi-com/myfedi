@@ -16,6 +16,7 @@ from app.models import Role, RoleGrant, RolePermission, RolePermissionDomain, Si
 from app.permission_cache import permissions_changed
 from app.permissions import user_access
 from app.roles import codes_off
+from app.tables.domain_check import begin_setup, end_setup
 from app.tables.member_sites import MemberSite, SiteRefused
 from app.tables.payments import MemberSubscription, Offer
 from app.tier_roles import role_names_changed, sync_tier_roles
@@ -87,6 +88,7 @@ def _remove(site: MemberSite) -> list[int]:
     holders = [grant.user_id for grant in grants]
     for grant in grants:
         db.session.delete(grant)
+    end_setup(site.site_domain_id)
     db.session.delete(site)
     db.session.flush()   # before the role: nothing tells the session that these rows depend on it
     db.session.delete(role)
@@ -96,7 +98,8 @@ def _remove(site: MemberSite) -> list[int]:
 
 def link_site(actor: User, user: User, domain: SiteDomain, own_name: bool = False) -> MemberSite:
     """Give `domain` to `user` to run, while their subscription includes a site. Only an admin may, as this grants a
-    role. `own_name` records that the member holds the name's registration. Raises SiteRefused, and commits.
+    role. `own_name` records that the member holds the name's registration, and gives them a code to publish in its DNS
+    (app.domain_check). Raises SiteRefused, and commits.
     """
     if not actor.is_admin():
         raise SiteRefused(_('Only an admin may link a domain to a member.'))
@@ -109,6 +112,7 @@ def link_site(actor: User, user: User, domain: SiteDomain, own_name: bool = Fals
             _remove(ownerless)
         site = MemberSite(owner_id=user.id, site_domain_id=domain.id, role_id=_owner_role(domain).id, own_name=own_name)
         db.session.add(site)
+        begin_setup(domain.id, own_name)
         db.session.flush()
         sync_tier_roles(user)
         db.session.commit()

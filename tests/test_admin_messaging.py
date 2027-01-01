@@ -135,7 +135,8 @@ class TestTheCatalogue:
     def test_the_editable_ones(self):
         assert {entry.key for entry in CATALOGUE if entry.editable} == {
             'welcome', 'verify_email', 'password_reset', 'subscription_expiring', 'unread_notifications',
-            'community_invite', 'organizer_reward_granted', 'organizer_reward_ended', 'member_site'}
+            'community_invite', 'organizer_reward_granted', 'organizer_reward_ended', 'member_site',
+            'site_works'}
 
     def test_the_links_that_make_an_email_work_are_required(self):
         assert BY_KEY['verify_email'].placeholder('verify_url').required

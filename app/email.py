@@ -168,6 +168,23 @@ def send_member_site_email(user, domain: str, subject: str, paragraphs: list[str
                html_body=html_body)
 
 
+def send_site_works_email(user, domain: str) -> None:
+    """The site `user` runs works for the first time (app.domain_check). In the language the caller has forced."""
+    site_url = f'https://{domain}'
+    with home_storefront(user):
+        custom = overridden('site_works', {
+            'name': Value(user.display_name()), 'site_name': Value(mail_name(user)), 'domain': Value(domain),
+            'domain_url': Value(site_url)})
+        context = dict(user=user, domain=domain, domain_url=site_url)
+        text_body = custom.text_body if custom else render_template('email/site_works.txt', **context)
+        html_body = custom.html_body if custom else render_template('email/site_works.html', **context)
+    send_email(custom.subject if custom else _('%(domain)s works now.', domain=domain),
+               sender=from_header(mail_name(user), current_app.config["MAIL_FROM"]),
+               recipients=[user.email],
+               text_body=text_body,
+               html_body=html_body)
+
+
 def send_registration_approved_email(user):
     subject = _('Your application has been approved - welcome to %(name)s', name=brand_name(user))
     body = get_setting('registration_approved_email', '')
