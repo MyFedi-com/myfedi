@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from datetime import datetime
 
 import boto3
-from PIL import Image, ImageOps
+from PIL import Image
 from flask import flash, request, current_app, abort
 from flask_babel import _, force_locale, gettext
 from flask_login import current_user
@@ -51,7 +51,7 @@ from app.constants import EVENT_LINK_MAX
 from app.url_checks import url_is_storable
 from app.utils import domain_name_from_url, link_refused
 from app.utils import post_labels, recipients_for, record_label_change, user_banned_from_community, microblog_title
-from app.utils import build_gallery_thumbnail, render_template, mark_site_active, authorise_api_user, shorten_string, gibberish, ensure_directory_exists, \
+from app.utils import build_gallery_thumbnail, upright, render_template, mark_site_active, authorise_api_user, shorten_string, gibberish, ensure_directory_exists, \
     max_album_images, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, fixup_url, domain_from_url, domain_refused, \
     opengraph_parse, url_to_thumbnail_file, can_create_post, is_video_hosting_site, recently_upvoted_posts, \
@@ -497,7 +497,7 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
 
     if not final_place.endswith('.svg') and not final_place.endswith('.gif') and not is_video_url(final_place):
         img = open_uploaded_image(final_place, allowed_extensions)
-        img = ImageOps.exif_transpose(img)
+        img = upright(img)
         if (image_format == 'JPEG' or final_ext in ['.jpg', '.jpeg', '.mpo']):
             img = to_srgb(img)
         else:
@@ -935,7 +935,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
 
         if not final_place.endswith('.svg') and not final_place.endswith('.gif') and not is_video_url(final_place):
             img = open_uploaded_image(final_place, allowed_extensions)
-            img = ImageOps.exif_transpose(img)
+            img = upright(img)
             if (image_format == 'JPEG' or final_ext in ['.jpg', '.jpeg', '.mpo']):
                 img = to_srgb(img)
             else:

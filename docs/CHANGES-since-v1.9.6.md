@@ -2671,6 +2671,10 @@ Residues of earlier fixes, found after the register was closed:
 - **A peer's image over the pixel cap no longer counts as a failed task.** The
   resizer still refuses it undecoded and marks it, so feeds stop loading the
   original, but it logs one line instead of raising. Other errors still raise.
+- **A good picture with damaged EXIF is taken.** Turning a picture upright
+  raised on EXIF Pillow cannot read, so a PNG or WebP carrying it was refused
+  as an upload, and a peer's lost its preview. `app.utils.upright` drops such
+  EXIF, keeping a readable orientation; every path uses it.
 
 ### Fixes in the feature tracks
 

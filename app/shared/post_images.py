@@ -3,7 +3,7 @@ import boto3
 import os
 import pytesseract
 import sys
-from PIL import Image, ImageOps
+from PIL import Image
 from flask import current_app
 from io import BytesIO
 from random import randint
@@ -16,7 +16,7 @@ from app.extensions import celery
 from app.models import File, Notification, Post
 from app.utils import OverRemoteThumbnailCap, ensure_directory_exists, get_request, get_task_session, gibberish, guess_mime_type, \
     inspect_image_c2pa, patch_db_session, refuse_over_remote_thumbnail_cap, save_image_without_metadata, \
-    store_files_in_s3, to_srgb
+    store_files_in_s3, to_srgb, upright
 from app.capped_fetch import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
 
 
@@ -138,7 +138,7 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
 
                                     image = Image.open(BytesIO(source_image))
                                     refuse_over_remote_thumbnail_cap(image)
-                                    image = ImageOps.exif_transpose(image)
+                                    image = upright(image)
                                     img_width = image.width
 
                                     boto3_session = None

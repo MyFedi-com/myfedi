@@ -6,7 +6,7 @@ from random import randint
 from typing import List
 
 import httpx
-from PIL import Image, ImageOps
+from PIL import Image
 from flask import request, abort, g, current_app, json
 from flask_login import current_user
 from pillow_heif import register_heif_opener
@@ -28,7 +28,7 @@ from app.models import get_community_theme_allowed, Community, File, PostReply, 
 from app.ap_values import _as_dict
 from app.local_names import local_named, named_by_actor
 from app.storefront import domain_for_host, is_hosted_server
-from app.utils import get_request, gibberish, ensure_directory_exists, ap_datetime, instance_banned, \
+from app.utils import get_request, gibberish, upright, ensure_directory_exists, ap_datetime, instance_banned, \
     get_task_session, store_files_in_s3, guess_mime_type, patch_db_session, instance_allowed, get_setting, \
     scale_gif, theme_choices, add_to_modlog, recipients_for, sanitize_svg, save_image_without_metadata
 from sqlalchemy import desc, text
@@ -403,7 +403,7 @@ def save_icon_file(icon_file, directory='communities') -> File:
             abort(400)
     else:  # handle regular images (jpg, png, webp, heic, etc.)
         img = open_upload_image(final_place)
-        img = ImageOps.exif_transpose(img)
+        img = upright(img)
         img_width = img.width
         img_height = img.height
 
@@ -532,7 +532,7 @@ def save_banner_file(banner_file, directory='communities') -> File:
 
     # resize if necessary
     img = open_upload_image(final_place)
-    img = ImageOps.exif_transpose(img)
+    img = upright(img)
 
     image_format = current_app.config['MEDIA_IMAGE_FORMAT']
     image_quality = current_app.config['MEDIA_IMAGE_QUALITY']
