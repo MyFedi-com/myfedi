@@ -950,7 +950,8 @@ def adopt_host_storefront() -> None:
             g.storefront = storefront
 
 
-HEALTH_ENDPOINTS = frozenset({'main.health', 'main.health2'})   # probes name localhost or an internal hostname
+# Asked by an internal name or localhost: health probes, and the web server's question about certificates
+ANY_HOST_ENDPOINTS = frozenset({'main.health', 'main.health2', 'tls_check.tls_check', 'tls_check.names'})
 
 
 def _bind(storefront) -> None:
@@ -1020,8 +1021,8 @@ def resolve_storefront() -> Response | None:
     Flask builds the request's URL adapter with SERVER_NAME, which `url_for(_external=True)` would name on every host,
     so the adapter is rebound to the storefront's own domain and scheme."""
     storefront = domain_for_host(request.host)
-    if storefront is None and request.endpoint in HEALTH_ENDPOINTS:
-        storefront = primary_domain()   # health checks are exempt from the 421
+    if storefront is None and request.endpoint in ANY_HOST_ENDPOINTS:
+        storefront = primary_domain()
     if storefront is None:
         return Response('Misdirected Request: this host is not served here.\n', status=421, mimetype='text/plain')
     g.storefront = storefront

@@ -46,6 +46,7 @@ OPEN = frozenset({
     # lasts an hour, and the documents that name this site to Bluesky, which are public
     'user.instagram_media', 'user.bluesky_client_metadata', 'user.bluesky_jwks',
     'activitypub.shared_inbox',
+    'tls_check.tls_check', 'tls_check.names',   # the web server's, which refuse anybody else themselves
     'Site.get_alpha_site', 'Site.get_alpha_site_version', 'Site.get_alpha_site_instance_chooser',
     'Site.get_alpha_site_instance_chooser_search', 'User.post_alpha_user_login', 'User.post_alpha_user_register',
     'User.get_alpha_user_get_captcha', 'User.post_alpha_user_verify_credentials',
@@ -82,6 +83,7 @@ AP_DOCUMENTS = frozenset({'main.index', 'main.list_feeds'})   # pages that answe
 
 
 LAPSED_OPEN = frozenset({
+    'tls_check.tls_check', 'tls_check.names',
     'static', 'bootstrap.static', 'custom_themes.stylesheet', 'custom_themes.script', 'custom_themes.theme_file', 'auth.logout', 'user.user_settings_import_export', 'user.delete_account',
     'payments.donations', 'payments.subscription', 'payments.checkout', 'payments.redeem', 'payments.clear_code', 'payments.cancel',
     'payments.billing', 'payments.result',
