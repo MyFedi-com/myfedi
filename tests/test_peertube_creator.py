@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 from app import cache, db
 from app.models import User
@@ -38,6 +38,13 @@ def test_an_avatar_must_be_an_image_that_is_there(world):
         response = call(world, 'post', '/api/v1/users/me/avatar/pick',
                         data={'avatarfile': (io.BytesIO(b'no'), 'me.png')}, content_type='multipart/form-data')
     assert response.status_code == 400 and 'image' in response.get_json()['detail']
+
+
+def test_an_avatar_over_the_size_cap_is_a_413(world):
+    with patch('app.peertube.creator.replace_avatar', side_effect=RequestEntityTooLarge()):
+        response = call(world, 'post', '/api/v1/users/me/avatar/pick',
+                        data={'avatarfile': (io.BytesIO(b'big'), 'me.png')}, content_type='multipart/form-data')
+    assert response.status_code == 413 and 'too large' in response.get_json()['detail']
 
 
 def test_an_avatar_is_removed(world):

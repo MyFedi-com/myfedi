@@ -6,7 +6,7 @@ import uuid
 from unittest.mock import patch
 
 import pytest
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 from app import db
 from app.constants import POST_TYPE_LINK
@@ -95,6 +95,10 @@ def test_an_avatar_is_updated_through_the_profile_page(world):
         refused = _call(world, 'post', '/api/v1/avatar/update', data={'upload': (io.BytesIO(b'x'), 'a.png')},
                         content_type='multipart/form-data')
     assert refused.status_code == 422
+    with patch('app.mastodon.pixelfed_more.replace_avatar', side_effect=RequestEntityTooLarge()):
+        refused = _call(world, 'post', '/api/v1/avatar/update', data={'upload': (io.BytesIO(b'x'), 'a.png')},
+                        content_type='multipart/form-data')
+    assert refused.status_code == 422 and 'too large' in refused.get_json()['error']
 
 
 def test_a_status_card_is_its_cards_or_none(world):

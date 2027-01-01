@@ -30,7 +30,7 @@ from app.project_links import footer_invitation, project_links
 from app.sidebar import shows_box, sidebar_boxes
 from app.activitypub.entitlement import secure_mode_cache_headers, signed_fetch_refusal
 from app.community.live import post_community_link
-from app.community.forms import MAX_IMAGE_UPLOAD_BYTES
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES
 from app.community.util import actor_to_community
 import pendulum
 from flask import before_render_template, session, g, json, request, current_app

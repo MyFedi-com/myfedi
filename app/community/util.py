@@ -22,6 +22,7 @@ from app.activitypub.objects import find_hashtag_or_create
 from app.community.forms import CreateLinkForm
 from app.constants import SRC_WEB, POST_TYPE_LINK, NOTIF_NEW_POST, AP_FETCH_ACCEPT
 from app.federation_urls import activity_id
+from app.image_cap import over_image_cap
 from app.models import get_community_theme_allowed, Community, File, PostReply, Post, utcnow, Instance, User, Tag, \
     CommunityFlair, CommunityThemeAllowed, Notification
 from app.ap_values import _as_dict
@@ -335,6 +336,8 @@ def save_icon_file(icon_file, directory='communities') -> File:
     file_ext = os.path.splitext(icon_file.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         abort(400)
+    if over_image_cap(icon_file):
+        abort(413)
     new_filename = gibberish(15)
 
     # set up the storage directory
@@ -499,6 +502,8 @@ def save_banner_file(banner_file, directory='communities') -> File:
     file_ext = os.path.splitext(banner_file.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         abort(400)
+    if over_image_cap(banner_file):
+        abort(413)
     new_filename = gibberish(15)
 
     # set up the storage directory

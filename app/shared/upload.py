@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.ap_values import _as_url
 from app.extensions import db
 from app.federation_urls import object_base, owner_base
+from app.image_cap import over_image_cap
 from app.models import File, User, user_file
 from app.media_paths import served_path
 from app.storefront import acting_domain, canonical_link, link_on
@@ -44,6 +45,7 @@ def open_uploaded_image(path, allowed_extensions):
 
 UPLOAD_REFUSED = 'filetype not allowed'
 SVG_REFUSED = 'SVG file could not be sanitized'
+UPLOAD_TOO_LARGE = 'image is too large'
 # The picture types an upload may be, by its name: the C2S uploads name them by type (app.activitypub.c2s_media)
 UPLOAD_IMAGE_EXTENSIONS = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.mpo', '.avif', '.svg')
 
@@ -51,8 +53,20 @@ UPLOAD_IMAGE_EXTENSIONS = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.
 def is_refused_upload(exc: Exception) -> bool:
     """Whether exc is process_upload's refusal of a file it will not store: an extension the list does not name, bytes
     Pillow cannot decode, reads as another format or finds over IMAGE_PIXEL_CAP, or an SVG sanitize_svg will not clean
-    (SVG_REFUSED). The upload is already gone, so a web form flashes it."""
-    return str(exc) in (UPLOAD_REFUSED, SVG_REFUSED)
+    (SVG_REFUSED), or a picture over the size cap (UPLOAD_TOO_LARGE). The upload is already gone, so a web form flashes
+    it."""
+    return str(exc) in (UPLOAD_REFUSED, SVG_REFUSED, UPLOAD_TOO_LARGE)
+
+
+def is_too_large_upload(exc: Exception) -> bool:
+    """Whether exc refuses a picture over the size cap, for a page that says so rather than name the file's type."""
+    return str(exc) == UPLOAD_TOO_LARGE
+
+
+def refuse_over_image_cap(image_file) -> None:
+    """Raise Exception(UPLOAD_TOO_LARGE) for a picture over the size cap. Called before anything of it is stored."""
+    if over_image_cap(image_file):
+        raise Exception(UPLOAD_TOO_LARGE)
 
 
 def refuse_non_http_images(icon_url, banner_url) -> None:
@@ -80,6 +94,7 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
     file_ext = os.path.splitext(image_file.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         raise Exception('filetype not allowed')
+    refuse_over_image_cap(image_file)
 
     new_filename = gibberish(15)
     # set up the storage directory

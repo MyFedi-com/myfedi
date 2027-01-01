@@ -44,7 +44,7 @@ from app.storefront import is_upload_link, link_on, stored_link
 from app.shared.tasks import task_selector
 import app.shared.tasks.s3 as s3_tasks
 import app.shared.tasks.boosts as boosts_task   # the module: it reaches this one through app.activitypub (cycle)
-from app.shared.upload import open_uploaded_image
+from app.shared.upload import open_uploaded_image, refuse_over_image_cap
 from app.visibility import is_open
 from app.constants import EVENT_LINK_MAX
 from app.url_checks import url_is_storable
@@ -457,6 +457,7 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
     file_ext = os.path.splitext(uploaded_file.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         raise Exception('filetype not allowed')
+    refuse_over_image_cap(uploaded_file)
 
     new_filename = gibberish(15)
     # set up the storage directory
@@ -894,6 +895,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         file_ext = os.path.splitext(uploaded_file.filename)[1]
         if file_ext.lower() not in allowed_extensions:
             raise Exception('filetype not allowed')
+        refuse_over_image_cap(uploaded_file)
 
         new_filename = gibberish(15)
         # set up the storage directory

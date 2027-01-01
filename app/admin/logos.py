@@ -10,6 +10,7 @@ from flask_smorest import abort as abort_with_message
 from werkzeug.exceptions import HTTPException
 
 from app.extensions import db
+from app.image_cap import over_image_cap
 from app.models import DomainConfig
 from app.utils import gibberish, ensure_directory_exists, sanitize_svg
 
@@ -73,12 +74,14 @@ def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]
 
     Removes nothing a logo already occupies: the caller does, once the replacement is assigned. An upload this will not
     take (not one of the image types, an SVG that cannot be sanitized, an image Pillow cannot decode or cannot write as
-    PNG) is a 400, with nothing of it left on disk.
+    PNG) is a 400 and one over the size cap a 413, with nothing of it left on disk.
     """
     allowed_extensions = ['.jpg', '.jpeg', '.png', '.webp', '.svg']
     file_ext = os.path.splitext(upload.filename)[1]
     if file_ext.lower() not in allowed_extensions:
         abort(400)
+    if over_image_cap(upload):
+        abort(413)
     ensure_directory_exists(directory)
 
     # The original is created exclusively, so an upload that took the same base name meanwhile is never overwritten;

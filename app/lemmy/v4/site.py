@@ -8,6 +8,7 @@ from app.extensions import cache
 from app.activitypub.util import lemmy_site_data
 from app.api.alpha.routes import enable_api
 from app.federation_urls import federating_storefront
+from app.image_cap import advertised_image_cap
 from app.lemmy.v4 import bp
 from app.lemmy.v4.errors import refusal
 from app.lemmy.v4.shapes import clean
@@ -69,7 +70,7 @@ def site_response(data: dict, domain) -> dict:
                 'users_active_half_year': counts['users_active_half_year'], 'email_notifications_disabled': False,
                 'default_items_per_page': 20, 'image_mode': 'store_link_previews',
                 'image_upload_timeout_seconds': 30, 'image_max_thumbnail_size': 512, 'image_max_avatar_size': 512,
-                'image_max_banner_size': 1024, 'image_max_upload_size': current_app.config['MAX_CONTENT_LENGTH'],
+                'image_max_banner_size': 1024, 'image_max_upload_size': advertised_image_cap(),
                 'image_allow_video_uploads': False, 'image_upload_disabled': False, 'linked_instances': 0,
                 'total_posts': 0, 'total_comments': 0, 'total_users': 0, 'total_communities': 0,
                 'user_retention_month_percent': 0, 'user_retention_half_year_percent': 0, 'banned_users_percent': 0,

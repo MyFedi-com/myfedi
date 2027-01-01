@@ -19,6 +19,7 @@ from app.extensions import db
 from app.constants import APPLE_PODCAST_CATEGORIES, COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_PODCAST, \
     COMMUNITY_KIND_VIDEO_CHANNEL, DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_MEMBERS, DOWNVOTE_ACCEPT_INSTANCE, \
     DOWNVOTE_ACCEPT_TRUSTED, DOWNVOTE_ACCEPT_NONE, MAX_ALBUM_IMAGES_CEILING
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES, over_image_cap
 from app.local_names import local_named
 from app.models import Blocklist, Community, utcnow, User, Feed, storable_alt_text
 from app.storefront import current_storefront
@@ -28,8 +29,6 @@ from app.url_checks import url_is_parseable, url_is_storable
 from app.constants import EVENT_LINK_MAX
 from app.form_choices import select_choices
 
-MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
-
 KIND_CHOICES = [(COMMUNITY_KIND_DISCUSSION, _l('Discussion')), (COMMUNITY_KIND_VIDEO_CHANNEL, _l('Video channel')),
                 (COMMUNITY_KIND_PODCAST, _l('Podcast'))]
 PODCAST_CATEGORY_CHOICES = [('', _l('None'))] + [(category, category) for category in APPLE_PODCAST_CATEGORIES]
@@ -37,9 +36,7 @@ PODCAST_CATEGORY_CHOICES = [('', _l('None'))] + [(category, category) for catego
 
 def image_upload_too_large(field, uploaded_file) -> bool:
     """The one size check every image upload form shares: records the error on `field` and rewinds the file."""
-    uploaded_file.seek(0)
-    too_large = len(uploaded_file.read()) > MAX_IMAGE_UPLOAD_BYTES
-    uploaded_file.seek(0)
+    too_large = over_image_cap(uploaded_file, MAX_IMAGE_UPLOAD_BYTES)
     if too_large:
         error_message = "This image filesize is too large."
         if not isinstance(field.errors, list):

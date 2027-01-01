@@ -51,7 +51,7 @@ from app.models import Post, Community, CommunityMember, Tag, User, PostReply, N
     CommunityFlair, CommunityFlairBlock
 from app.shared.account_state import warnings_of
 from app.shared.site import block_remote_instance
-from app.shared.upload import is_refused_upload, over_storage_quota, process_file_delete, process_upload
+from app.shared.upload import is_refused_upload, is_too_large_upload, over_storage_quota, process_file_delete, process_upload
 # The module, not the names: app.shared.user reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.user)
 import app.shared.user as shared_user
@@ -2799,7 +2799,9 @@ def user_file_upload():
                     # a file process_upload will not store does not lose the rest of the form
                     if not is_refused_upload(e):
                         raise
-                    flash(_('%(name)s was not uploaded: it is not an image of a type this site accepts.',
+                    flash(_('%(name)s was not uploaded: it is too large.', name=field.data.filename)
+                          if is_too_large_upload(e) else
+                          _('%(name)s was not uploaded: it is not an image of a type this site accepts.',
                             name=field.data.filename), 'error')
 
         return redirect(safe_redirect_target(form.referrer.data, url_for('user.user_files')))

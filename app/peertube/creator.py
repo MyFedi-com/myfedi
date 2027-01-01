@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from flask import g, jsonify, redirect, request
 from sqlalchemy import desc, func, select
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 from app.extensions import cache, db
 from app.activitypub.util import active_day, active_month, active_week, users_total
@@ -39,6 +39,8 @@ def pick_avatar():
         replace_avatar(g.oauth_user, upload)
     except BadRequest:
         return problem(400, 'invalid_request', 'The image could not be read')
+    except RequestEntityTooLarge:
+        return problem(413, 'max_file_size_reached', 'The image is too large')
     return jsonify({'avatars': entities.account(g.oauth_user)['avatars']})
 
 

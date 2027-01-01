@@ -743,7 +743,11 @@ with a way to retry; a pending one is stored as NULL rather than `false`
 (R265, `9d488574`).
 
 **Uploads.** Every image upload on the post and event forms is capped at
-10 MB (previously only `.gif` was) (R207, `82301ada`). `.mov` uploads and links
+10 MB (previously only `.gif` was) (R207, `82301ada`). The same 10 MiB cap
+(`app/image_cap.py`) now holds for every other picture upload too: the media
+library, avatars, icons, banners, site logos and the client APIs, which went up
+to `MAX_CONTENT_LENGTH` before. The Mastodon, Pixelfed and Lemmy v4
+configuration documents tell apps that number. `.mov` uploads and links
 are treated as video like `.mp4` and `.webm` (D476, `2f42f431`). Genuine
 `.heic` uploads are accepted (`831fb345`) and `.heif`-named files are accepted
 and decoded the same way, including for community icons and banners

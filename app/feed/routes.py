@@ -36,7 +36,7 @@ import app.shared.community as shared_community
 import app.shared.feed as shared_feed
 from app.local_names import actor_handle, local_named
 from app.storefront import current_storefront, domain_for_host, path_name, storefront_link, storefront_url
-from app.shared.upload import is_refused_upload
+from app.shared.upload import is_refused_upload, is_too_large_upload
 from app.local_only import found_here, local_only_visible_rss
 from app.utils import site_last_active, back, show_ban_message, piefed_markdown_to_lemmy_markdown, markdown_to_html, render_template, \
     user_filters_posts, joined_communities, menu_instance_feeds, validation_required, feed_membership, \
@@ -85,7 +85,8 @@ def feed_new():
             # an icon or banner process_upload will not store: the form again, as filled in
             if not is_refused_upload(e):
                 raise
-            flash(_('The icon or banner is not an image of a type this site accepts.'), 'error')
+            flash(_('The icon or banner is too large.') if is_too_large_upload(e) else
+                  _('The icon or banner is not an image of a type this site accepts.'), 'error')
         else:
             flash(_('Your new Feed has been created.'))
             return redirect(url_for('user.user_myfeeds', actor=current_user.link()))
@@ -185,7 +186,8 @@ def feed_edit(feed_id: int):
         except Exception as e:
             if not is_refused_upload(e):
                 raise
-            flash(_('The icon or banner is not an image of a type this site accepts.'), 'error')
+            flash(_('The icon or banner is too large.') if is_too_large_upload(e) else
+                  _('The icon or banner is not an image of a type this site accepts.'), 'error')
             return redirect(url_for('feed.feed_edit', feed_id=feed_id))
         url_changed = feed_to_edit.name != old_url
 

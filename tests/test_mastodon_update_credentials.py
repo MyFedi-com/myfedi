@@ -5,7 +5,7 @@ import io
 from unittest.mock import patch
 
 import pytest
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 from app import db
 from app.models import File, User, UserExtraField
@@ -125,11 +125,12 @@ def test_an_avatar_and_header_upload_replace_the_old(world, monkeypatch):
     assert response.get_json()['avatar'].endswith('/static/media/users/xx/me.png')
 
 
-def test_an_upload_that_is_not_an_image_is_refused_before_anything_changes(world):
-    with patch('app.user.profile_images.save_icon_file', side_effect=BadRequest()):
+@pytest.mark.parametrize('error, words', [(BadRequest, 'could not be read'), (RequestEntityTooLarge, 'too large')])
+def test_an_upload_that_is_refused_changes_nothing(world, error, words):
+    with patch('app.user.profile_images.save_icon_file', side_effect=error()):
         response = _patch(world, data={'display_name': 'Changed', 'avatar': (io.BytesIO(b'no'), 'x.png')},
                           content_type='multipart/form-data')
-    assert response.status_code == 422
+    assert response.status_code == 422 and words in response.get_json()['error']
     assert _me(world).title is None
 
 

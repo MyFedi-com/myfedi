@@ -10,7 +10,7 @@ from flask import current_app, g, jsonify, request
 from werkzeug.datastructures import FileStorage
 
 from app.activitypub import c2s_refusal
-from app.community.forms import MAX_IMAGE_UPLOAD_BYTES
+from app.image_cap import MAX_IMAGE_UPLOAD_BYTES, over_image_cap
 from app.extensions import db
 from app.mastodon.media import own_uploads, store_upload
 from app.model_helpers import guess_mime_type
@@ -165,15 +165,6 @@ def _shell() -> dict | None:
     return shell
 
 
-def _too_large(upload: FileStorage) -> bool:
-    """Whether the upload is over the site's size limit, measured from the stream and not a declared length; the stream
-    is rewound."""
-    upload.stream.seek(0, 2)
-    size = upload.stream.tell()
-    upload.stream.seek(0)
-    return size > MAX_IMAGE_UPLOAD_BYTES
-
-
 def post_upload(owner: User):
     """An upload to `owner`'s `uploadMedia`: stored, answered 201. The caller's require_oauth must have checked the
     token."""
@@ -191,7 +182,7 @@ def post_upload(owner: User):
         alt = description((shell or {}).get('name'))
     except Refused as refused:
         return _refusal(str(refused), refused.status)
-    if _too_large(upload):
+    if over_image_cap(upload, MAX_IMAGE_UPLOAD_BYTES):
         return _refusal(f'Validation failed: a picture is at most {MAX_IMAGE_UPLOAD_BYTES} bytes', 413)
     extension = MEDIA_TYPE_EXTENSIONS.get(upload.mimetype)
     if extension is None or extension not in UPLOAD_IMAGE_EXTENSIONS:
