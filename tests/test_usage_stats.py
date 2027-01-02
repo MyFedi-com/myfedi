@@ -348,8 +348,8 @@ def test_the_windows_keys_are_touched_at_most_every_few_minutes(monkeypatch):
 
     keep_window_warm(redis, NOW)
     keys = redis.touch.call_args.args
-    # the hourly keys; then for the one family its own three
-    assert len(keys) == 24 * (5 + 5 + len(usage_stats.VERDICT_ROWS)) + 3
+    # the hourly keys; then for the one family its own three, and as the mock answers it for the solvers too, their one
+    assert len(keys) == 24 * (5 + 6 + len(usage_stats.VERDICT_ROWS)) + 3 + 1
     assert {ANON_KEY.format(hour=HOUR), SIGNED_IN_KEY.format(hour=HOUR), VIEWS_KEY.format(hour=HOUR),
             SCRIPT_KEY.format(hour=HOUR), CHALLENGED_KEY.format(hour=HOUR),
             usage_stats.VERDICTS_KEY.format(hour=HOUR), usage_stats.TRAP_KEY.format(hour=HOUR),
@@ -1116,3 +1116,114 @@ def test_the_admin_home_lists_fediverse_servers_sent_to_the_login_page(admin_hom
     assert re.findall(r'<td>([^<]*)</td>\s*<td><code>([^<]*)</code></td>\s*<td class="text-end">(\d+)', table) == [
         ('Friendica (fediverse)', 'user.edit_profile', '10'), ('Mastodon (fediverse)', 'main.index', '2')]
     assert 'usage-login-redirects' not in home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, []))
+
+
+EXAMPLE_BOT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ExampleBot/2.1; +https://bot.example/bot.html) ' \
+              'Chrome/131.0.0.0 Safari/537.36'
+
+
+def solve(app, user_agent=EXAMPLE_BOT, address='203.0.113.7', when=NOW):
+    """record_challenge_passed for one client."""
+    with app.test_request_context('/anoobis/pass', environ_base={'REMOTE_ADDR': address},
+                                  headers={'User-Agent': user_agent}), \
+            patch('app.usage_stats.utcnow', return_value=when):
+        usage_stats.record_challenge_passed()
+
+
+@pytest.mark.parametrize('user_agent, expected', [
+    (EXAMPLE_BOT, ('bot', 'ExampleBot')),
+    ('Mozilla/5.0 (compatible; Example-Crawler; +https://example.com)', ('bot', 'Example-Crawler')),
+    ('Mozilla/5.0 (compatible; Fetchling/1.0)', ('bot', 'Fetchling')),
+    ('meta-externalagent/1.1 (+https://example.com/crawler)', ('bot', 'meta-externalagent')),
+    ('examplespider', ('bot', 'examplespider')),
+    (MASTODON, ('bot', 'Mastodon (fediverse)')),
+    ('curl/8.5.0', ('bot', 'curl 8')),
+    ('', ('bot', NO_AGENT)),
+    # a browser's user agent with a link to its operator; the link's own words name nobody
+    (CHROME + ' (+https://example.com/some-bot/)', ('bot', 'Chrome 131 / Windows')),
+    (CHROME, ('browser', 'Chrome 131 / Windows')),
+    (FIREFOX, ('browser', 'Firefox 133 / Linux')),
+    # a phone whose model ends in "bot", and an old browser that says "compatible"
+    ('Mozilla/5.0 (Linux; Android 13; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile '
+     'Safari/537.36', ('browser', 'Chrome Mobile 131 / Android')),
+    ('Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2)', ('browser', 'IE 10 / Windows')),
+])
+def test_who_solved_a_challenge_is_who_the_client_says_it_is(user_agent, expected):
+    assert usage_stats.solver(user_agent) == expected
+
+
+def test_a_very_long_user_agent_names_a_bot_of_bounded_length_quickly():
+    started = usage_stats.time.monotonic()
+    kind, name = usage_stats.solver('a' * 20000 + 'bot')
+    assert (kind, len(name) <= 80) == ('bot', True)
+    assert usage_stats.time.monotonic() - started < 2
+
+
+def test_solved_challenges_are_counted_by_who_solved_them(app, redis):
+    for address in ('203.0.113.7', '203.0.113.7', '203.0.113.8'):
+        solve(app, address=address)
+    solve(app, when=NOW - timedelta(hours=23))
+    solve(app, when=NOW - timedelta(hours=24))   # out of the window
+    solve(app, user_agent=CHROME, address='203.0.113.9')
+    usage = anonymous_usage_24h(NOW)
+    assert usage.solvers == [('bot', 'ExampleBot', 4, 2), ('browser', 'Chrome 131 / Windows', 1, 1)]
+    assert usage.solves == {'bot': 4, 'browser': 1}
+    assert usage.verdicts['event:passed'] == 5
+    for key in redis.keys('usage:*solve*'):
+        assert 0 < redis.ttl(key) <= TTL_SECONDS
+    assert not any('203.0.113' in field for field in redis.hkeys(usage_stats.SOLVES_KEY.format(hour=HOUR)))
+
+
+def test_a_solver_with_no_address_is_counted_without_one(app, redis):
+    solve(app, address='')
+    assert anonymous_usage_24h(NOW).solvers == [('bot', 'ExampleBot', 1, 0)]
+
+
+def test_solvers_past_the_hours_limit_count_as_other_of_their_kind(app, redis, monkeypatch):
+    monkeypatch.setattr(usage_stats, 'SOLVERS_PER_HOUR', 1)
+    for user_agent in (EXAMPLE_BOT, EXAMPLE_BOT, 'curl/8.5.0', CHROME):
+        solve(app, user_agent=user_agent)
+    assert anonymous_usage_24h(NOW).solvers == [('bot', 'ExampleBot', 2, 1), ('bot', OTHER, 1, 1),
+                                                ('browser', OTHER, 1, 1)]
+
+
+def test_only_the_solvers_with_the_most_are_listed_and_the_totals_hold_them_all(app, redis, monkeypatch):
+    monkeypatch.setattr(usage_stats, 'SOLVERS_SHOWN', 1)
+    for user_agent in ('curl/8.5.0', EXAMPLE_BOT, EXAMPLE_BOT):
+        solve(app, user_agent=user_agent)
+    usage = anonymous_usage_24h(NOW)
+    assert usage.solvers == [('bot', 'ExampleBot', 2, 1)]
+    assert usage.solves == {'bot': 3}
+
+
+def test_a_redis_failure_on_who_solved_a_challenge_is_logged(app, redis, monkeypatch, caplog):
+    monkeypatch.setattr(usage_stats, '_record_verdict_fields', lambda *args: None)
+    monkeypatch.setattr(app_pkg, 'redis_client', broken_redis())
+    with caplog.at_level(logging.WARNING):
+        solve(app)
+    assert 'usage stats: could not record who solved a challenge: down' in caplog.text
+
+
+def test_a_visit_keeps_the_solvers_warm(app, redis, monkeypatch):
+    solve(app)
+    monkeypatch.setattr(usage_stats, '_last_warmed', None)
+    with patch.object(redis, 'touch') as touch:
+        keep_window_warm(redis, NOW)
+    touched = touch.call_args.args
+    assert usage_stats.SOLVES_KEY.format(hour=HOUR) in touched
+    assert usage_stats.SOLVER_KEY.format(hour=HOUR, solver='bot\tExampleBot') in touched
+
+
+@pytest.mark.parametrize('template', ['admin/home.html', 'ui/modern/admin/home.html'])
+def test_both_themes_list_who_solved_the_challenge(admin_home, monkeypatch, template):
+    import app.admin.routes as admin_routes
+    from flask import render_template
+    monkeypatch.setattr(admin_routes, 'render_template', lambda _name, **kwargs: render_template(template, **kwargs))
+    usage = AnonymousUsage(5, 1, 0, 5, 24, [], solves={'bot': 9, 'browser': 2}, solvers=[
+        usage_stats.SolverUsage('bot', '<b>Bot', 7, 3), usage_stats.SolverUsage('browser', 'Chrome 131 / Windows', 2, 1)])
+    table = re.search(r'<table [^>]*id="usage-solvers">.*?</table>', home(admin_home, usage), re.S).group(0)
+    rows = [[re.sub(r'<[^>]+>', '', cell) for cell in re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)]
+            for row in re.findall(r'<tr>\s*<td.*?</tr>', table, re.S)]
+    assert rows == [['Say they are bots or other software', '9', ''], ['&lt;b&gt;Bot', '7', '3'],
+                    ['Say they are browsers', '2', ''], ['Chrome 131 / Windows', '2', '1']]
+    assert 'usage-solvers' not in home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, []))

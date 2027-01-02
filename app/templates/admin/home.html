@@ -145,6 +145,40 @@
             </table>
         </div>
         {% endif -%}
+        {% if anonymous.solvers -%}
+        <div class="table-responsive">
+            <table class="table table-sm table-striped" id="usage-solvers">
+                <caption>{{ _('Who solved the bot challenge, by the name each client gives itself (those with the most, of each kind). A name is easy to fake: a crawler may call itself a browser.') }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Browser or app') }}</th>
+                        <th scope="col" class="text-end">{{ _('Challenges solved') }}</th>
+                        <th scope="col" class="text-end">{{ _('Unique addresses') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set solver_labels = {
+                        'bot': _('Say they are bots or other software'),
+                        'browser': _('Say they are browsers'),
+                    } -%}
+                    {% for kind, rows in anonymous.solvers | groupby('kind') -%}
+                    <tr>
+                        <td><strong>{{ solver_labels[kind] }}</strong></td>
+                        <td class="text-end">{{ anonymous.solves[kind] }}</td>
+                        <td></td>
+                    </tr>
+                    {% for row in rows -%}
+                    <tr>
+                        <td><span class="ps-3">{{ row.name }}</span></td>
+                        <td class="text-end">{{ row.solves }}</td>
+                        <td class="text-end">{{ row.addresses }}</td>
+                    </tr>
+                    {% endfor -%}
+                    {% endfor -%}
+                </tbody>
+            </table>
+        </div>
+        {% endif -%}
         {% if anonymous.pages -%}
         <div class="table-responsive">
             <table class="table table-sm table-striped" id="usage-pages">

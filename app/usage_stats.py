@@ -18,11 +18,13 @@ Most signed-out "visitors" are crawlers that rotate through proxy addresses, so 
 - **Fediverse servers sent to the login page.** A server that asks, signed out, for a page needing an account is
   redirected, and its users see the login page in the link's preview. Counted by fediverse family and the Flask
   endpoint asked for (`LOGIN_REDIRECTS_KEY`), never the URL or the address.
+- **Solved the bot challenge**, by the name the client gives itself (`solver`): a browser, or software that says it is
+  software. Crawlers that say so are no visitors, so the other counts never show that one runs scripts and gets through.
 
 HyperLogLogs, not sets: at most 12 KB each at a standard error of 0.81%, where sets of rotating addresses would fill the
 cache Redis and push out the app's cache. `keep_window_warm` touches the window's keys so that Redis does not evict
-them. The names kept an hour are capped (AGENTS_PER_HOUR, PAGES_PER_HOUR, LOGIN_REDIRECTS_PER_HOUR) and the rest count
-under OTHER, so a client inventing user agents cannot grow the keyspace.
+them. The names kept an hour are capped (AGENTS_PER_HOUR, PAGES_PER_HOUR, LOGIN_REDIRECTS_PER_HOUR, SOLVERS_PER_HOUR)
+and the rest count under OTHER, so a client inventing user agents cannot grow the keyspace.
 
 A kind of page is its Flask endpoint; a CMS page, which the 404 handler serves (`mark_cms_page`), is CMS_PAGE, and a
 page with no endpoint otherwise is NO_AGENT.
@@ -88,6 +90,13 @@ VERDICT_CLASSES = ('likely-human', 'likely-legitimate-bot', 'likely-malicious') 
 PASSED = 'passed'   # beside the classes: signed-out visitors who solved the challenge while a classifier was asked
 VERDICT_ROWS = VERDICT_CLASSES + (PASSED,)
 VERDICT_FIELDS_PER_HOUR = 60
+SOLVES_KEY = 'usage:solves:{hour}'   # a hash: "<BOT or BROWSER>\t<name>" -> challenges solved that hour
+SOLVER_KEY = 'usage:hll:solver:{hour}:{solver}'   # addresses, per field of SOLVES_KEY
+BOT = 'bot'           # a solver that says it is software
+BROWSER = 'browser'   # a solver that says it is a browser
+SOLVER_KINDS = (BOT, BROWSER)
+SOLVERS_PER_HOUR = 50
+SOLVERS_SHOWN = 20   # of each kind
 TTL_SECONDS = (WINDOW_HOURS + 1) * 3600   # a bucket outlives the window by an hour, so the window is always whole
 DIGEST_BYTES = 16
 AGENTS_PER_HOUR = 50
@@ -110,6 +119,12 @@ FEDIVERSE = ('Mastodon', 'Misskey', 'Sharkey', 'Iceshrimp', 'Iceshrimp.NET', 'Fi
 FEDIVERSE_SUFFIX = ' (fediverse)'   # agent_family's mark on a family that is fediverse software
 PRODUCT = re.compile(r'[A-Za-z][A-Za-z0-9._-]{0,39}')
 AGENT_LENGTH = 80
+# How software names itself in a user agent, which may otherwise be a browser's: "ExampleBot/1.0", or "(compatible;
+# Example/1.0)". A bot's token is followed by a version, a separator or the end, never a space: "CUBOT X30" is a phone.
+LINK = re.compile(r'(?:https?://|mailto:)[^\s;,()]*', re.IGNORECASE)
+BOT_TOKEN = re.compile(r'\b[A-Za-z0-9._-]{0,40}(?:bot|crawler|spider|externalagent)[A-Za-z0-9_-]{0,20}(?=[/;,)]|$)',
+                       re.IGNORECASE)
+COMPATIBLE = re.compile(r'\(compatible;\s*(?!MSIE)([A-Za-z][A-Za-z0-9._-]{0,39})')
 
 _last_warmed: float | None = None   # per process: when keep_window_warm last ran (time.monotonic); None: not yet
 
@@ -121,6 +136,14 @@ class AgentUsage(NamedTuple):
     ran_script: int   # of those addresses, how many ran the page's script
     page_views: int
     pages: tuple[tuple[str, int], ...] = ()   # per kind of page, the most first
+
+
+class SolverUsage(NamedTuple):
+    """One browser's or bot's row among the solved challenges on the admin home page. `addresses` is approximate."""
+    kind: str   # one of SOLVER_KINDS
+    name: str
+    solves: int
+    addresses: int
 
 
 class AnonymousUsage(NamedTuple):
@@ -143,6 +166,9 @@ class AnonymousUsage(NamedTuple):
     trap_addresses: int = 0
     # (family, endpoint asked for, requests), the most first, at most LOGIN_REDIRECTS_SHOWN
     login_redirects: list[tuple[str, str, int]] = []
+    # solved challenges: bots then browsers, the most solves first, at most SOLVERS_SHOWN of each; and every solve per kind
+    solvers: list[SolverUsage] = []
+    solves: dict[str, int] = {}
 
 
 def hour_bucket(now: datetime) -> str:
@@ -194,6 +220,26 @@ def agent_family(user_agent: str) -> str:
         return family[:AGENT_LENGTH]
     product = PRODUCT.match(user_agent)
     return product.group(0) if product else OTHER
+
+
+def solver(user_agent: str) -> tuple[str, str]:
+    """Who a client that solved the challenge says it is: (BOT, its name) for one that names itself a bot, links to its
+    operator or does not claim to be a browser, else (BROWSER, its `agent_family`). Ask it only for solved challenges:
+    visitors are told from crawlers by `app.utils.is_bot`."""
+    user_agent = (user_agent or '').strip()
+    family = agent_family(user_agent)
+    if family.endswith(FEDIVERSE_SUFFIX):
+        return BOT, family
+    unlinked = LINK.sub('', user_agent)
+    token = BOT_TOKEN.search(unlinked)
+    if token:
+        return BOT, token.group(0)
+    compatible = COMPATIBLE.search(unlinked)
+    if compatible:
+        return BOT, compatible.group(1)
+    if unlinked != user_agent or not user_agent.startswith(('Mozilla/', 'Opera/')):
+        return BOT, agent_family(unlinked)
+    return BROWSER, family
 
 
 def mark_error_page() -> None:
@@ -413,8 +459,40 @@ def record_verdict(verdict) -> None:
 
 def record_challenge_passed() -> None:
     """A signed-out visitor solved the challenge while a classifier is configured: count it, and its address, beside the
-    classes. The classifier's likely-human means only "not identified"; the people are those who solve it."""
+    classes, and under the name it gives itself. The classifier's likely-human means only "not identified"; whoever
+    solves it runs scripts, as people's browsers and some crawlers do."""
     _record_verdict_fields([f'event:{PASSED}'], PASSED, 'a solved challenge')
+    _record_solver()
+
+
+def _record_solver() -> None:
+    """Count this request's solved challenge and its address under its `solver`. Past SOLVERS_PER_HOUR names a new one
+    counts under OTHER of its kind. A Redis failure is logged."""
+    redis = app_pkg.redis_client
+    if redis is None:
+        return
+    hour = hour_bucket(utcnow())
+    solves = SOLVES_KEY.format(hour=hour)
+    kind, name = solver(request.user_agent.string)
+    field = f'{kind}\t{name}'
+    try:
+        pipe = redis.pipeline(transaction=False)
+        pipe.hexists(solves, field)
+        pipe.hlen(solves)
+        known, names = pipe.execute()
+        if not known and names >= SOLVERS_PER_HOUR:
+            field = f'{kind}\t{OTHER}'   # approximate, as record_page_view's caps
+        pipe = redis.pipeline(transaction=False)
+        pipe.hincrby(solves, field, 1)
+        pipe.expire(solves, TTL_SECONDS)
+        digest = address_digest(app_pkg.get_ip_address())
+        if digest is not None:
+            key = SOLVER_KEY.format(hour=hour, solver=field)
+            pipe.pfadd(key, digest)
+            pipe.expire(key, TTL_SECONDS)
+        pipe.execute()
+    except RedisError as e:
+        current_app.logger.warning(f'usage stats: could not record who solved a challenge: {e}')
 
 
 def _record_verdict_fields(fields: list[str], row: str, what: str) -> None:
@@ -453,8 +531,15 @@ def keep_window_warm(redis, now: datetime) -> None:
     pipe = redis.pipeline(transaction=False)
     for bucket in buckets:
         pipe.hkeys(VIEWS_KEY.format(hour=bucket))
+    hourly_agents = pipe.execute()
+    pipe = redis.pipeline(transaction=False)
+    for bucket in buckets:
+        pipe.hkeys(SOLVES_KEY.format(hour=bucket))
     keys = []
-    for bucket, agents in zip(buckets, pipe.execute()):
+    for bucket, solvers in zip(buckets, pipe.execute()):
+        keys.append(SOLVES_KEY.format(hour=bucket))
+        keys += [SOLVER_KEY.format(hour=bucket, solver=_text(field)) for field in solvers]
+    for bucket, agents in zip(buckets, hourly_agents):
         keys += [ANON_KEY.format(hour=bucket), SIGNED_IN_KEY.format(hour=bucket), VIEWS_KEY.format(hour=bucket),
                  SCRIPT_KEY.format(hour=bucket), CHALLENGED_KEY.format(hour=bucket)]
         keys += [VERDICTS_KEY.format(hour=bucket), PAGES_KEY.format(hour=bucket)]
@@ -510,6 +595,7 @@ def anonymous_usage_24h(now: datetime | None = None) -> AnonymousUsage | None:
         verdicts, verdict_addresses = _verdicts(redis, buckets)
         pages = _pages(redis, buckets)
         login_redirects = _login_redirects(redis, buckets)
+        solvers, solves = _solvers(redis, buckets)
     except RedisError as e:
         current_app.logger.warning(f'usage stats: could not count anonymous visitors: {e}')
         return None
@@ -517,7 +603,12 @@ def anonymous_usage_24h(now: datetime | None = None) -> AnonymousUsage | None:
                           max(0, challenged_or_anon - anonymous), sum(views.values()), hours, agents,
                           verdicts, verdict_addresses, pages,
                           sum(int(hits) for hits in hourly_trap_hits if hits is not None), trap_addresses,
-                          login_redirects)
+                          login_redirects, solvers, solves)
+
+
+def _text(name: bytes | str) -> str:
+    """A name read from Redis, whose client may or may not decode its answers."""
+    return name.decode() if isinstance(name, bytes) else name
 
 
 def _summed(hours) -> list[tuple[str, int]]:
@@ -545,6 +636,26 @@ def _login_redirects(redis, buckets: list[str]) -> list[tuple[str, str, int]]:
     for bucket in buckets:
         pipe.hgetall(LOGIN_REDIRECTS_KEY.format(hour=bucket))
     return [(*field.split('\t', 1), count) for field, count in _summed(pipe.execute())[:LOGIN_REDIRECTS_SHOWN]]
+
+
+def _solvers(redis, buckets: list[str]) -> tuple[list[SolverUsage], dict[str, int]]:
+    """The window's solved challenges by who solved them, bots then browsers, the most first, at most SOLVERS_SHOWN of
+    each; and every solve per kind, those not listed included."""
+    pipe = redis.pipeline(transaction=False)
+    for bucket in buckets:
+        pipe.hgetall(SOLVES_KEY.format(hour=bucket))
+    counts = _summed(pipe.execute())
+    shown, totals = [], {}
+    for kind in SOLVER_KINDS:
+        of_kind = [(field, count) for field, count in counts if field.startswith(f'{kind}\t')]
+        if of_kind:
+            totals[kind] = sum(count for _field, count in of_kind)
+            shown += of_kind[:SOLVERS_SHOWN]
+    pipe = redis.pipeline(transaction=False)
+    for field, _count in shown:
+        pipe.pfcount(*[SOLVER_KEY.format(hour=bucket, solver=field) for bucket in buckets])
+    addresses = pipe.execute()
+    return [SolverUsage(*field.split('\t', 1), count, seen) for (field, count), seen in zip(shown, addresses)], totals
 
 
 def _agent_pages(redis, buckets: list[str], agents: list[str]) -> dict[str, tuple[tuple[str, int], ...]]:

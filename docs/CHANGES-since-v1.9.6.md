@@ -2922,6 +2922,10 @@ choice, the owner ruled.
   as an `auth.login` page view. Signed-out GET and HEAD requests from a fediverse family answered with a redirect to
   `auth.login` are kept in hourly hashes (`LOGIN_REDIRECTS_KEY`, at most `LOGIN_REDIRECTS_PER_HOUR` pairs, further
   endpoints under Other), with no URL and no address, and the admin home lists the most redirected.
+  Solved bot challenges are listed by who solved them: a crawler that names itself and runs scripts solved thousands,
+  and as crawlers that name themselves are not visitors, nothing on the page said which it was. Each solve is counted
+  under the name the client gives itself, bots apart from browsers (`usage_stats.solver`), with its addresses, in
+  hourly keys (`SOLVES_KEY`, `SOLVER_KEY`, at most `SOLVERS_PER_HOUR` names, further ones under Other).
 - **The admin home counts the maintenance pages served.** The reverse proxy serves its maintenance page while the
   app is down, restarting or in planned maintenance, so the app never sees those requests. With `MAINTENANCE_LOG`
   set to a file the proxy writes one JSON line to per maintenance page (`ts` and `status`, no client data), the usage

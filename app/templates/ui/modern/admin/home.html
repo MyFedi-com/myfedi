@@ -90,6 +90,39 @@
             </table></div>
         </div>
         {% endif -%}
+        {% if anonymous.solvers -%}
+        <div>
+            <div class="m-table-scroll" role="region" aria-labelledby="usage-solvers-caption" tabindex="0"><table class="m-table m-table-text" id="usage-solvers"><caption id="usage-solvers-caption">{{ _('Who solved the bot challenge, by the name each client gives itself (those with the most, of each kind). A name is easy to fake: a crawler may call itself a browser.') }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('Browser or app') }}</th>
+                        <th scope="col">{{ _('Challenges solved') }}</th>
+                        <th scope="col">{{ _('Unique addresses') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set solver_labels = {
+                        'bot': _('Say they are bots or other software'),
+                        'browser': _('Say they are browsers'),
+                    } -%}
+                    {% for kind, rows in anonymous.solvers | groupby('kind') -%}
+                    <tr>
+                        <td><strong>{{ solver_labels[kind] }}</strong></td>
+                        <td>{{ anonymous.solves[kind] }}</td>
+                        <td></td>
+                    </tr>
+                    {% for row in rows -%}
+                    <tr>
+                        <td><span class="ps-3">{{ row.name }}</span></td>
+                        <td>{{ row.solves }}</td>
+                        <td>{{ row.addresses }}</td>
+                    </tr>
+                    {% endfor -%}
+                    {% endfor -%}
+                </tbody>
+            </table></div>
+        </div>
+        {% endif -%}
         {% if anonymous.pages -%}
         <div>
             <div class="m-table-scroll" role="region" aria-labelledby="usage-pages-caption" tabindex="0"><table class="m-table m-table-text" id="usage-pages"><caption id="usage-pages-caption">{{ _('Pages served to anonymous visitors, by kind of page (the %(count)d with the most)', count=anonymous.pages | length) }}</caption>
