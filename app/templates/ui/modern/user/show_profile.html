@@ -80,6 +80,13 @@
             </div>
           </details>
         </div>
+        {% elif current_user.is_authenticated and current_user.id == user.id -%}
+        {#- In the header, not the side column: on a narrow screen the side column follows every post. #}
+        <div class="m-front-actions">
+          <a class="m-button m-button-secondary" href="/u/{{ user.link() }}/profile">{{ _('Edit profile') }}</a>
+          <a class="m-button m-button-secondary" href="/user/settings">{{ _('Settings') }}</a>
+          <a class="m-button m-button-secondary" href="/user/files">{{ _('Files') }}</a>
+        </div>
         {% endif -%}
       </div>
       {% if shows_bio and user.about_html and trusted -%}
@@ -225,11 +232,6 @@
   </div>
 
   <aside class="m-side" aria-label="{{ _('About this person') }}">
-    {% if current_user.is_authenticated and current_user.id == user.id -%}
-    {% call side_card(_('Manage'), 'manage_profile') %}
-      <p class="m-row"><a href="/u/{{ user.link() }}/profile">{{ _('Edit profile') }}</a><a href="/user/settings">{{ _('Settings') }}</a><a href="/user/files">{{ _('Files') }}</a></p>
-    {% endcall %}
-    {% endif -%}
     {% if featured_tags or endorsed_people -%}
     {% call side_card(_('Featured'), 'featured_card') %}
       {% if featured_tags %}<h3>{{ _('Hashtags') }}</h3><ul class="m-list">{% for tag in featured_tags %}<li><a href="{{ url_for('tag.show_tag', tag=tag.name) }}">#{{ tag.display_as or tag.name }}</a></li>{% endfor %}</ul>{% endif %}

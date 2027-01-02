@@ -584,8 +584,11 @@ class TestProfile:
 
     def test_your_own_profile_offers_to_manage_it(self, app, world):
         _response, soup = fetch(app, self.path(world), world['member'])
-        assert soup.find(id='manage_profile').find('a', href=f"/u/{world['member'].link()}/profile")
-        assert not soup.find(class_='m-front-actions')
+        actions = soup.find(class_='m-front-actions')
+        assert [(a['href'], a.get_text()) for a in actions.find_all('a')] == [
+            (f"/u/{world['member'].link()}/profile", 'Edit profile'), ('/user/settings', 'Settings'), ('/user/files', 'Files')]
+        assert not actions.find('form')
+        assert not soup.find(id='manage_profile')
         assert soup.find(id='profile_voting')
 
     def test_the_person_notification_toggle_goes_back_without_scripts(self, app, world):
