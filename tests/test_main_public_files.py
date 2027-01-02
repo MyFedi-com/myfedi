@@ -282,6 +282,7 @@ class TestWhatACrawlerIsGiven:
         ('Sogou web spider/4.0(+http://www.sogou.com/docs/help/webmasters.htm#07)', False),
         ('Mozilla/5.0 (compatible; 360Spider)', True),
         ('Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)', True),
+        ('Mozilla/5.0 (compatible; ExaSearchBot/1.0; +https://exa.example)', True),
     ])
     def test_robots_txt_lets_the_search_engines_in(self, env, agent, refused):
         # Search engines that publish how to verify their crawlers may read the site. AI crawlers may not.
