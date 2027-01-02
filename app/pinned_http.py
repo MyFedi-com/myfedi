@@ -115,6 +115,15 @@ class PinnedNetworkBackend(httpcore.NetworkBackend):
     def __init__(self, backend: httpcore.NetworkBackend):
         self._backend = backend
 
+    def _refuses(self, address: str) -> bool:
+        """Whether an address that a name resolved to is one not to connect to."""
+        if has_app_context() and current_app.debug:
+            return False
+        try:
+            return is_refused_address(ipaddress.ip_address(address))
+        except ValueError:
+            return True
+
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         """Resolve `host` once and connect to one of its addresses, trying each in turn. ConnectError when any address
         is refused, even if others are not. Debug mode checks none, as a developer's peers may be on their own network.
@@ -124,14 +133,9 @@ class PinnedNetworkBackend(httpcore.NetworkBackend):
         except (OSError, UnicodeError) as e:
             raise httpcore.ConnectError(f'{host}: {e}')
         addresses = list(dict.fromkeys(info[4][0] for info in infos))
-        if not (has_app_context() and current_app.debug):
-            for address in addresses:
-                try:
-                    refused = is_refused_address(ipaddress.ip_address(address))
-                except ValueError:
-                    refused = True
-                if refused:
-                    raise httpcore.ConnectError(f'{host} resolves to {address}, which this instance does not fetch from')
+        for address in addresses:
+            if self._refuses(address):
+                raise httpcore.ConnectError(f'{host} resolves to {address}, which this instance does not fetch from')
         error = httpcore.ConnectError(f'{host}: no address')
         for address in addresses:
             try:
@@ -151,6 +155,15 @@ class PinnedNetworkBackend(httpcore.NetworkBackend):
         self._backend.sleep(seconds)
 
 
+class OperatorNetworkBackend(PinnedNetworkBackend):
+    """For an address from the operator's own configuration, which may be private. It keeps the fetch deadline. Never for
+    a URL or a name that a peer or member chose."""
+
+    def _refuses(self, address):
+        """Nothing: the operator chose it."""
+        return False
+
+
 def pinned_transport(**kwargs) -> httpx.HTTPTransport:
     """An httpx transport whose connections go through PinnedNetworkBackend. Through a
     proxy the connection is to the proxy, which resolves the name itself, so there is
@@ -158,4 +171,12 @@ def pinned_transport(**kwargs) -> httpx.HTTPTransport:
     transport = httpx.HTTPTransport(**kwargs)
     if type(transport._pool) is httpcore.ConnectionPool:
         transport._pool._network_backend = PinnedNetworkBackend(transport._pool._network_backend)
+    return transport
+
+
+def operator_transport(**kwargs) -> httpx.HTTPTransport:
+    """An httpx transport to an address from the operator's own configuration (OperatorNetworkBackend), under
+    fetch_deadline like the pinned one."""
+    transport = httpx.HTTPTransport(**kwargs)
+    transport._pool._network_backend = OperatorNetworkBackend(transport._pool._network_backend)
     return transport

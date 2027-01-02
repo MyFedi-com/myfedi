@@ -19,6 +19,7 @@ from app.extensions import db
 from app.models import ModLog, Notification, RoleGrant, SiteDomain, User, utcnow
 from app.permission_cache import permissions_changed
 from app.permissions import user_access
+from app.tables.domain_check import is_proved
 from app.tables.member_sites import ACTIVE, CANCELLED, FROZEN, KEPT, UNPAID, MemberSite, SiteRefused
 from app.tables.payments import MemberSubscription, Offer
 from app.tier_roles import role_names_changed, sync_tier_roles
@@ -210,8 +211,9 @@ def _move(site: MemberSite, domain: str, owner: User | None, now: datetime) -> t
     return stage, news
 
 
-def _advance(site_id: int) -> bool:
-    """`_move` one site in a transaction of its own, then send its owner's email. Whether anything changed."""
+def advance_site(site_id: int) -> bool:
+    """`_move` one site in a transaction of its own, then send its owner's email. Whether its state changed. For a site
+    whose owner's role may have to follow at once; advance_member_sites does them all every minute."""
     site = MemberSite.query.filter_by(id=site_id).with_for_update().populate_existing().first()
     if site is None or site.state == KEPT:
         db.session.rollback()
@@ -243,7 +245,7 @@ def advance_member_sites() -> int:
         select(MemberSite.id).where(MemberSite.state != KEPT).order_by(MemberSite.id)).scalars().all()
     for site_id in ids:
         try:
-            changed += _advance(site_id)
+            changed += advance_site(site_id)
         except Exception as error:
             db.session.rollback()
             current_app.logger.error(f'member site {site_id} not advanced: {type(error).__name__}: {error}')
@@ -271,7 +273,8 @@ def correct_reason(actor: User, site: MemberSite, reason: str) -> None:
 
 class OwnSite(NamedTuple):
     """A member's site as their Subscription page shows it. `ends` is when their role ends, while the grace after their
-    subscription runs; `afterwards` what happens after `last_day`, while the site is frozen."""
+    subscription runs; `afterwards` what happens after `last_day`, while the site is frozen. `proved` is False while they
+    still have to show that the name they brought is theirs, and do not administer it yet."""
     domain_id: int
     domain: str
     frozen: bool
@@ -279,6 +282,7 @@ class OwnSite(NamedTuple):
     last_day: str | None
     passed: bool
     afterwards: str | None
+    proved: bool = True
 
 
 def own_site(user: User) -> OwnSite | None:
@@ -289,6 +293,7 @@ def own_site(user: User) -> OwnSite | None:
     domain = db.session.get(SiteDomain, site.site_domain_id).domain
     if site.state != FROZEN:
         grant = RoleGrant.query.filter_by(user_id=user.id, role_id=site.role_id).first()
-        return OwnSite(site.site_domain_id, domain, False, grant.expires_at if grant else None, None, False, None)
+        return OwnSite(site.site_domain_id, domain, False, grant.expires_at if grant else None, None, False, None,
+                       is_proved(site.site_domain_id))
     return OwnSite(site.site_domain_id, domain, True, None, site.last_day.isoformat(), utcnow().date() > site.last_day,
                    _afterwards(site))

@@ -43,11 +43,15 @@ SITE_HTTPS_ADDRESS='caddy:443'
   your domains have instead.
 - PieFed then checks every domain once a minute, through `flask send-queue`, and shows what it found under Admin, Domains.
   It must be able to reach name servers on port 53.
-- `SITE_HTTPS_ADDRESS` is where it visits them to see that they answer, if it cannot reach your public address itself.
+- `SITE_HTTPS_ADDRESS` is where it visits them to see that they answer. Without it that is the first of `SITE_ADDRESSES`,
+  which a container often cannot reach.
 - `CERTIFICATE_AUTHORITIES` has the authorities your web server uses, as CAA records name them. The default is
   `letsencrypt.org`.
 - Domains hosted when you update to this version count as right. So does each from its first right check until you
   remove it, whatever becomes of its DNS: a no would take a working certificate away.
+
+A member who brought their own name gets a code for a TXT record, and administers the domain once PieFed has seen it there.
+Without `SITE_ADDRESSES` that is at once.
 
 Without `SITE_ADDRESSES` nothing is checked and every hosted domain is a yes, so set up the DNS before you add a domain.
 

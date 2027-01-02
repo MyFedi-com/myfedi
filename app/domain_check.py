@@ -25,7 +25,8 @@ from app.domain_status import (ADDRESS, CAA, CERTIFICATE, CHALLENGE, CODE, IPV6,
 from app.email import send_site_works_email
 from app.extensions import celery, db
 from app.models import Notification, SiteDomain, User, utcnow
-from app.pinned_http import pinned_transport
+from app.member_site_states import advance_site
+from app.pinned_http import fetch_deadline, operator_transport
 from app.storefront import clear_domain_cache, is_local_server_name, normalise_host
 from app.tables.domain_check import DomainCheck
 from app.tables.member_sites import ACTIVE, MemberSite
@@ -59,10 +60,10 @@ class Subject(NamedTuple):
 
 
 class Wants(NamedTuple):
-    """What every domain is held to, from the configuration."""
+    """What every domain is held to, from the configuration, and `visit_at`, where this site's web server answers."""
     addresses: frozenset[str]
     authorities: frozenset[str]
-    https_address: str
+    visit_at: str
 
 
 class Found(NamedTuple):
@@ -149,18 +150,25 @@ def _no_certificate(error: BaseException) -> bool:
     return False
 
 
-def visit(name: str, https_address: str) -> Verdict:
-    """DC6: `name` answers over HTTPS with a certificate of its own. `https_address` is where to connect instead of to
-    the name, for a container that cannot reach its host's public address; it is the operator's own, so unlike the
-    name's addresses it may be private."""
-    transport = httpx.HTTPTransport(verify=_tls()) if https_address else pinned_transport(verify=_tls())
+def visit_address(config) -> str:
+    """Where visits connect, whatever a domain's own DNS says by then: the operator's SITE_HTTPS_ADDRESS, for a container
+    that cannot reach its host's public address, else the first of SITE_ADDRESSES."""
+    first = config['SITE_ADDRESSES'][0]
+    return config['SITE_HTTPS_ADDRESS'] or (f'[{first}]' if first.version == 6 else str(first))
+
+
+def visit(name: str, visit_at: str) -> Verdict:
+    """DC6: `name` answers over HTTPS with a certificate of its own, when asked for at `visit_at`. Only the status is read,
+    and all of it may take VISIT_SECONDS."""
     try:
-        with httpx.Client(transport=transport, timeout=VISIT_SECONDS) as client:
-            answer = client.get(f'https://{https_address or name}/health', headers={'Host': name},
-                                extensions={'sni_hostname': name})
+        with fetch_deadline(VISIT_SECONDS), \
+                httpx.Client(transport=operator_transport(verify=_tls()), timeout=VISIT_SECONDS) as client, \
+                client.stream('GET', f'https://{visit_at}/health', headers={'Host': name},
+                              extensions={'sni_hostname': name}) as answer:
+            status = answer.status_code
     except httpx.HTTPError as error:
         return Verdict(WRONG, CERTIFICATE if _no_certificate(error) else SITE, name)
-    return Verdict(RIGHT) if answer.status_code == 200 else Verdict(WRONG, SITE, name)
+    return Verdict(RIGHT) if status == 200 else Verdict(WRONG, SITE, name)
 
 
 def look(subject: Subject, wants: Wants) -> Found:
@@ -176,7 +184,7 @@ def look(subject: Subject, wants: Wants) -> Found:
     caa = None if subject.works else _worst([check_caa(lookup, name, wants.authorities) for name in names])
     found = Found(www, addresses, code, caa, None)
     if subject.visits and found.worst().state == RIGHT:
-        found = found._replace(visit=_worst([visit(name, wants.https_address) for name in names]))
+        found = found._replace(visit=_worst([visit(name, wants.visit_at) for name in names]))
     return found
 
 
@@ -193,10 +201,12 @@ def _apply(row: DomainCheck, found: Found, now: datetime) -> None:
         row.www = found.www
     row.unknown_since = _since(UNKNOWN in (found.addresses.state, found.code and found.code.state), row.unknown_since,
                                now)
+    if found.code is not None and found.code.state == RIGHT:
+        row.proved_at = row.proved_at or now
     if row.worked_at is not None:
         if found.addresses.state in (RIGHT, WRONG):
             row.lost_since = _since(found.addresses.state == WRONG, row.lost_since, now)
-        if found.code is not None and found.code.state in (RIGHT, WRONG):
+        if row.proved_at is not None and found.code is not None and found.code.state in (RIGHT, WRONG):
             row.code_missing_since = _since(found.code.state == WRONG, row.code_missing_since, now)
     elif worst.state == RIGHT or found.visit is not None:
         row.dns_right_at = row.dns_right_at or now
@@ -223,7 +233,7 @@ def _notify(user: User, title: str, url: str, subtype: str, site_domain_id: int)
 
 def _store(subject: Subject, found: Found, now: datetime) -> None:
     """Store what was found about one domain and tell those it concerns, in one transaction, then send the owner's
-    email. Nothing is stored for a domain deleted, or given to another member, while it was looked at."""
+    email, and give one who has just shown that the name is theirs their role. Nothing is stored for a domain deleted, or given to another member, while it was looked at."""
     domain = db.session.query(SiteDomain.id).filter_by(id=subject.id).with_for_update(read=True).first()
     row = DomainCheck.query.filter_by(site_domain_id=subject.id).with_for_update().populate_existing().first()
     if domain is None or (row.code if row is not None else None) != subject.code:
@@ -232,13 +242,13 @@ def _store(subject: Subject, found: Found, now: datetime) -> None:
     if row is None:
         row = DomainCheck(site_domain_id=subject.id)
         db.session.add(row)
-    allowed, worked = row.dns_right_at, row.worked_at
+    allowed, proved, ready = row.dns_right_at, row.proved, row.ready
     _apply(row, found, now)
     if row.problem is not None and row.problem_name is None:
         row.problem_name = subject.domain
     site = MemberSite.query.filter_by(site_domain_id=subject.id, state=ACTIVE).first()
     owner = db.session.get(User, site.owner_id) if site is not None and site.owner_id is not None else None
-    works_now = worked is None and row.worked_at is not None and owner is not None
+    works_now = row.ready and not ready and owner is not None
     if works_now:
         with force_locale(get_recipient_language(owner.id)):
             _notify(owner, _('%(domain)s works now.', domain=subject.domain), f'/admin/site?domain={subject.id}',
@@ -251,6 +261,7 @@ def _store(subject: Subject, found: Found, now: datetime) -> None:
                 _notify(staff, _('%(domain)s does not work yet.', domain=subject.domain) + ' ' + (problem_of(row) or ''),
                         '/admin/domains', 'domain_waiting', subject.id)
     opened = allowed is None and row.dns_right_at is not None
+    runs_now = site.id if site is not None and row.proved and not proved else None
     db.session.commit()
     if opened:
         clear_domain_cache()   # it holds which domains may have a certificate
@@ -260,6 +271,8 @@ def _store(subject: Subject, found: Found, now: datetime) -> None:
                 send_site_works_email(owner, subject.domain)
         except Exception as error:
             current_app.logger.error(f'domain {subject.id}: no mail for account {owner.id}: {type(error).__name__}')
+    if runs_now is not None:
+        advance_site(runs_now)
 
 
 def _subjects(now: datetime) -> list[Subject]:
@@ -280,7 +293,7 @@ def check_domains() -> int:
     leaves the others to go ahead."""
     config = current_app.config
     wants = Wants(frozenset(map(str, config['SITE_ADDRESSES'])), frozenset(config['CERTIFICATE_AUTHORITIES']),
-                  config['SITE_HTTPS_ADDRESS'])
+                  visit_address(config))
     subjects = _subjects(utcnow())
     db.session.rollback()   # no transaction stays open while strangers' servers are waited for
     stored = 0

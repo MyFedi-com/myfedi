@@ -143,7 +143,7 @@ class TestTheFreeze:
     def test_a_site_unlinked_meanwhile_is_passed_over(self, env, owner):
         site_id = site().id
         unlink_site(env.admin, site())
-        assert states._advance(site_id) is False
+        assert states.advance_site(site_id) is False
 
     def test_a_mail_that_fails_undoes_nothing(self, owner, later, caplog):
         end()

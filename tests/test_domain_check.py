@@ -8,6 +8,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
@@ -30,16 +31,19 @@ import app.domain_check as checks
 from app import db
 from app.cli import register
 from app.domain_check import (CHANGING, RIGHT, UNKNOWN, WRONG, Subject, Verdict, Wants, check_addresses, check_caa,
-                              check_code, check_domains, check_domains_task, look, queue_domain_check, visit)
+                              check_code, check_domains, check_domains_task, look, queue_domain_check, visit,
+                              visit_address)
 from app.domain_status import (ADDRESS, CAA, CERTIFICATE, CODE, IPV6, NO_ADDRESS, NO_ANSWER, SERVERS, SITE as SITE_DOWN,
                                own_setup, problem_text, statuses)
 from app.email import send_site_works_email
+from app.member_site_states import advance_member_sites
 from app.member_sites import link_site, unlink_site
 from app.models import Notification, SiteDomain, utcnow
 from app.storefront import clear_domain_cache
 from app.tables.admin_messages import EmailTemplate
 from app.tables.domain_check import DomainCheck, begin_setup, end_setup
 from app.tables.member_sites import FROZEN, MemberSite
+from app.permissions import user_access
 from app.tls_check import certificate_names
 from config import Config
 from tests.factories import grant_permission
@@ -130,7 +134,7 @@ def good(**more):
 
 
 class TestALook:
-    wants = Wants(frozenset({OURS}), frozenset({'letsencrypt.org'}), '')
+    wants = Wants(frozenset({OURS}), frozenset({'letsencrypt.org'}), OURS)
 
     def look(self, lookup, visited=Verdict(RIGHT), **subject):
         subject = Subject(**{'id': 1, 'domain': SITE, 'code': None, 'works': False, 'visits': False, **subject})
@@ -189,16 +193,23 @@ def certificates(tmp_path):
 
 @pytest.fixture
 def web_server(monkeypatch):
-    """`web_server(pem, status=200)`: an HTTPS server on this machine whose authority visits know; its host:port. Its
-    `asked` are the hosts and paths it was asked for."""
+    """`web_server(pem, status=200, drip=None)`: an HTTPS server on this machine whose authority visits know; its
+    host:port. Its `asked` are the hosts and paths it was asked for. `drip` is sent again and again, without end, as
+    more of the headers or of the body."""
     servers = []
 
-    def run(pem, status=200):
+    stop = threading.Event()
+
+    def run(pem, status=200, drip=None):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 run.asked.append((self.headers['Host'], self.path))
                 self.send_response(status)
-                self.end_headers()
+                if drip != b'X-More: 1\r\n':
+                    self.end_headers()
+                self.flush_headers()
+                while drip and not stop.wait(0.02):
+                    self.wfile.write(drip)
 
             def log_message(self, *_args):
                 pass
@@ -213,6 +224,7 @@ def web_server(monkeypatch):
         return f'127.0.0.1:{server.server_address[1]}'
     run.asked = []
     yield run
+    stop.set()
     for server in servers:
         server.shutdown()
         server.server_close()
@@ -253,14 +265,26 @@ class TestTheVisit:
     def test_a_connection_that_hangs_may_be_a_certificate_being_fetched(self, monkeypatch):
         def hang(*_args, **_kwargs):
             raise httpx.ConnectTimeout('slow')
-        monkeypatch.setattr(httpx.Client, 'get', hang)
+        monkeypatch.setattr(httpx.Client, 'stream', hang)
         assert visit(SITE, 'caddy:443').problem == CERTIFICATE
 
-    def test_without_an_address_of_our_own_the_name_itself_is_visited_and_may_not_be_private(self, monkeypatch):
-        asked = []
-        monkeypatch.setattr('app.pinned_http.socket.getaddrinfo', lambda host, port, **_kwargs: asked.append(
-            (host, port)) or [(2, 1, 6, '', ('10.0.0.1', port))])
-        assert visit(SITE, '') == Verdict(WRONG, SITE_DOWN, SITE) and asked == [(SITE, 443)]
+    def test_a_body_without_end_is_not_read(self, certificates, web_server):
+        began = time.monotonic()
+        assert visit(SITE, web_server(certificates(SITE), drip=b'x' * 1000)) == Verdict(RIGHT)
+        assert time.monotonic() - began < 5
+
+    def test_headers_without_end_are_given_up_on(self, certificates, web_server, monkeypatch):
+        """Each of them comes in time; all of them together do not."""
+        monkeypatch.setattr(checks, 'VISIT_SECONDS', 1)
+        began = time.monotonic()
+        assert visit(SITE, web_server(certificates(SITE), drip=b'X-More: 1\r\n')) == Verdict(WRONG, SITE_DOWN, SITE)
+        assert time.monotonic() - began < 5
+
+    @pytest.mark.parametrize('addresses, set_to, at', [
+        ((OURS, OURS6), '', OURS), ((OURS6, OURS), '', f'[{OURS6}]'), ((OURS,), 'caddy:443', 'caddy:443')])
+    def test_it_goes_to_the_operators_own_address_whatever_the_name_says(self, addresses, set_to, at):
+        config = {'SITE_ADDRESSES': tuple(map(ipaddress.ip_address, addresses)), 'SITE_HTTPS_ADDRESS': set_to}
+        assert visit_address(config) == at
 
     def test_a_visit_trusts_the_authorities_browsers_do(self):
         context = checks._tls()
@@ -303,6 +327,12 @@ def told(user, subtype):
 
 def at(world, minutes):
     return world.begun + dt.timedelta(minutes=minutes)
+
+
+def runs(user, env):
+    """Whether the member administers the domain now."""
+    db.session.expire_all()
+    return user_access('edit domain settings', user.id, on=env.club)
 
 
 class TestAdomainOnItsWay:
@@ -388,7 +418,7 @@ class TestADomainThatWorked:
 
 class TestANameTheMemberBrought:
     @pytest.fixture
-    def brought(self, env):
+    def brought(self, env, world):
         start(env.member, env.gold)
         link_site(env.admin, env.member, env.club, own_name=True)
         return env.member
@@ -425,7 +455,38 @@ class TestANameTheMemberBrought:
         start(env.member, env.gold)
         link_site(env.admin, env.member, env.club, own_name=True)
         world.run(2)
-        assert row(env).code_missing_since == at(world, 2) and row(env).started_at is None and world.mails == []
+        assert row(env).problem == CODE and row(env).code_missing_since is None and row(env).worked_at is not None
+        assert SITE in certificate_names() and world.mails == [] and not runs(env.member, env)
+        world.dns = good() | {(CODE_AT, 'TXT'): [{row(env).code}]}
+        world.run(3)
+        world.run(4)
+        assert runs(env.member, env) and world.mails == [(env.member.id, SITE)] and row(env).problem is None
+
+    def test_they_administer_it_once_the_code_was_seen_and_for_good(self, env, world, brought):
+        advance_member_sites()
+        assert not runs(brought, env) and MemberSite.query.one().state == 'active'
+        world.dns = {(CODE_AT, 'TXT'): [{row(env).code}]}
+        world.run()
+        assert row(env).proved_at == at(world, 0) and runs(brought, env) and row(env).dns_right_at is None
+        world.dns = good()
+        world.run(1)
+        advance_member_sites()
+        assert runs(brought, env)
+
+    def test_a_proof_does_not_outlive_the_link(self, env, world, brought):
+        world.dns = {(CODE_AT, 'TXT'): [{row(env).code}]}
+        world.run()
+        unlink_site(env.admin, MemberSite.query.one())
+        assert row(env).proved_at is None and not runs(brought, env)
+        link_site(env.admin, brought, env.club, own_name=True)
+        world.run(1)
+        assert row(env).proved_at is None and not runs(brought, env)
+
+    def test_where_no_domain_is_checked_the_admins_word_is_enough(self, app, env, monkeypatch):
+        monkeypatch.setitem(app.config, 'SITE_ADDRESSES', ())
+        start(env.member, env.gold)
+        link_site(env.admin, env.member, env.club, own_name=True)
+        assert row(env).proved_at is not None and runs(env.member, env)
 
 
 class TestWhoIsTold:
@@ -643,14 +704,15 @@ class TestThePages:
         world.run()
         code, member = row(env).code, browser(env.member)
         page = text_of(member.get('/user/settings/subscription'))
-        assert f'{SITE} does not work yet. Set these records' in page and f'{SITE} points to {THEIRS}.' in page
+        assert f'Set these records where you manage the DNS of {SITE}.' in page and f'{SITE} points to {THEIRS}.' in page
         assert f'{SITE} A {OURS}' in page and f'{WWW} A {OURS}' in page and f'{CODE_AT} TXT {code}' in page
         assert f'Keep the TXT record {CODE_AT}, with the value {code}' in page
+        assert f'You administer {SITE} once its TXT record shows' in page and 'Administer it' not in page
         world.dns = good() | {(CODE_AT, 'TXT'): [{code}]}
         world.run(1)
         world.run(2)
         page = text_of(member.get('/user/settings/subscription'))
-        assert 'does not work yet' not in page and f'{SITE} A {OURS}' not in page and 'Keep the TXT record' in page
+        assert 'Administer it' in page and 'Set these records' not in page and f'{SITE} A {OURS}' not in page and 'Keep the TXT record' in page
         assert code not in text_of(browser(env.person('stranger')).get('/user/settings/subscription'))
 
     def test_the_member_whose_name_we_hold_sets_nothing(self, env, world, owner, browser, ui):
@@ -700,9 +762,9 @@ class TestTheEmail:
         assert call.args == (f'{SITE} is up',) and f'https://{SITE}' in call.kwargs['text_body']
 
 
-def test_the_migration_goes_up_and_down(env):
+def test_the_migrations_go_up_and_down(env):
     """A domain hosted already counts as working: its certificate must not wait for a check."""
-    migration = load_migration('f2b7d9c4a1e8_*.py')
+    first, proved = load_migration('f2b7d9c4a1e8_*.py'), load_migration('c4e8a1d7b3f6_*.py')
     connection = db.session.connection()
 
     def shape():
@@ -714,10 +776,16 @@ def test_the_migration_goes_up_and_down(env):
 
     with Operations.context(MigrationContext.configure(connection)):
         made_by_the_models = shape()
-        migration.downgrade()
+        proved.downgrade()
+        first.downgrade()
         assert shape() is None
-        migration.upgrade()
-        assert shape() == made_by_the_models
+        first.upgrade()
+        connection.exec_driver_sql("UPDATE domain_check SET code = 'abc' WHERE site_domain_id = %s", (env.club.id,))
+        proved.upgrade()
+        columns, keys = shape()
+        assert (sorted(columns), keys) == (sorted(made_by_the_models[0]), made_by_the_models[1])
     rows = connection.exec_driver_sql('SELECT count(*), count(dns_right_at), count(worked_at) FROM domain_check').one()
     assert tuple(rows) == (3, 3, 3)
+    assert connection.exec_driver_sql('SELECT site_domain_id FROM domain_check WHERE proved_at IS NOT NULL').all() == [
+        (env.club.id,)]
     db.session.rollback()
