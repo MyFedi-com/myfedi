@@ -68,7 +68,12 @@ Each verdict is counted in the admin home's usage statistics: requests per class
 class (`app/usage_stats.py`, `record_verdict`). Beside them, solved challenges and their addresses
 (`record_challenge_passed`). The admin home names each class by what PieFed does with it: `likely-human` means only
 that the classifier did not identify the client, so crawlers that rotate through residential addresses are counted
-there too; the people are those who solve the challenge.
+there too. Solving the challenge proves only that a client runs scripts, which some crawlers do.
+
+Solved challenges are also listed by the name each client gives itself (`usage_stats.solver`): a browser and its version,
+or a bot, which is a client that names itself one, links to its operator or does not claim to be a browser. So a crawler
+that says what it is and still gets through the challenge can be found and dealt with. At most 50 names an hour are kept,
+the rest as "Other", each with its solves and a count of its addresses. No address or full user agent is stored.
 
 The admin home also counts the pages served to anonymous visitors by kind of page (the Flask endpoint, never the URL;
 at most 50 kinds an hour, the rest as "Other"), so it shows which pages the challenge does not guard are being read. Requests to the honeypot
