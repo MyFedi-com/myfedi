@@ -673,7 +673,8 @@ site's description), and their description is the first paragraph of the domain'
 page first, on `/about`), else (home) its sidebar or (About) its tagline, where it used to be the sidebar or tagline
 alone. The communities listing has a canonical link keeping only
 the page number. robots.txt no longer refuses YandexBot, SeznamBot, Baiduspider, PetalBot or Sogou, search engines
-whose crawlers can be verified; 360Spider, Yisouspider, Bytespider and the AI crawlers stay refused.
+whose crawlers can be verified; 360Spider, Yisouspider, Bytespider and the AI crawlers stay refused,
+and so is ExaSearchBot, which solves the bot challenge that robots.txt keeps crawlers off.
 The site's own pages, which every hosted domain serves alike (home, About, the communities, topic and tag listings,
 CMS pages such as help), name the default domain's page as canonical on every domain (`storefront.site_page_base`),
 where each domain used to name itself, so search engines index one copy instead of one per domain; posts,
